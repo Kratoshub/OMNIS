@@ -1,0 +1,56 @@
+name: test
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+
+jobs:
+  backend-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install --upgrade pip
+      - run: pip install -e '.[test]'
+      - run: python -m pytest tests -q
+
+  desktop-tests:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+      - run: npm ci
+        working-directory: desktop
+      - run: npm test
+        working-directory: desktop
+
+  e2e:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install --upgrade pip
+      - run: pip install -e '.[test]'
+      - run: npm ci
+        working-directory: desktop
+      - run: python scripts/start_playwright_api.py
+        working-directory: .
+        shell: bash
+        env:
+          OMNIS_DATABASE_PATH: ${{ runner.temp }}/omnis-e2e.db
+          OMNIS_MEMORY_VECTOR_BACKEND: in_memory
+          OMNIS_PROJECTS_ROOT: ${{ runner.temp }}/omnis-projects
+      - run: npx playwright install --with-deps chromium
+        working-directory: desktop
+      - run: npm run test:e2e
+        working-directory: desktop

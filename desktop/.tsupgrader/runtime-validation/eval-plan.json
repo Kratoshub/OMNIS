@@ -1,0 +1,65 @@
+{
+  "generatedOnPlatform": "win32",
+  "projectType": "electron",
+  "setup": [
+    {
+      "command": "npm",
+      "args": ["ci"],
+      "timeoutSeconds": 600
+    },
+    {
+      "command": "node",
+      "args": ["node_modules/electron/install.js"],
+      "timeoutSeconds": 180
+    }
+  ],
+  "assertions": [
+    {
+      "name": "electron-builds",
+      "kind": "process",
+      "command": "npm",
+      "args": ["run", "build"],
+      "verificationMethod": "exit-code",
+      "expected": "0",
+      "timeoutSeconds": 300
+    },
+    {
+      "name": "tests-pass",
+      "kind": "process",
+      "command": "npm",
+      "args": ["test"],
+      "verificationMethod": "test-results",
+      "expected": "0",
+      "timeoutSeconds": 300
+    },
+    {
+      "name": "playwright-chat-memory-flows",
+      "kind": "process",
+      "command": "npm",
+      "args": [
+        "run",
+        "test:e2e",
+        "--",
+        "e2e/memory.spec.ts",
+        "e2e/chat-conversations.spec.ts",
+        "e2e/chat-streaming.spec.ts"
+      ],
+      "verificationMethod": "exit-code",
+      "expected": "0",
+      "timeoutSeconds": 600
+    },
+    {
+      "name": "electron-smoke-headless-exits-zero",
+      "kind": "process",
+      "command": "powershell",
+      "args": [
+        "-NoProfile",
+        "-Command",
+        "Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue; & 'C:\\OMINS\\desktop\\node_modules\\electron\\dist\\electron.exe' . --smoke-test"
+      ],
+      "verificationMethod": "exit-code",
+      "expected": "0",
+      "timeoutSeconds": 60
+    }
+  ]
+}

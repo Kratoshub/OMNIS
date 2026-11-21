@@ -1,0 +1,148 @@
+{
+  "planHash": "9af77cd49a5ccc494d7f032ed57dc1b9572ff38502fd5be247aa9fbfdabeb9bc",
+  "phase": "standalone",
+  "recordedAtUtc": "2026-11-11T16:13:19.6803856Z",
+  "retryCount": 2,
+  "resetBaseline": false,
+  "complete": true,
+  "result": {
+    "setupSucceeded": true,
+    "setupDurationMs": 13875,
+    "setupFailureOutput": null,
+    "assertions": [
+      {
+        "name": "electron-builds",
+        "kind": "process",
+        "verificationMethod": "exit-code",
+        "passed": true,
+        "timedOut": false,
+        "skipped": false,
+        "skippedReason": null,
+        "exitCode": 0,
+        "outputSample": "\r\n\u003E omnis-desktop@0.1.0 build\r\n\u003E npm run build:renderer \u0026\u0026 npm run build:electron\r\n\r\n\r\n\u003E omnis-desktop@0.1.0 build:renderer\r\n\u003E tsc -b \u0026\u0026 vite build\r\n\r\n\u001B[36mvite v6.4.5 \u001B[32mbuilding for production...\u001B[36m\u001B[39m\r\ntransforming...\r\n\u001B[32m\u2713\u001B[39m 487 modules transformed.\r\nrendering chunks...\r\ncomputing gzip size...\r\n\u001B[2mdist/\u001B[22m\u001B[32mindex.html                 \u001B[39m\u001B[1m\u001B[2m  0.46 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   0.30 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[35massets/index-lr6RKEWM.css  \u001B[39m\u001B[1m\u001B[2m 51.51 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:  11.11 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/index-BxE9y1ft.js   \u001B[39m\u001B[1m\u001B[2m469.64 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip: 145.89 kB\u001B[22m\r\n\u001B[32m\u2713 built in 1.03s\u001B[39m\r\n\r\n\u003E omnis-desktop@0.1.0 build:electron\r\n\u003E tsc -p tsconfig.electron.json\r\n\r\n",
+        "durationMs": 6279
+      },
+      {
+        "name": "tests-pass",
+        "kind": "process",
+        "verificationMethod": "test-results",
+        "passed": true,
+        "timedOut": false,
+        "skipped": false,
+        "skippedReason": null,
+        "exitCode": 0,
+        "outputSample": "\r\n\u003E omnis-desktop@0.1.0 test\r\n\u003E vitest run\r\n\r\n\r\n RUN  v4.1.12 C:/OMINS/desktop\r\n\r\n\r\n Test Files  10 passed (10)\r\n      Tests  56 passed (56)\r\n   Start at  21:42:52\r\n   Duration  3.92s (transform 1.10s, setup 1.38s, import 2.79s, tests 1.44s, environment 5.98s)\r\n\r\n",
+        "durationMs": 5326,
+        "testResults": {
+          "testFramework": "vitest",
+          "runnerDetectedFrom": "package_json",
+          "testsTotal": 56,
+          "testsPassed": 56,
+          "testsFailed": 0,
+          "testsSkipped": 0,
+          "parseFailed": false
+        }
+      },
+      {
+        "name": "playwright-chat-memory-flows",
+        "kind": "process",
+        "verificationMethod": "exit-code",
+        "passed": true,
+        "timedOut": false,
+        "skipped": false,
+        "skippedReason": null,
+        "exitCode": 0,
+        "outputSample": "\r\n\u003E omnis-desktop@0.1.0 test:e2e\r\n\u003E cross-env VITE_API_URL=http://127.0.0.1:8001 npm run build \u0026\u0026 cross-env VITE_API_URL=http://127.0.0.1:8001 playwright test e2e/memory.spec.ts e2e/chat-conversations.spec.ts e2e/chat-streaming.spec.ts\r\n\r\n\r\n\u003E omnis-desktop@0.1.0 build\r\n\u003E npm run build:renderer \u0026\u0026 npm run build:electron\r\n\r\n\r\n\u003E omnis-desktop@0.1.0 build:renderer\r\n\u003E tsc -b \u0026\u0026 vite build\r\n\r\n\u001B[36mvite v6.4.5 \u001B[32mbuilding for production...\u001B[36m\u001B[39m\r\ntransforming...\r\n\u001B[32m\u2713\u001B[39m 487 modules transformed.\r\nrendering chunks...\r\ncomputing gzip size...\r\n\u001B[2mdist/\u001B[22m\u001B[32mindex.html                 \u001B[39m\u001B[1m\u001B[2m  0.46 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:   0.30 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[35massets/index-lr6RKEWM.css  \u001B[39m\u001B[1m\u001B[2m 51.51 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:  11.11 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[36massets/index-Dy3xbTEh.js   \u001B[39m\u001B[1m\u001B[2m469.64 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip: 145.89 kB\u001B[22m\r\n\u001B[32m\u2713 built in 1.18s\u001B[39m\r\n\r\n\u003E omnis-desktop@0.1.0 build:electron\r\n\u003E tsc -p tsconfig.electron.json\r\n\r\n[WebServer] INFO:     Started server process [24428]\r\n[WebServer] INFO:     Waiting for application startup.\r\n[WebServer] 2026-11-11 21:43:05,625 INFO httpx HTTP Request: GET http://127.0.0.1:11434/api/tags \u0022HTTP/1.1 200 OK\u0022\r\n[WebServer] INFO:     Application startup complete.\r\n[WebServer] INFO:     Uvicorn running on http://127.0.0.1:8001 (Press CTRL\u002BC to quit)\r\n\r\nRunning 5 tests using 3 workers\r\n\r\n  ok 3 e2e\\chat-conversations.spec.ts:5:1 \u203A chat history persists and supports search, rename, archive, and delete (1.5s)\r\n  ok 1 e2e\\chat-streaming.spec.ts:4:1 \u203A chat only displays the final response after streaming and verification complete (2.6s)\r\n  ok 2 e2e\\memory.spec.ts:5:1 \u203A memory can be created, searched, persisted, and deleted (2.9s)\r\n  ok 4 e2e\\chat-streaming.spec.ts:58:1 \u203A stopping chat aborts the stream and keeps the partial answer (657ms)\r\n  ok 5 e2e\\chat-streaming.spec.ts:114:1 \u203A chat uploads a file and preserves it when continuing the response (961ms)\r\n\r\n  5 passed (9.5s)\r\n",
+        "durationMs": 17603
+      },
+      {
+        "name": "electron-smoke-headless-exits-zero",
+        "kind": "process",
+        "verificationMethod": "exit-code",
+        "passed": true,
+        "timedOut": false,
+        "skipped": false,
+        "skippedReason": null,
+        "exitCode": 0,
+        "outputSample": "\r\n",
+        "durationMs": 5596
+      }
+    ],
+    "executions": [
+      {
+        "source": "setup[0]",
+        "resolvedExecutable": "C:\\nvm4w\\nodejs\\npm.CMD",
+        "args": [
+          "ci"
+        ],
+        "cwd": "C:\\OMINS\\desktop",
+        "env": {},
+        "prependPath": [],
+        "platform": "win32"
+      },
+      {
+        "source": "setup[1]",
+        "resolvedExecutable": "C:\\nvm4w\\nodejs\\node.EXE",
+        "args": [
+          "node_modules/electron/install.js"
+        ],
+        "cwd": "C:\\OMINS\\desktop",
+        "env": {},
+        "prependPath": [],
+        "platform": "win32"
+      },
+      {
+        "source": "electron-builds",
+        "resolvedExecutable": "C:\\nvm4w\\nodejs\\npm.CMD",
+        "args": [
+          "run",
+          "build"
+        ],
+        "cwd": "C:\\OMINS\\desktop",
+        "env": {},
+        "prependPath": [],
+        "platform": "win32"
+      },
+      {
+        "source": "tests-pass",
+        "resolvedExecutable": "C:\\nvm4w\\nodejs\\npm.CMD",
+        "args": [
+          "test"
+        ],
+        "cwd": "C:\\OMINS\\desktop",
+        "env": {},
+        "prependPath": [],
+        "platform": "win32"
+      },
+      {
+        "source": "playwright-chat-memory-flows",
+        "resolvedExecutable": "C:\\nvm4w\\nodejs\\npm.CMD",
+        "args": [
+          "run",
+          "test:e2e",
+          "--",
+          "e2e/memory.spec.ts",
+          "e2e/chat-conversations.spec.ts",
+          "e2e/chat-streaming.spec.ts"
+        ],
+        "cwd": "C:\\OMINS\\desktop",
+        "env": {},
+        "prependPath": [],
+        "platform": "win32"
+      },
+      {
+        "source": "electron-smoke-headless-exits-zero",
+        "resolvedExecutable": "C:\\windows\\System32\\WindowsPowerShell\\v1.0\\powershell.EXE",
+        "args": [
+          "-NoProfile",
+          "-Command",
+          "Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue; \u0026 \u0027C:\\OMINS\\desktop\\node_modules\\electron\\dist\\electron.exe\u0027 . --smoke-test"
+        ],
+        "cwd": "C:\\OMINS\\desktop",
+        "env": {},
+        "prependPath": [],
+        "platform": "win32"
+      }
+    ]
+  }
+}

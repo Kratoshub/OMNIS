@@ -1,0 +1,587 @@
+export type Json = Record<string, unknown>;
+
+export interface Project {
+  id: string;
+  path?: string;
+  root_path?: string;
+  name?: string;
+  active?: boolean;
+  is_active?: boolean;
+  summary?: string;
+  [key: string]: unknown;
+}
+
+export interface Memory {
+  id: string;
+  type: string;
+  source: string;
+  content?: string;
+  timestamp: string;
+  confidence: number;
+  importance: number;
+  scope: string;
+  provenance?: Json;
+  [key: string]: unknown;
+}
+
+export interface AgentResponse {
+  request_id: string;
+  intent: string;
+  status: string;
+  message: string;
+  data: Json;
+}
+
+export interface ExperienceStreamEvent {
+  event_type: string;
+  message: string;
+  data: Json;
+}
+
+export interface ChatAttachment {
+  name: string;
+  content_base64: string;
+}
+
+export type ResponseInstruction = "regenerate" | "continue" | "longer" | "shorter";
+
+export interface ConversationSummary {
+  id: string;
+  title: string;
+  archived: boolean;
+  pinned?: boolean;
+  created_at: string;
+  updated_at: string;
+  preview: string;
+}
+
+export interface ConversationMessage {
+  id: string;
+  role: "user" | "assistant" | "system";
+  content: string;
+  created_at: string;
+  attachments?: Array<{ id: string; name: string; kind: string }>;
+}
+
+export interface MemorySuggestion {
+  id: string;
+  conversation_id: string;
+  category: string;
+  content: string;
+  created_at: string;
+}
+
+export interface Mission {
+  id: string;
+  title: string;
+  purpose: string;
+  status: string;
+  [key: string]: unknown;
+}
+
+export interface Goal {
+  id: string;
+  title: string;
+  description: string;
+  status: string;
+}
+
+export interface Milestone {
+  id: string;
+  goal_id: string;
+  title: string;
+  status: string;
+}
+
+export interface MissionSnapshot extends Json {
+  mission: Mission;
+  goals: Goal[];
+  milestones: Milestone[];
+  progress: {
+    percent: number;
+    milestone_percent: number | null;
+    completed_milestones: number;
+    total_milestones: number;
+  };
+  bottleneck: { title: string } | null;
+  next_action: { title: string } | null;
+}
+
+export interface RepairRecord {
+  id: string;
+  category: string;
+  error: string;
+  repair: string;
+  outcome: string;
+  confidence: number;
+  created_at: string;
+}
+
+export interface RepairHistory {
+  success_rate: number | null;
+  records: RepairRecord[];
+}
+
+export interface GrowthReport {
+  period_start: string;
+  period_end: string;
+  knowledge_count: {
+    total: number;
+    memories: number;
+    insights: number;
+    graph_entities: number;
+  };
+  learning_velocity: {
+    recent: number;
+    previous: number;
+    change: number | null;
+    trend: string;
+    unit: string;
+  };
+  mission_growth: {
+    missions: number;
+    active_missions: number;
+    goals: number;
+    completed_goals: number;
+    activity_events: number;
+    progress: number | null;
+  };
+  repository_understanding: {
+    projects: number;
+    files: number;
+    symbols: number;
+    dependencies: number;
+  };
+  world_awareness: {
+    events: number;
+    verified_events: number;
+    insights: number;
+    verified_rate: number | null;
+  };
+  confidence_trends: {
+    sample_count: number;
+    average: number | null;
+    trend: string;
+    points: Array<{ date: string; average: number; samples: number }>;
+  };
+  repair_success: { attempts: number; successful: number; rate: number | null };
+  verification_success: { attempts: number; passed: number; rate: number | null };
+  learning_timeline: Array<{
+    kind: string;
+    title: string;
+    summary: string;
+    timestamp: string;
+  }>;
+  evolution_graph: Array<{
+    date: string;
+    knowledge: number;
+    mission: number;
+    world: number;
+  }>;
+}
+
+export interface ToolMetadata {
+  name: string;
+  description: string;
+  input_schema: Json;
+  output_schema: Json;
+  risk_classification: string;
+  destructive: boolean;
+}
+
+export interface ApiClient {
+  experience(message: string, projectId?: string, runtimeId?: string): Promise<AgentResponse>;
+  streamExperience(
+    message: string,
+    projectId: string | undefined,
+    runtimeId: string | undefined,
+    onEvent: (event: ExperienceStreamEvent) => void,
+    signal: AbortSignal,
+    conversationId?: string,
+    options?: {
+      attachments?: ChatAttachment[];
+      responseInstruction?: ResponseInstruction;
+      includeUserTurn?: boolean;
+    },
+  ): Promise<void>;
+  listConversations(query?: string, archived?: boolean): Promise<ConversationSummary[]>;
+  createConversation(title?: string): Promise<ConversationSummary>;
+  conversationMessages(id: string): Promise<ConversationMessage[]>;
+  appendConversationMessage(
+    id: string, role: "user" | "assistant", content: string,
+  ): Promise<void>;
+  updateConversation(
+    id: string, changes: { title?: string; archived?: boolean; pinned?: boolean },
+  ): Promise<ConversationSummary>;
+  forkConversation(id: string): Promise<ConversationSummary>;
+  editConversationMessage(id: string, messageId: string, content: string): Promise<ConversationMessage[]>;
+  deleteConversation(id: string): Promise<void>;
+  action(action: string, payload: Json, projectId?: string): Promise<Json>;
+  projects(): Promise<Project[]>;
+  createProject(name: string): Promise<Project>;
+  setActiveProject(id: string): Promise<Project>;
+  deleteProject(id: string): Promise<void>;
+  analyzeProject(id: string): Promise<Json>;
+  projectSummary(id: string): Promise<Json>;
+  projectArchitecture(id: string): Promise<Json>;
+  projectGraph(id: string, view?: string, query?: string): Promise<Json>;
+  projectSymbols(id: string): Promise<Json[]>;
+  memories(query: string): Promise<Memory[]>;
+  allMemories(): Promise<Memory[]>;
+  memorySuggestions(): Promise<MemorySuggestion[]>;
+  reviewMemorySuggestion(id: string, accept: boolean): Promise<Json>;
+  listTasks(): Promise<Json[]>;
+  approvals(): Promise<Json[]>;
+  events(sinceId?: number): Promise<Json[]>;
+  plans(projectId: string, signal?: AbortSignal): Promise<Json[]>;
+  plan(id: string): Promise<Json>;
+  submitPlan(id: string): Promise<Json>;
+  runtimes(id: string): Promise<Json>;
+  runtimeHistory(): Promise<Json[]>;
+  executeRuntime(id: string): Promise<Json>;
+  runtimeEvents(id: string): Promise<Json[]>;
+  codingActions(sessionId: string): Promise<Json[]>;
+  executions(): Promise<Json[]>;
+  terminalHistory(projectId: string): Promise<Json[]>;
+  executeTerminal(id: string): Promise<Json>;
+  tools(): Promise<ToolMetadata[]>;
+  tasks(id: string): Promise<Json>;
+  updateTask(id: string, status: string): Promise<Json>;
+  createMemory(content: string, projectId?: string): Promise<Json>;
+  updateMemory(id: string, changes: { content?: string; provenance?: Json }): Promise<Json>;
+  deleteMemory(id: string): Promise<void>;
+  approveRuntime(id: string): Promise<Json>;
+  approveCodingAction(id: string): Promise<Json>;
+  rejectCodingAction(id: string): Promise<Json>;
+  approvePlan(id: string): Promise<Json>;
+  rejectApproval(id: string): Promise<Json>;
+  approveTerminal(id: string): Promise<Json>;
+  approveChangeSet(id: string): Promise<Json>;
+  changeSet(id: string): Promise<Json>;
+  terminalExecution(id: string): Promise<Json>;
+  codingQualityGates(id: string): Promise<Json>;
+  verifiedCodingExecute(id: string): Promise<Json>;
+  missions(): Promise<Mission[]>;
+  mission(id: string): Promise<MissionSnapshot>;
+  createMission(title: string, purpose: string): Promise<Mission>;
+  createGoal(missionId: string, title: string, description?: string): Promise<Json>;
+  createMilestone(missionId: string, goalId: string, title: string): Promise<Json>;
+  updateMilestone(missionId: string, milestoneId: string, status: string): Promise<Json>;
+  repairHistory(projectId: string): Promise<RepairHistory>;
+  consciousnessSummary(): Promise<Json>;
+  consciousnessInsights(): Promise<Json[]>;
+  consciousnessPatterns(): Promise<Json[]>;
+  consciousnessLearnings(): Promise<Json[]>;
+  consciousnessReasoning(): Promise<Json[]>;
+  consciousnessAwareness(): Promise<Json>;
+  createDecision(decision: string, rationale: string, missionId?: string): Promise<Json>;
+  intelligenceMetrics(): Promise<Json>;
+  intelligenceEvidence(): Promise<Json>;
+  intelligenceReflection(): Promise<Json>;
+  intelligenceModels(): Promise<Json>;
+  intelligenceVerification(): Promise<Json>;
+  growth(): Promise<GrowthReport>;
+  explainability(requestId: string): Promise<Json>;
+  worldAwareness(): Promise<Json>;
+  syncWorldAwareness(): Promise<Json>;
+  queryWorldAwareness(question: string): Promise<Json>;
+}
+
+const userId = () => localStorage.getItem("omnis.user_id") ?? "desktop-user";
+export const apiBaseUrl = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000";
+
+function parseStreamEvent(line: string): ExperienceStreamEvent {
+  const parsed: unknown = JSON.parse(line);
+  if (
+    !parsed || typeof parsed !== "object"
+    || !("event_type" in parsed) || typeof parsed.event_type !== "string"
+    || !("message" in parsed) || typeof parsed.message !== "string"
+    || !("data" in parsed) || !parsed.data || typeof parsed.data !== "object"
+  ) {
+    throw new Error("OMNIS returned an invalid streaming event");
+  }
+  return parsed as ExperienceStreamEvent;
+}
+
+async function consumeNdjson(
+  response: Response,
+  onEvent: (event: ExperienceStreamEvent) => void,
+): Promise<void> {
+  if (!response.ok) {
+    const text = await response.text();
+    let detail = `OMNIS API returned ${response.status}`;
+    try {
+      const body = JSON.parse(text) as { detail?: unknown };
+      if (typeof body.detail === "string") detail = body.detail;
+    } catch {
+      if (text) detail = text.slice(0, 1000);
+    }
+    throw new Error(detail);
+  }
+  if (!response.body) throw new Error("OMNIS response did not support streaming");
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let pending = "";
+  while (true) {
+    const { done, value } = await reader.read();
+    pending += decoder.decode(value, { stream: !done });
+    const lines = pending.split(/\r?\n/);
+    pending = lines.pop() ?? "";
+    for (const line of lines) {
+      if (line) onEvent(parseStreamEvent(line));
+    }
+    if (done) break;
+  }
+  if (pending.trim()) onEvent(parseStreamEvent(pending));
+}
+
+async function streamExperience(
+  message: string,
+  projectId: string | undefined,
+  runtimeId: string | undefined,
+  onEvent: (event: ExperienceStreamEvent) => void,
+  signal: AbortSignal,
+  conversationId?: string,
+  options?: {
+    attachments?: ChatAttachment[];
+    responseInstruction?: ResponseInstruction;
+    includeUserTurn?: boolean;
+  },
+): Promise<void> {
+  if (signal.aborted) throw new DOMException("The request was aborted", "AbortError");
+  const url = "/experience/stream";
+  const init: RequestInit = {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      user_id: userId(), message, project_id: projectId, runtime_id: runtimeId,
+      conversation_id: conversationId,
+      attachments: options?.attachments ?? [],
+      response_instruction: options?.responseInstruction,
+      include_user_turn: options?.includeUserTurn ?? true,
+    }),
+    signal,
+  };
+  const bridge = window.omnisDesktop;
+  if (bridge?.stream) {
+    const requestId = crypto.randomUUID();
+    const cancelRequest = () => bridge.cancel?.(requestId);
+    signal.addEventListener("abort", cancelRequest, { once: true });
+    const bridgeInit = { ...init };
+    delete bridgeInit.signal;
+    try {
+      await bridge.stream(url, bridgeInit, requestId, onEvent);
+    } finally {
+      signal.removeEventListener("abort", cancelRequest);
+    }
+    return;
+  }
+  try {
+    const response = await fetch(`${apiBaseUrl}${url}`, init);
+    await consumeNdjson(response, onEvent);
+  } catch (error) {
+    if (error instanceof TypeError) {
+      throw new Error(`OMNIS backend is unavailable at ${apiBaseUrl}`);
+    }
+    throw error;
+  }
+}
+
+async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  const bridge = window.omnisDesktop;
+  if (bridge) {
+    const requestId = init?.signal ? crypto.randomUUID() : undefined;
+    if (init?.signal?.aborted) throw new DOMException("The request was aborted", "AbortError");
+    const bridgeInit = init ? { ...init } : undefined;
+    if (bridgeInit) delete bridgeInit.signal;
+    const cancelRequest = () => {
+      if (requestId) bridge.cancel?.(requestId);
+    };
+    init?.signal?.addEventListener("abort", cancelRequest, { once: true });
+    try {
+      const response = requestId
+        ? await bridge.request(url, bridgeInit, requestId)
+        : await bridge.request(url, bridgeInit);
+      return response as T;
+    } finally {
+      init?.signal?.removeEventListener("abort", cancelRequest);
+    }
+  }
+  try {
+    const response = await fetch(`${apiBaseUrl}${url}`, init);
+    const text = await response.text();
+    const body = text ? JSON.parse(text) : null;
+    if (!response.ok) throw new Error(body?.detail ?? `OMNIS API returned ${response.status}`);
+    return body as T;
+  } catch (error) {
+    if (error instanceof TypeError) {
+      throw new Error(`OMNIS backend is unavailable at ${apiBaseUrl}`);
+    }
+    throw error;
+  }
+}
+
+const get = <T>(url: string, signal?: AbortSignal) =>
+  request<T>(url, signal ? { signal } : undefined);
+const post = <T>(url: string, body: Json) =>
+  request<T>(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+export const api: ApiClient = {
+  experience: (message, projectId, runtimeId) =>
+    post<AgentResponse>("/experience/requests", {
+      user_id: userId(), message, project_id: projectId, runtime_id: runtimeId,
+    }),
+  streamExperience,
+  listConversations: (query = "", archived) =>
+    get<ConversationSummary[]>(
+      `/conversations?user_id=${encodeURIComponent(userId())}`
+      + `&query=${encodeURIComponent(query)}`
+      + (archived === undefined ? "" : `&archived=${archived}`),
+    ),
+  createConversation: (title = "New chat") =>
+    post<ConversationSummary>("/conversations", { user_id: userId(), title }),
+  conversationMessages: (id) =>
+    get<ConversationMessage[]>(
+      `/conversations/${encodeURIComponent(id)}/messages?user_id=${encodeURIComponent(userId())}`,
+    ),
+  appendConversationMessage: (id, role, content) =>
+    post<void>(`/conversations/${encodeURIComponent(id)}/messages`, {
+      user_id: userId(), role, content,
+    }),
+  updateConversation: (id, changes) =>
+    request<ConversationSummary>(`/conversations/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ user_id: userId(), ...changes }),
+    }),
+  forkConversation: (id) =>
+    post<ConversationSummary>(`/conversations/${encodeURIComponent(id)}/fork`, {
+      user_id: userId(),
+    }),
+  editConversationMessage: (id, messageId, content) =>
+    request<ConversationMessage[]>(
+      `/conversations/${encodeURIComponent(id)}/messages/${encodeURIComponent(messageId)}`,
+      {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ user_id: userId(), content }),
+      },
+    ),
+  deleteConversation: (id) =>
+    request<void>(
+      `/conversations/${encodeURIComponent(id)}?user_id=${encodeURIComponent(userId())}`,
+      { method: "DELETE" },
+    ),
+  projects: () => get<Project[]>(`/projects?user_id=${encodeURIComponent(userId())}`),
+  action: (action, payload, projectId) => post<Json>("/actions", {
+    user_id: userId(), action, payload, project_id: projectId,
+  }),
+  createProject: (name) => post<Project>("/projects", { user_id: userId(), name }),
+  setActiveProject: (id) =>
+    post<Project>(`/projects/${id}/active?user_id=${encodeURIComponent(userId())}`, {}),
+  deleteProject: (id) => request<void>(`/projects/${id}?user_id=${encodeURIComponent(userId())}`, { method: "DELETE" }),
+  analyzeProject: (id) =>
+    post<Json>(`/projects/${id}/analyze?user_id=${encodeURIComponent(userId())}`, {}),
+  projectSummary: (id) => get<Json>(`/projects/${id}/summary?user_id=${encodeURIComponent(userId())}`),
+  projectArchitecture: (id) => get<Json>(`/projects/${id}/architecture?user_id=${encodeURIComponent(userId())}`),
+  projectGraph: (id, view = "architecture", query = "") =>
+    get<Json>(`/projects/${id}/graph?user_id=${encodeURIComponent(userId())}&view=${encodeURIComponent(view)}&query=${encodeURIComponent(query)}`),
+  projectSymbols: (id) => get<Json[]>(`/projects/${id}/symbols?user_id=${encodeURIComponent(userId())}`),
+  memories: (query) => get<Memory[]>(`/memories/search?user_id=${encodeURIComponent(userId())}&query=${encodeURIComponent(query)}&limit=50`),
+  allMemories: () => get<Memory[]>(`/memory?user_id=${encodeURIComponent(userId())}`),
+  memorySuggestions: () =>
+    get<MemorySuggestion[]>(`/memory/suggestions?user_id=${encodeURIComponent(userId())}`),
+  reviewMemorySuggestion: (id, accept) =>
+    post<Json>(`/memory/suggestions/${encodeURIComponent(id)}/review`, {
+      user_id: userId(), accept,
+    }),
+  listTasks: () => get<Json[]>(`/tasks?user_id=${encodeURIComponent(userId())}`),
+  plans: (projectId, signal) =>
+    get<Json[]>(`/plans?project_id=${encodeURIComponent(projectId)}&user_id=${encodeURIComponent(userId())}`, signal),
+  plan: (id) => get<Json>(`/plans/${id}?user_id=${encodeURIComponent(userId())}`),
+  submitPlan: (id) => post<Json>(`/plans/${id}/submit`, { user_id: userId() }),
+  runtimes: (id) => get<Json>(`/runtime/${id}?user_id=${encodeURIComponent(userId())}`),
+  runtimeHistory: () => get<Json[]>(`/runtimes?user_id=${encodeURIComponent(userId())}`),
+  executeRuntime: (id) => post<Json>(`/runtime/${id}/execute`, { user_id: userId() }),
+  runtimeEvents: (id) => get<Json[]>(`/runtime/${id}/events?user_id=${encodeURIComponent(userId())}`),
+  codingActions: (sessionId) =>
+    get<Json[]>(`/coding/sessions/${sessionId}/actions?user_id=${encodeURIComponent(userId())}`),
+  executions: () => get<Json[]>(`/executions?user_id=${encodeURIComponent(userId())}`),
+  approvals: () => get<Json[]>(`/approvals?user_id=${encodeURIComponent(userId())}`),
+  events: (sinceId = 0) => get<Json[]>(`/events?since_id=${sinceId}`),
+  terminalHistory: (projectId) => get<Json[]>(`/terminal/history?project_id=${encodeURIComponent(projectId)}&user_id=${encodeURIComponent(userId())}`),
+  executeTerminal: (id) => post<Json>(`/terminal/${id}/execute`, { user_id: userId() }),
+  tools: () => get<ToolMetadata[]>("/tools"),
+  tasks: (id) => get<Json>(`/tasks/${id}?user_id=${encodeURIComponent(userId())}`),
+  updateTask: (id, status) => request<Json>(`/tasks/${id}`, {
+    method: "PATCH", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ user_id: userId(), status }),
+  }),
+  createMemory: (content, projectId) => post<Json>("/memory", {
+    user_id: userId(), content, type: "long_term", source: "desktop",
+    confidence: 1, importance: 0.7, scope: projectId ? "project" : "user",
+    provenance: { source: "desktop" }, project_id: projectId,
+  }),
+  updateMemory: (id, changes) => request<Json>(
+    `/memories/${encodeURIComponent(id)}?user_id=${encodeURIComponent(userId())}`,
+    {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(changes),
+    },
+  ),
+  deleteMemory: (id) => request<void>(`/memories/${id}?user_id=${encodeURIComponent(userId())}`, { method: "DELETE" }),
+  approveRuntime: (id) => post<Json>(`/experience/runtime/${id}/approve`, { user_id: userId() }),
+  approveCodingAction: (id) => post<Json>(`/experience/coding-actions/${id}/approve`, { user_id: userId() }),
+  rejectCodingAction: (id) => post<Json>(`/experience/coding-actions/${id}/reject`, { user_id: userId() }),
+  approvePlan: (id) => post<Json>(`/approvals/${id}/approve`, { user_id: userId() }),
+  rejectApproval: (id) => post<Json>(`/approvals/${id}/reject`, { user_id: userId() }),
+  approveTerminal: (id) => post<Json>(`/approvals/${id}/approve`, { user_id: userId() }),
+  approveChangeSet: (id) => post<Json>(`/approvals/${id}/approve`, { user_id: userId() }),
+  changeSet: (id) => get<Json>(`/mutations/${id}?user_id=${encodeURIComponent(userId())}`),
+  terminalExecution: (id) => get<Json>(`/terminal/${id}?user_id=${encodeURIComponent(userId())}`),
+  codingQualityGates: (id) => post<Json>(`/coding/sessions/${id}/quality-gates`, { user_id: userId() }),
+  verifiedCodingExecute: (id) => post<Json>(`/coding/sessions/${id}/verified-execute`, { user_id: userId() }),
+  missions: () => get<Mission[]>(`/missions?user_id=${encodeURIComponent(userId())}`),
+  mission: (id) => get<MissionSnapshot>(`/missions/${id}?user_id=${encodeURIComponent(userId())}`),
+  createMission: (title, purpose) => post<Mission>("/missions", {
+    user_id: userId(), title, purpose,
+  }),
+  createGoal: (missionId, title, description = "") =>
+    post<Json>(`/missions/${missionId}/goals`, { user_id: userId(), title, description }),
+  createMilestone: (missionId, goalId, title) =>
+    post<Json>(`/missions/${missionId}/goals/${goalId}/milestones`, {
+      user_id: userId(), title,
+    }),
+  updateMilestone: (missionId, milestoneId, status) =>
+    request<Json>(`/missions/${missionId}/milestones/${milestoneId}`, {
+      method: "PATCH", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ user_id: userId(), status }),
+    }),
+  repairHistory: (projectId) =>
+    get<RepairHistory>(`/projects/${projectId}/repairs?user_id=${encodeURIComponent(userId())}`),
+  consciousnessSummary: () => get<Json>(`/consciousness/summary?user_id=${encodeURIComponent(userId())}`),
+  consciousnessInsights: () => get<Json[]>(`/consciousness/insights?user_id=${encodeURIComponent(userId())}`),
+  consciousnessPatterns: () => get<Json[]>(`/consciousness/patterns?user_id=${encodeURIComponent(userId())}`),
+  consciousnessLearnings: () => get<Json[]>(`/consciousness/learnings?user_id=${encodeURIComponent(userId())}`),
+  consciousnessReasoning: () => get<Json[]>(`/consciousness/reasoning?user_id=${encodeURIComponent(userId())}`),
+  consciousnessAwareness: () => get<Json>(`/consciousness/awareness?user_id=${encodeURIComponent(userId())}`),
+  createDecision: (decision, rationale, missionId) => post<Json>("/consciousness/decisions", {
+    user_id: userId(), decision, rationale, mission_id: missionId,
+  }),
+  intelligenceMetrics: () => get<Json>(`/intelligence/metrics?user_id=${encodeURIComponent(userId())}`),
+  intelligenceEvidence: () => get<Json>(`/intelligence/evidence?user_id=${encodeURIComponent(userId())}`),
+  intelligenceReflection: () => get<Json>(`/intelligence/reflection?user_id=${encodeURIComponent(userId())}`),
+  intelligenceModels: () => get<Json>(`/intelligence/models?user_id=${encodeURIComponent(userId())}`),
+  intelligenceVerification: () => get<Json>(`/intelligence/verification?user_id=${encodeURIComponent(userId())}`),
+  growth: () => get<GrowthReport>(`/growth?user_id=${encodeURIComponent(userId())}`),
+  explainability: (requestId) => get<Json>(`/agent/requests/${requestId}/explainability?user_id=${encodeURIComponent(userId())}`),
+  worldAwareness: () => get<Json>(`/world-awareness?user_id=${encodeURIComponent(userId())}`),
+  syncWorldAwareness: () => post<Json>("/world-awareness/sync", { user_id: userId() }),
+  queryWorldAwareness: (question) => get<Json>(`/world-awareness/query?user_id=${encodeURIComponent(userId())}&question=${encodeURIComponent(question)}`),
+};
+
+export async function health(): Promise<boolean> {
+  try { return (await get<{ status: string }>("/health")).status === "ok"; }
+  catch { return false; }
+}

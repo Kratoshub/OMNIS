@@ -1,0 +1,35 @@
+.secondary-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 7px 11px;
+  border: 1px solid #294563;
+  border-radius: 7px;
+  background: #10243a;
+  color: #b7c9df;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  transition: background .16s ease, border-color .16s ease, color .16s ease;
+}
+
+.secondary-button:hover:not(:disabled) {
+  border-color: #5b86bd;
+  background: #173351;
+  color: #e2edf9;
+}
+
+.secondary-button:focus-visible,
+.primary-button:focus-visible {
+  outline: 2px solid #5be3d3;
+  outline-offset: 2px;
+}
+
+.secondary-button:disabled,
+.primary-button:disabled {
+  cursor: not-allowed;
+  opacity: .55;
+}

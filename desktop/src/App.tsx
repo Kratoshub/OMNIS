@@ -1,0 +1,138 @@
+import { Component, type ErrorInfo, type ReactNode, useEffect, useState } from "react";
+import { Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { AnimatePresence, motion, MotionConfig } from "framer-motion";
+import { useAppStore } from "./state/app-store";
+import { api, apiBaseUrl } from "./api/client";
+import { Shell } from "./components/Shell";
+import { ChatPage } from "./pages/ChatPage";
+import { DashboardPage } from "./pages/DashboardPage";
+import { ProjectsPage } from "./pages/ProjectsPage";
+import { MemoryPage } from "./pages/MemoryPage";
+import { ApprovalsPage } from "./pages/ApprovalsPage";
+import { TasksPage } from "./pages/TasksPage";
+import { MonitorPage } from "./pages/MonitorPage";
+import { ConsciousnessPage } from "./pages/ConsciousnessPage";
+import { IntelligencePage } from "./pages/IntelligencePage";
+import { ArchitecturePage } from "./pages/ArchitecturePage";
+import { WorldAwarenessPage } from "./pages/WorldAwarenessPage";
+import { GrowthPage } from "./pages/GrowthPage";
+import { MissionCenterPage } from "./pages/MissionCenterPage";
+import { RepairsPage } from "./pages/RepairsPage";
+import { ToolsPage } from "./pages/ToolsPage";
+import { motionTransition, pageVariants } from "./motion";
+
+export default function App() {
+  const refresh = useAppStore((state) => state.refresh);
+  const refreshApprovals = useAppStore((state) => state.refreshApprovals);
+  const location = useLocation();
+  const [expiredApproval, setExpiredApproval] = useState<{ id: string; kind: string }>();
+  const [renewingApproval, setRenewingApproval] = useState(false);
+  const [renewalError, setRenewalError] = useState("");
+  useEffect(() => {
+    void refresh();
+    const approvalsTimer = window.setInterval(() => {
+      void useAppStore.getState().refreshApprovals();
+    }, 3000);
+    if (typeof EventSource === "undefined") {
+      const timer = window.setInterval(() => void refresh(), 2500);
+      return () => {
+        window.clearInterval(timer);
+        window.clearInterval(approvalsTimer);
+      };
+    }
+    const eventSource = new EventSource(`${apiBaseUrl}/events/stream`);
+    eventSource.onmessage = (event) => {
+      try {
+        const received: unknown = JSON.parse(event.data);
+        useAppStore.getState().applyEvents([received as Record<string, unknown>]);
+        if (
+          received && typeof received === "object" && "type" in received
+          && received.type === "approval.expired" && "data" in received
+          && received.data && typeof received.data === "object"
+          && "id" in received.data && typeof received.data.id === "string"
+          && "kind" in received.data && typeof received.data.kind === "string"
+          && "user_id" in received.data
+          && received.data.user_id === (localStorage.getItem("omnis.user_id") ?? "desktop-user")
+        ) {
+          setExpiredApproval({ id: received.data.id, kind: received.data.kind });
+          setRenewalError("");
+        }
+      } catch {
+        void refresh();
+      }
+    };
+    eventSource.onerror = () => {
+      void useAppStore.getState().refreshApprovals();
+    };
+    const timer = window.setInterval(() => {
+      if (eventSource.readyState !== EventSource.OPEN) void refresh();
+    }, 10000);
+    return () => {
+      eventSource.close();
+      window.clearInterval(timer);
+      window.clearInterval(approvalsTimer);
+    };
+  }, [refresh, refreshApprovals]);
+  const requestFreshApproval = async () => {
+    if (!expiredApproval || expiredApproval.kind !== "plan") return;
+    setRenewingApproval(true);
+    try {
+      await api.submitPlan(expiredApproval.id);
+      setExpiredApproval(undefined);
+      await useAppStore.getState().refreshApprovals();
+    } catch (error) {
+      setRenewalError(error instanceof Error ? error.message : "Unable to request a fresh approval.");
+    } finally {
+      setRenewingApproval(false);
+    }
+  };
+  return <MotionConfig transition={motionTransition} reducedMotion="user"><RendererErrorBoundary><Shell>{expiredApproval && <div className="notice" role="status">
+    Approval for {expiredApproval.kind.replace(/_/g, " ")} {expiredApproval.id} expired. Execution is blocked until a fresh approval is requested.
+    {expiredApproval.kind === "plan" && <button type="button" disabled={renewingApproval} onClick={() => void requestFreshApproval()}>
+      {renewingApproval ? "Requesting…" : "Request fresh approval"}
+    </button>}
+    <Link to="/approvals">Review approval center</Link>
+    {renewalError && <span role="alert">{renewalError}</span>}
+    <button type="button" aria-label="Dismiss expired approval notice" onClick={() => setExpiredApproval(undefined)}>Dismiss</button>
+  </div>}<AnimatePresence mode="wait" initial={false}><motion.div key={location.pathname} variants={pageVariants} initial="initial" animate="animate" exit="exit"><Routes location={location}>
+    <Route path="/" element={<DashboardPage />} />
+    <Route path="/chat" element={<ChatPage />} />
+    <Route path="/missions" element={<MissionCenterPage />} />
+    <Route path="/projects" element={<ProjectsPage />} />
+    <Route path="/memory" element={<MemoryPage />} />
+    <Route path="/approvals" element={<ApprovalsPage />} />
+    <Route path="/tasks" element={<TasksPage />} />
+    <Route path="/monitor" element={<MonitorPage />} />
+    <Route path="/consciousness" element={<ConsciousnessPage />} />
+    <Route path="/intelligence" element={<IntelligencePage />} />
+    <Route path="/architecture" element={<ArchitecturePage />} />
+    <Route path="/world" element={<WorldAwarenessPage />} />
+    <Route path="/growth" element={<GrowthPage />} />
+    <Route path="/repairs" element={<RepairsPage />} />
+    <Route path="/tools" element={<ToolsPage />} />
+    <Route path="*" element={<Navigate to="/" replace />} />
+  </Routes></motion.div></AnimatePresence></Shell></RendererErrorBoundary></MotionConfig>;
+}
+
+class RendererErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+  state = { error: null as Error | null };
+
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error("OMNIS renderer error", error, info.componentStack);
+  }
+
+  render() {
+    if (this.state.error) {
+      return <main className="main-content"><section className="panel">
+        <h1>OMNIS interface error</h1>
+        <p>{this.state.error.message}</p>
+        <button className="primary-button" onClick={() => window.location.reload()}>Reload OMNIS</button>
+      </section></main>;
+    }
+    return this.props.children;
+  }
+}

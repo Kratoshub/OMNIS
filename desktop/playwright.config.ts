@@ -1,0 +1,38 @@
+import { defineConfig } from "@playwright/test";
+import { join, resolve } from "node:path";
+import { tmpdir } from "node:os";
+
+const pythonExecutable = process.platform === "win32"
+  ? ".venv\\Scripts\\python.exe"
+  : ".venv/bin/python";
+
+export default defineConfig({
+  testDir: "./e2e",
+  timeout: 30_000,
+  workers: process.env.CI ? 2 : 4,
+  use: {
+    baseURL: "http://127.0.0.1:4173",
+    browserName: "chromium",
+    headless: true,
+  },
+  webServer: [
+    {
+      command: `"${pythonExecutable}" scripts/start_playwright_api.py`,
+      cwd: resolve(__dirname, ".."),
+      url: "http://127.0.0.1:8001/health",
+      reuseExistingServer: false,
+      timeout: 120_000,
+      env: {
+        OMNIS_DATABASE_PATH: join(tmpdir(), `omnis-playwright-${process.pid}.db`),
+        OMNIS_MEMORY_VECTOR_BACKEND: "in_memory",
+        OMNIS_PROJECTS_ROOT: join(tmpdir(), `omnis-playwright-projects-${process.pid}`),
+      },
+    },
+    {
+      command: "npm run preview -- --host 127.0.0.1 --port 4173",
+      url: "http://127.0.0.1:4173",
+      reuseExistingServer: !process.env.CI,
+      timeout: 30_000,
+    },
+  ],
+});

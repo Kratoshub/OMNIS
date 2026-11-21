@@ -1,0 +1,36 @@
+# Secrets
+.env
+desktop/.env
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Coverage and static-analysis output
+.coverage
+coverage.json
+coverage_*.txt
+pyright*.json
+pyright*.txt
+pyright_*.json
+pyright_*.txt
+
+# Runtime data and logs
+data/
+*.log
+
+# Desktop build output
+desktop/node_modules/
+desktop/dist/
+desktop/dist-electron/
+desktop/release/
+desktop/coverage/
+desktop/playwright-report/
+desktop/test-results/
+desktop/runtime-validation/
+desktop/*.tsbuildinfo

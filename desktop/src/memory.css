@@ -1,0 +1,109 @@
+.memory-create {
+  display: flex;
+  gap: 9px;
+  margin-bottom: 16px;
+}
+
+.memory-create input,
+.memory-edit textarea {
+  min-width: 0;
+  flex: 1;
+  border: 1px solid #294563;
+  border-radius: 7px;
+  padding: 11px 13px;
+  outline: none;
+  background: #091423;
+  color: #e8eef8;
+  font: inherit;
+  font-size: 12px;
+}
+
+.memory-create input:focus,
+.memory-edit textarea:focus {
+  border-color: #5b86bd;
+}
+
+.memory-create .primary-button {
+  white-space: nowrap;
+}
+
+.memory-page .memory-list {
+  padding-bottom: 10px;
+}
+
+.memory-page .score-row {
+  align-items: center;
+  flex-wrap: wrap;
+  row-gap: 12px;
+}
+
+.memory-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-left: auto;
+}
+
+.memory-edit {
+  display: grid;
+  gap: 9px;
+}
+
+.memory-edit textarea {
+  width: 100%;
+  min-height: 92px;
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.memory-explanation {
+  margin: 12px 0;
+  border-top: 1px solid #203957;
+  padding-top: 9px;
+  color: #9ab2cf;
+  font-size: 10px;
+}
+
+.memory-explanation summary {
+  width: fit-content;
+  cursor: pointer;
+  color: #a8c6e7;
+}
+
+.memory-explanation p {
+  margin: 8px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.memory-pinned-label {
+  border: 1px solid #3c6b63;
+  border-radius: 999px;
+  padding: 3px 7px;
+  background: #102d32;
+  color: #9fe0c8;
+}
+
+.memory-card-pinned {
+  border-color: #3c6b63;
+}
+
+.notice-error {
+  border-color: #79444d;
+  background: #321e2b;
+  color: #f0b2b2;
+}
+
+@media (max-width: 600px) {
+  .memory-create {
+    align-items: stretch;
+  }
+
+  .memory-page .score-row {
+    gap: 12px;
+  }
+
+  .memory-actions {
+    width: 100%;
+    margin-left: 0;
+  }
+}

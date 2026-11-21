@@ -1,0 +1,61 @@
+/* O.M.N.I.S. theme layer: accessibility, layout robustness and pillar identity. Loaded last. */
+:root{--om:#c8a6ff;--medha:#7c9cff;--niyantraka:#5be3d3;--icchashakti:#f1bd72;--sarvajna:#f08fb0;color-scheme:dark}
+
+/* Layout: sticky, scrollable sidebar so long nav never clips */
+.app-shell{align-items:flex-start}
+.sidebar{position:sticky;top:0;height:100vh;overflow-y:auto;flex:0 0 auto;scrollbar-width:thin;scrollbar-color:#24385a transparent}
+.sidebar-footer{position:sticky;bottom:0;background:#091423}
+.main-content{min-width:0;max-width:100%}
+.page,.panel,.stat-card{min-width:0}
+.panel pre,.detail-panel pre{overflow-wrap:anywhere}
+img,svg,canvas{max-width:100%}
+
+/* Brand + pillar navigation */
+.brand-mark{font-size:14px;line-height:1;background:linear-gradient(135deg,#1b2b52,#2a1f4d);color:#e3d3ff;border-color:#8a7cf0}
+.nav-group>p{display:flex;align-items:baseline;gap:6px;text-transform:none;letter-spacing:.04em;font-size:10px;cursor:help}
+.nav-group>p [lang=te]{color:#6f86a8;font-weight:500}
+.pillar-letter{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:4px;font-size:10px;background:#18294a;color:#cfe0ff}
+.nav-group:nth-child(1) .pillar-letter{color:var(--om)}.nav-group:nth-child(2) .pillar-letter{color:var(--medha)}
+.nav-group:nth-child(3) .pillar-letter{color:var(--niyantraka)}.nav-group:nth-child(4) .pillar-letter{color:var(--icchashakti)}
+.nav-group:nth-child(5) .pillar-letter{color:var(--sarvajna)}
+nav a{transition:background .15s,color .15s}
+nav a.active{box-shadow:inset 2px 0 0 var(--cyan)}
+
+/* Pillar strip on dashboard */
+.pillar-strip{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin:0 0 18px}
+.pillar{display:grid;gap:3px;padding:16px 18px;border:1px solid var(--line);border-radius:11px;background:linear-gradient(160deg,#0f1d33,#0b1626);position:relative;overflow:hidden}
+.pillar b{font-size:22px;line-height:1;letter-spacing:-.02em}
+.pillar span{color:#9db2d1;font-size:13px}
+.pillar strong{font-size:12px;margin-top:6px}
+.pillar small{color:var(--muted);font-size:10px}
+.pillar:nth-child(1) b{color:var(--om)}.pillar:nth-child(2) b{color:var(--medha)}.pillar:nth-child(3) b{color:var(--niyantraka)}
+.pillar:nth-child(4) b{color:var(--icchashakti)}.pillar:nth-child(5) b{color:var(--sarvajna)}
+.pillar:before{content:"";position:absolute;inset:0 auto 0 0;width:2px;background:currentColor;opacity:.5}
+.pillar:nth-child(1){color:var(--om)}.pillar:nth-child(2){color:var(--medha)}.pillar:nth-child(3){color:var(--niyantraka)}
+.pillar:nth-child(4){color:var(--icchashakti)}.pillar:nth-child(5){color:var(--sarvajna)}
+
+/* Accessibility */
+.skip-link{position:absolute;left:-999px;top:8px;background:#7996f1;color:#071120;padding:8px 12px;border-radius:6px;z-index:100;font-size:12px;font-weight:700}
+.skip-link:focus{left:8px}
+:focus-visible{outline:2px solid #8fb0ff;outline-offset:2px;border-radius:4px}
+.main-content:focus{outline:none}
+button:disabled{cursor:not-allowed;opacity:.55}
+::selection{background:#35527a}
+
+/* Expired-approval notice and error banner: previously unstyled controls */
+.notice{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin:16px 24px 0}
+.notice button{border:1px solid #31597c;background:#12243a;color:#cfe3f8;padding:6px 11px;border-radius:6px;font-size:11px}
+.notice a{color:var(--accent);font-size:12px}
+.error-banner{text-align:left;cursor:pointer}
+
+@media(max-width:1100px){.pillar-strip{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:900px){.sidebar{position:sticky}.pillar-strip{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:620px){.sidebar{position:static;height:auto;overflow:visible}.sidebar-footer{position:static}.pillar-strip{grid-template-columns:1fr 1fr}
+  .page-header{flex-direction:column;align-items:flex-start;gap:14px}.search-box{width:100%}.approval-card{flex-wrap:wrap}.card-grid{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}nav a{transition:none}}
+
+/* Pillar badge shown above every page title */
+.pillar-badge{display:inline-flex;align-items:center;gap:6px;margin-bottom:10px;padding:3px 9px 3px 4px;border:1px solid var(--line);border-radius:999px;background:#0d192a;color:#9db2d1;font-size:10px;letter-spacing:.04em}
+.pillar-badge b{display:inline-grid;place-items:center;width:17px;height:17px;border-radius:50%;background:#18294a;font-size:10px}
+.pillar-badge[data-pillar=O] b{color:var(--om)}.pillar-badge[data-pillar=M] b{color:var(--medha)}.pillar-badge[data-pillar=N] b{color:var(--niyantraka)}
+.pillar-badge[data-pillar=I] b{color:var(--icchashakti)}.pillar-badge[data-pillar=S] b{color:var(--sarvajna)}

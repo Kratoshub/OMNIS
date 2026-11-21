@@ -1,0 +1,31 @@
+import { contextBridge, ipcRenderer } from "electron";
+
+contextBridge.exposeInMainWorld("omnisDesktop", {
+  request: (url: string, init?: RequestInit, requestId?: string) =>
+    ipcRenderer.invoke("omnis:request", { url, init, requestId }),
+  cancel: (requestId: string) => ipcRenderer.send("omnis:cancel", requestId),
+  stream: (
+    url: string,
+    init: RequestInit | undefined,
+    requestId: string,
+    onEvent: (event: { event_type: string; message: string; data: Record<string, unknown> }) => void,
+  ) => new Promise<void>((resolve) => {
+    const listener = (
+      _event: Electron.IpcRendererEvent,
+      payload: {
+        requestId: string;
+        event?: { event_type: string; message: string; data: Record<string, unknown> };
+        done?: boolean;
+      },
+    ) => {
+      if (payload.requestId !== requestId) return;
+      if (payload.event) onEvent(payload.event);
+      if (payload.done) {
+        ipcRenderer.removeListener("omnis:stream-event", listener);
+        resolve();
+      }
+    };
+    ipcRenderer.on("omnis:stream-event", listener);
+    ipcRenderer.send("omnis:stream", { url, init, requestId });
+  }),
+});
