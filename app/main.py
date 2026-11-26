@@ -21,6 +21,7 @@ from app.coding.services import CodingAgent
 from app.coding.verified import VerifiedCodingWorkflow
 from app.cognition import CognitiveArchitecture
 from app.cognition.proactive import PersonalProfileService, ProactiveNudgeService
+from app.cognition.unified_orchestrator import LiveContextInspector, UnifiedWorkspaceOrchestrator
 from app.config import Settings, get_settings
 from app.consciousness import ConsciousnessService
 from app.context_engine import ContextEngine
@@ -425,6 +426,25 @@ async def lifespan(app: FastAPI):
         initiative=InitiativeService(),
         general_knowledge_model=settings.default_coding_model,
     )
+    app.state.unified_orchestrator = UnifiedWorkspaceOrchestrator(
+        projects=app.state.project_service,
+        missions=app.state.mission_service,
+        memory=app.state.memory_service,
+        tasks=TaskService(database),
+        planning=app.state.planning_service,
+        database=database,
+        projects_root=settings.projects_root,
+        personal_profile=app.state.personal_profile,
+    )
+    app.state.live_context_inspector = LiveContextInspector(
+        projects=app.state.project_service,
+        missions=app.state.mission_service,
+        memory=app.state.memory_service,
+        tasks=TaskService(database),
+        database=database,
+        personal_profile=app.state.personal_profile,
+    )
+    integration_pipeline._unified_orchestrator = app.state.unified_orchestrator
     app.state.omnis_agent = OmnisAgent(
         AgentCoordinator(
             SQLiteRequestRepository(database), integration_pipeline,

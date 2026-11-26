@@ -15,16 +15,51 @@ class PersonalProfileService:
     """User-inspectable and editable personal profile backed by MemoryService."""
 
     SOURCE = "personal_profile"
+    CATEGORIES = (
+        "goal",
+        "interest",
+        "recurring_project",
+        "communication_preference",
+        "habit",
+        "workflow",
+        "identity",
+        "preference",
+    )
 
     def __init__(self, memory_service: MemoryService) -> None:
         self._memory = memory_service
 
-    def list_entries(self, user_id: str) -> list[dict[str, Any]]:
+    @classmethod
+    def _infer_category(cls, key: str, value: str) -> str:
+        combined = f"{key} {value}".lower()
+        if any(w in combined for w in ("goal", "aim", "objective", "target", "milestone")):
+            return "goal"
+        if any(w in combined for w in ("interest", "topic", "curious", "domain", "research")):
+            return "interest"
+        if any(w in combined for w in ("project", "startup", "building", "saas", "repo")):
+            return "recurring_project"
+        if any(w in combined for w in ("style", "tone", "concise", "format", "prefer", "communication", "language")):
+            return "communication_preference"
+        if any(w in combined for w in ("habit", "morning", "daily", "routine", "every day", "every week")):
+            return "habit"
+        if any(w in combined for w in ("workflow", "usually", "pipeline", "deploy", "test", "review")):
+            return "workflow"
+        return "preference"
+
+    def list_entries(self, user_id: str, category: str | None = None) -> list[dict[str, Any]]:
         records = self._memory._repository.list_for_search(user_id, scope="user")
-        entries = [
-            {
+        entries = []
+        for record in records:
+            if record.source != self.SOURCE and record.provenance.get("kind") != self.SOURCE:
+                continue
+            key = str(record.provenance.get("key", "preference"))
+            cat = str(record.provenance.get("category") or self._infer_category(key, record.content))
+            if category and cat != category:
+                continue
+            entries.append({
                 "id": record.id,
-                "key": str(record.provenance.get("key", "preference")),
+                "key": key,
+                "category": cat,
                 "value": record.content,
                 "why": str(
                     record.provenance.get(
@@ -33,11 +68,8 @@ class PersonalProfileService:
                 ),
                 "confidence": record.confidence,
                 "updated_at": record.timestamp.isoformat(timespec="seconds"),
-            }
-            for record in records
-            if record.source == self.SOURCE or record.provenance.get("kind") == self.SOURCE
-        ]
-        return sorted(entries, key=lambda item: item["key"])
+            })
+        return sorted(entries, key=lambda item: (item["category"], item["key"]))
 
     def upsert_entry(
         self,
@@ -45,11 +77,17 @@ class PersonalProfileService:
         key: str,
         value: str,
         why: str = "Explicit user preference",
+        category: str | None = None,
     ) -> dict[str, Any]:
         clean_key = key.strip()
         clean_val = value.strip()
         if not clean_key or not clean_val:
             raise ValueError("key and value must not be empty")
+        resolved_category = (
+            category.strip().lower()
+            if category and category.strip().lower() in self.CATEGORIES
+            else self._infer_category(clean_key, clean_val)
+        )
         records = self._memory._repository.list_for_search(user_id, scope="user")
         existing = next(
             (
@@ -59,7 +97,12 @@ class PersonalProfileService:
             ),
             None,
         )
-        provenance = {"kind": self.SOURCE, "key": clean_key, "why": why.strip() or "Explicit user preference"}
+        provenance = {
+            "kind": self.SOURCE,
+            "key": clean_key,
+            "category": resolved_category,
+            "why": why.strip() or "Explicit user preference",
+        }
         if existing is not None:
             record = self._memory.update(
                 existing.id,
@@ -83,11 +126,43 @@ class PersonalProfileService:
         return {
             "id": record.id,
             "key": clean_key,
+            "category": resolved_category,
             "value": record.content,
             "why": provenance["why"],
             "confidence": record.confidence,
             "updated_at": record.timestamp.isoformat(timespec="seconds"),
         }
+
+    def extract_from_message(self, user_id: str, content: str) -> list[dict[str, Any]]:
+        """Automatically extract goals, interests, recurring projects, communication preferences, habits, and workflows."""
+        import re
+
+        rules: tuple[tuple[str, str, re.Pattern[str], str], ...] = (
+            ("goal", "primary_goal", re.compile(r"\bmy\s+goal\s+is\s+(?:to\s+)?([^.!?\n]+)", re.I), "Extracted from your stated goal in conversation"),
+            ("interest", "focus_interest", re.compile(r"\bi(?:'m|\s+am)\s+(?:deeply\s+)?interested\s+in\s+([^.!?\n]+)", re.I), "Extracted from your stated interest in conversation"),
+            ("recurring_project", "active_project_focus", re.compile(r"\bi(?:'m|\s+am)\s+working\s+on\s+([^.!?\n]+)", re.I), "Extracted from your recurring project focus in conversation"),
+            ("communication_preference", "communication_style", re.compile(r"\bi\s+prefer\s+([^.!?\n]+)", re.I), "Extracted from your communication preference in conversation"),
+            ("habit", "recurring_habit", re.compile(r"\b(?:every\s+(?:morning|day|week|evening)|my\s+habit\s+is)\s+([^.!?\n]+)", re.I), "Extracted from your stated habit in conversation"),
+            ("workflow", "working_workflow", re.compile(r"\b(?:i\s+usually|my\s+workflow\s+is)\s+([^.!?\n]+)", re.I), "Extracted from your stated workflow in conversation"),
+        )
+        extracted: list[dict[str, Any]] = []
+        for category, default_key, pattern, why in rules:
+            match = pattern.search(content)
+            if not match:
+                continue
+            detail = match.group(1).strip().rstrip(",;:")
+            if len(detail) < 3:
+                continue
+            extracted.append(
+                self.upsert_entry(
+                    user_id=user_id,
+                    key=default_key,
+                    value=detail,
+                    why=why,
+                    category=category,
+                )
+            )
+        return extracted
 
     def forget_entry(self, user_id: str, memory_id: str) -> bool:
         try:

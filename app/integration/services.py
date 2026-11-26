@@ -817,6 +817,39 @@ class RequestPipeline:
                 on_token=None, conversation_history: str = "",
                 attachments: list[dict[str, str]] | None = None,
                 response_instruction: str | None = None) -> AgentResponse:
+        unified = getattr(self, "_unified_orchestrator", None)
+        if (
+            not response_instruction
+            and unified is not None
+            and unified.is_unified_goal(request.message)
+        ):
+            workflow = unified.orchestrate(
+                request.user_id, request.message, request.project_id,
+            )
+            msg = (
+                f"Unified workspace ready for **{workflow['subject']}**:\n"
+                f"- **Project**: `{workflow['project']['name']}` (active workspace)\n"
+                f"- **Mission**: `{workflow['mission']['title']}` ({len(workflow['mission']['milestones'])} milestones)\n"
+                f"- **Memory**: Strategic context anchored in long-term memory\n"
+                f"- **Tasks**: {len(workflow['tasks'])} tracked tasks queued\n"
+                f"- **Plan & Approval**: Plan `{workflow['plan']['id'][:8]}` is awaiting your approval below."
+            )
+            if on_token is not None:
+                on_token(msg)
+            return AgentResponse(
+                request.id,
+                request.intent,
+                "AWAITING_APPROVAL",
+                msg,
+                {
+                    "unified_workflow": workflow,
+                    "project_id": workflow["project"]["id"],
+                    "mission_id": workflow["mission"]["id"],
+                    "plan_id": workflow["plan"]["id"],
+                    "memory_id": workflow["memory"]["id"],
+                    "tasks": workflow["tasks"],
+                },
+            )
         action = self._action_router.route(
             request.user_id, request.message, request.project_id,
         ) if self._action_router else None

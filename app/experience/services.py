@@ -65,6 +65,12 @@ class ConversationManager:
                 scope="user",
                 provenance={"conversation_id": conversation_id, "role": "user"},
             )
+        try:
+            from app.cognition.proactive import PersonalProfileService
+
+            PersonalProfileService(self._memory).extract_from_message(user_id, content)
+        except Exception:  # noqa: BLE001
+            pass
 
     def suggest_user_facts(
         self, conversation_id: str, user_id: str, content: str,

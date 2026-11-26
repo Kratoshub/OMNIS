@@ -286,9 +286,12 @@ export interface ApiClient {
   toggleMcpServer(serverId: string, enabled: boolean): Promise<Json>;
   callMcpTool(serverId: string, toolName: string, args: Json, approvedProposalId?: string): Promise<Json>;
   approveMcpProposal(proposalId: string): Promise<Json>;
-  personalProfile(): Promise<Json[]>;
-  upsertPersonalProfile(key: string, value: string, why?: string): Promise<Json>;
+  personalProfile(category?: string): Promise<Json[]>;
+  upsertPersonalProfile(key: string, value: string, why?: string, category?: string): Promise<Json>;
   forgetPersonalProfile(id: string): Promise<Json>;
+  liveContext(projectId?: string, conversationId?: string): Promise<Json>;
+  orchestrateWorkspace(message: string, projectId?: string): Promise<Json>;
+  approveAndExecuteWorkflow(planId: string, missionId?: string): Promise<Json>;
   nudges(): Promise<Json[]>;
   dismissNudge(id: string): Promise<Json>;
   hybridStatus(): Promise<Json>;
@@ -596,13 +599,25 @@ export const api: ApiClient = {
     server_id: serverId, tool_name: toolName, arguments: args, approved_proposal_id: approvedProposalId,
   }),
   approveMcpProposal: (proposalId) => post<Json>(`/system/mcp/proposals/${encodeURIComponent(proposalId)}/approve`, {}),
-  personalProfile: () => get<Json[]>(`/system/profile/personal?user_id=${encodeURIComponent(userId())}`),
-  upsertPersonalProfile: (key, value, why = "Explicit user preference") => request<Json>("/system/profile/personal", {
+  personalProfile: (category) => get<Json[]>(`/system/profile/personal?user_id=${encodeURIComponent(userId())}${category ? `&category=${encodeURIComponent(category)}` : ""}`),
+  upsertPersonalProfile: (key, value, why = "Explicit user preference", category) => request<Json>("/system/profile/personal", {
     method: "PUT", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ user_id: userId(), key, value, why }),
+    body: JSON.stringify({ user_id: userId(), key, value, why, category }),
   }),
   forgetPersonalProfile: (id) => request<Json>(`/system/profile/personal/${encodeURIComponent(id)}?user_id=${encodeURIComponent(userId())}`, {
     method: "DELETE",
+  }),
+  liveContext: (projectId, conversationId) => {
+    const params = new URLSearchParams({ user_id: userId() });
+    if (projectId) params.set("project_id", projectId);
+    if (conversationId) params.set("conversation_id", conversationId);
+    return get<Json>(`/system/context?${params.toString()}`);
+  },
+  orchestrateWorkspace: (message, projectId) => post<Json>("/system/orchestrate", {
+    user_id: userId(), message, project_id: projectId,
+  }),
+  approveAndExecuteWorkflow: (planId, missionId) => post<Json>("/system/orchestrate/approve-execute", {
+    user_id: userId(), plan_id: planId, mission_id: missionId,
   }),
   nudges: () => get<Json[]>(`/system/nudges?user_id=${encodeURIComponent(userId())}`),
   dismissNudge: (id) => post<Json>(`/system/nudges/${encodeURIComponent(id)}/dismiss`, { user_id: userId() }),

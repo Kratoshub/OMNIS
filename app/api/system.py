@@ -183,8 +183,10 @@ def call_mcp_tool(request: Request, payload: dict) -> dict:
 
 
 @router.get("/profile/personal")
-def list_personal_profile(request: Request, user_id: str = "desktop-user") -> list[dict]:
-    return request.app.state.personal_profile.list_entries(user_id)
+def list_personal_profile(
+    request: Request, user_id: str = "desktop-user", category: str | None = None,
+) -> list[dict]:
+    return request.app.state.personal_profile.list_entries(user_id, category=category)
 
 
 @router.put("/profile/personal")
@@ -198,6 +200,7 @@ def upsert_personal_profile(request: Request, payload: dict) -> dict:
             key=str(payload.get("key", "")),
             value=str(payload.get("value", "")),
             why=str(payload.get("why", "Explicit user preference")),
+            category=payload.get("category"),
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -244,3 +247,50 @@ def configure_hybrid_online(request: Request, payload: dict) -> dict:
 @router.post("/hybrid/preview-redaction")
 def preview_hybrid_redaction(request: Request, payload: dict) -> dict:
     return request.app.state.hybrid_online.preview_redaction(str(payload.get("prompt", "")))
+
+
+@router.get("/context")
+def get_live_context_snapshot(
+    request: Request,
+    user_id: str = "desktop-user",
+    project_id: str | None = None,
+    conversation_id: str | None = None,
+) -> dict:
+    return request.app.state.live_context_inspector.snapshot(
+        user_id=user_id, project_id=project_id, conversation_id=conversation_id,
+    )
+
+
+@router.post("/orchestrate")
+def orchestrate_unified_workspace(request: Request, payload: dict) -> dict:
+    from fastapi import HTTPException
+
+    user_id = str(payload.get("user_id", "desktop-user"))
+    message = str(payload.get("message", "")).strip()
+    if not message:
+        raise HTTPException(status_code=400, detail="message must not be empty")
+    project_id = payload.get("project_id")
+    return request.app.state.unified_orchestrator.orchestrate(
+        user_id=user_id,
+        message=message,
+        project_id=str(project_id) if project_id else None,
+    )
+
+
+@router.post("/orchestrate/approve-execute")
+def approve_and_execute_unified_workflow(request: Request, payload: dict) -> dict:
+    from fastapi import HTTPException
+
+    user_id = str(payload.get("user_id", "desktop-user"))
+    plan_id = str(payload.get("plan_id", "")).strip()
+    if not plan_id:
+        raise HTTPException(status_code=400, detail="plan_id is required")
+    mission_id = payload.get("mission_id")
+    try:
+        return request.app.state.unified_orchestrator.approve_and_execute(
+            user_id=user_id,
+            plan_id=plan_id,
+            mission_id=str(mission_id) if mission_id else None,
+        )
+    except (KeyError, LookupError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc

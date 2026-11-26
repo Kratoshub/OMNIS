@@ -110,3 +110,77 @@ code{background:#0a1626;border:1px solid var(--line);border-radius:4px;padding:1
 .checkbox-inline input{min-width:auto;flex:0 0 auto}
 .redaction-preview,.mcp-output pre{margin-top:10px;padding:12px 14px;background:#091423;border:1px solid var(--line);border-radius:8px;font-size:11px;color:#cfe0f5;overflow-x:auto}
 .mcp-hub{margin-bottom:20px}
+
+/* Phase 1: Onboarding Tour */
+.onboarding-tour{margin-bottom:20px;border-color:#2d4f73;background:linear-gradient(155deg,#0f2138,#0b1728)}
+.onboarding-tour h2{margin:0;font-size:20px;color:#edf3fc}
+.onboarding-reopen{margin-bottom:14px}
+.onboarding-pillars-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:14px 0}
+.onboarding-q-card{padding:14px 16px;border:1px solid var(--line);border-radius:10px;background:#0b1626}
+.onboarding-q-card h3{margin:6px 0 8px;font-size:14px;color:#e8eef8}
+.onboarding-q-card p{margin:0;font-size:12px;line-height:1.5;color:#b8cae0}
+.onboarding-launchpad{margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
+.onboarding-persona-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px}
+.persona-launch-button{text-align:left;padding:12px 14px;border:1px solid #2b4a6f;border-radius:9px;background:#102238;color:#e8eef8;transition:border-color .15s,background .15s}
+.persona-launch-button:hover{border-color:var(--cyan);background:#152c47}
+.persona-launch-button strong{display:block;font-size:13px;color:#eaf2fc}
+.persona-launch-button small{display:block;margin-top:4px;font-size:11px;color:#a8bdd8}
+
+/* Phase 3 & 5: Visible Context Engine Panel & Personal Intelligence */
+.chat-header-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.chat-surface{min-width:0;flex:1}
+.context-engine-panel{flex:0 0 268px;min-width:0;max-height:100%;overflow-y:auto;border:1px solid #203957;border-radius:10px;background:#0a1727;padding:14px;display:flex;flex-direction:column;gap:12px}
+.context-engine-header h3{margin:2px 0 8px;font-size:15px;color:#e8eef8}
+.context-engine-tabs{display:flex;gap:6px}
+.context-engine-tabs button{flex:1;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:#0f2036;color:#b8cae0;font-size:11px}
+.context-engine-tabs button.active{background:#182e4d;color:#fff;border-color:#4c72a8}
+.context-status-note{margin:0;padding:7px 10px;border-radius:6px;background:#132a44;color:#cfe3f8;font-size:11px}
+.context-sections{display:grid;gap:10px}
+.context-block{padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:#0d1c30}
+.context-block header{display:flex;justify-content:space-between;align-items:center;font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:#9bb2ce;margin-bottom:5px}
+.context-block header b{color:var(--cyan)}
+.context-block>strong{display:block;font-size:12px;color:#e8eef8;overflow-wrap:anywhere}
+.context-block>small{display:block;font-size:11px;color:#a8bdd8;margin-top:3px;overflow-wrap:anywhere}
+.context-mini-list{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:6px}
+.context-mini-list li{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:11px;color:#d0def0;padding-top:5px;border-top:1px solid #182b43}
+.context-mini-list li button,.personal-trait-item button{border:1px solid #2e4c70;background:#132740;color:#d5e6fa;border-radius:5px;padding:3px 8px;font-size:10px}
+.personal-trait-form{display:grid;gap:7px;padding:10px;border:1px solid var(--line);border-radius:8px;background:#0d1c30}
+.personal-trait-form input,.personal-trait-form select{width:100%;background:#081322;border:1px solid var(--line);border-radius:6px;color:#e8eef8;padding:7px 9px;font-size:11px}
+.personal-trait-list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.personal-trait-item{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;padding:10px;border:1px solid var(--line);border-radius:8px;background:#0d1c30}
+.personal-trait-item strong{display:block;font-size:12px;color:#e8eef8;margin-top:5px}
+.personal-trait-item small{display:block;font-size:10px;color:#a8bdd8;margin-top:3px}
+
+/* Phase 2 & 4: Unified Agentic Workflow Card in Chat */
+.unified-workflow-card{margin-top:12px;padding:14px 16px;border:1px solid #2e537b;border-radius:10px;background:linear-gradient(155deg,#0f233b,#0b192c)}
+.unified-workflow-header{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:10px}
+.unified-workflow-header h4{margin:3px 0 0;font-size:15px;color:#eaf2fc}
+.unified-pillars-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:12px}
+.unified-pillars-summary div{padding:8px 10px;border:1px solid var(--line);border-radius:7px;background:#0a1627}
+.unified-pillars-summary span{display:block;font-size:10px;color:#9bb2ce}
+.unified-pillars-summary strong{display:block;font-size:12px;color:#e8eef8;margin-top:3px;overflow-wrap:anywhere}
+.unified-stage-pipeline{list-style:none;margin:0 0 12px;padding:0;display:grid;gap:6px}
+.unified-stage-pipeline li{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:7px;background:#0b1829;border:1px solid #1b314d}
+.unified-stage-pipeline li b{display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:#172d47;color:#a8c5e8;font-size:11px;flex:0 0 20px}
+.unified-stage-pipeline li.stage-completed b{background:#113a3b;color:var(--cyan)}
+.unified-stage-pipeline li.stage-awaiting_approval b{background:#3a2f21;color:var(--amber)}
+.unified-stage-pipeline li strong{display:block;font-size:12px;color:#e8eef8}
+.unified-stage-pipeline li small{display:block;font-size:11px;color:#a8bdd8}
+.unified-tasks-inline{padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:#0a1627;margin-bottom:10px}
+.unified-tasks-inline>strong{display:block;font-size:11px;color:#cfe0f5;margin-bottom:6px}
+.unified-tasks-inline ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.unified-tasks-inline label{display:flex;align-items:center;gap:8px;font-size:12px;color:#dce8f6;cursor:pointer}
+.unified-verified-summary{margin:8px 0;padding:9px 12px;border-radius:7px;background:#103236;border:1px solid #2b6668;color:#d6f5f0;font-size:12px}
+.unified-workflow-actions{display:flex;justify-content:flex-end;margin-top:10px}
+
+@media(max-width:1100px){
+  .context-engine-panel{flex-basis:220px}
+  .onboarding-pillars-grid{grid-template-columns:1fr}
+  .unified-pillars-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:900px){
+  .chat-page{height:auto}
+  .chat-workspace{flex-direction:column;height:auto}
+  .context-engine-panel{flex:0 0 auto;width:100%;max-height:none}
+  .onboarding-persona-grid{grid-template-columns:1fr}
+}

@@ -7,6 +7,7 @@ import {
 
 export interface ChatMessage {
   id: string;
+  clientKey?: string;
   role: "user" | "assistant";
   content: string;
   timestamp: string;
@@ -509,14 +510,15 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
     const selectedConversationId = conversationId;
     if (!selectedConversationId) return;
+    const userUid = crypto.randomUUID();
     const userMessage: ChatMessage = {
-      id: crypto.randomUUID(), role: "user", content: trimmed,
+      id: userUid, clientKey: userUid, role: "user", content: trimmed,
       timestamp: new Date().toISOString(),
       ...(attachments.length ? { attachments: attachments.map((item) => item.name) } : {}),
     };
     const assistantId = crypto.randomUUID();
     const assistantMessage: ChatMessage = {
-      id: assistantId, role: "assistant", content: "", timestamp: new Date().toISOString(),
+      id: assistantId, clientKey: assistantId, role: "assistant", content: "", timestamp: new Date().toISOString(),
       streaming: true,
     };
     const controller = new AbortController();
@@ -577,6 +579,7 @@ export const useAppStore = create<AppState>((set, get) => ({
                   repository_impact: data.repository_impact,
                   knowledge_updates: data.knowledge_updates,
                   learning_generated: data.learning_generated,
+                  unified_workflow: data.unified_workflow,
                 },
               }
               : item);
@@ -607,8 +610,12 @@ export const useAppStore = create<AppState>((set, get) => ({
           const synced = persistedMessages
             .filter((item) => item.role === "user" || item.role === "assistant")
             .map((item): ChatMessage => {
+              const normalizedItemContent = item.role === "assistant"
+                ? normalizeAssistantReply(item.content)
+                : item.content;
               const matchIndex = remaining.findIndex((current) =>
-                current.role === item.role && current.content === item.content);
+                current.role === item.role
+                && (current.content === item.content || current.content === normalizedItemContent));
               const current = matchIndex >= 0 ? remaining.splice(matchIndex, 1)[0] : undefined;
               return {
                 ...(current ?? {
@@ -616,6 +623,7 @@ export const useAppStore = create<AppState>((set, get) => ({
                   content: item.content, timestamp: item.created_at,
                 }),
                 id: item.id,
+                clientKey: current?.clientKey ?? current?.id ?? item.id,
                 timestamp: item.created_at,
                 ...(item.attachments?.length
                   ? { attachments: item.attachments.map((attachment) => attachment.name) }

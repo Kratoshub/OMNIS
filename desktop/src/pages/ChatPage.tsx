@@ -8,6 +8,7 @@ import { useAppStore } from "../state/app-store";
 import "../chat.css";
 import "../interaction-controls.css";
 import { cardVariants, motionTransition } from "../motion";
+import { ContextEnginePanel, UnifiedWorkflowCard } from "../components/ContextEnginePanel";
 
 export function ChatPage() {
   const [input, setInput] = useState("");
@@ -21,6 +22,8 @@ export function ChatPage() {
   const [renameText, setRenameText] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string>();
   const [editingMessageId, setEditingMessageId] = useState<string>();
+  const [showContextPanel, setShowContextPanel] = useState(true);
+  const [contextRefreshKey, setContextRefreshKey] = useState(0);
   const messagesRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const shouldAutoScrollRef = useRef(true);
@@ -96,6 +99,7 @@ export function ChatPage() {
       setAttachmentError("");
       shouldAutoScrollRef.current = true;
       await sendMessage(text || "Please review the attached file(s).", attachments);
+      setContextRefreshKey((k) => k + 1);
     } catch (error) {
       setAttachmentError(error instanceof Error ? error.message : "Unable to read attachments.");
     }
@@ -152,16 +156,24 @@ export function ChatPage() {
     <PageHeader
       eyebrow="CONVERSATION"
       title="Talk to OMNIS"
-      action={<button
-        className="primary-button new-chat-button"
-        onClick={() => {
-          setSearch("");
-          setShowArchived(false);
-          setSelectedFiles([]);
-          setLastSentAttachments([]);
-          void createConversation();
-        }}
-      >New chat <span>＋</span></button>}
+      action={<div className="chat-header-actions">
+        <button
+          type="button"
+          className="secondary-button"
+          aria-pressed={showContextPanel}
+          onClick={() => setShowContextPanel((v) => !v)}
+        >{showContextPanel ? "Hide Context Engine" : "Show Context Engine"}</button>
+        <button
+          className="primary-button new-chat-button"
+          onClick={() => {
+            setSearch("");
+            setShowArchived(false);
+            setSelectedFiles([]);
+            setLastSentAttachments([]);
+            void createConversation();
+          }}
+        >New chat <span>＋</span></button>
+      </div>}
     />
     <div className="chat-workspace">
       <aside className="conversation-sidebar" aria-label="Chat history">
@@ -280,6 +292,8 @@ export function ChatPage() {
             <h2>How can I help you today?</h2>
             <p>Ask OMNIS to explain your project, create a plan, or continue previous work.</p>
             <div className="suggestions">
+              <button onClick={() => setInput("Help me build my startup")}>Help me build my startup</button>
+              <button onClick={() => setInput("Build a SaaS product")}>Build a SaaS product</button>
               <button onClick={() => setInput("Explain my project")}>Explain my project</button>
               <button onClick={() => setInput("Show pending approvals")}>Show pending approvals</button>
               <button onClick={() => setInput("Create a single HTML landing page")}>Create a single HTML page</button>
@@ -287,7 +301,7 @@ export function ChatPage() {
           </div>}
           <AnimatePresence initial={false}>{messages.map((message) => <motion.div
             className={`message ${message.role}`}
-            key={message.id}
+            key={message.clientKey ?? message.id}
             layout="position"
             initial="initial"
             animate="animate"
@@ -301,6 +315,7 @@ export function ChatPage() {
                 message={message}
                 isWorking={busy && Boolean(cognitiveProgress) && message.id === latestAssistantId}
                 showControls={!busy && message.id === latestAssistantId}
+                onWorkflowUpdated={() => setContextRefreshKey((k) => k + 1)}
                 onResponseAction={(instruction) => {
                   const previousUser = [...messages].reverse().find((item) => item.role === "user");
                   if (previousUser) respondAgain(instruction, previousUser.content);
@@ -374,17 +389,23 @@ export function ChatPage() {
           </div>
         </form>
       </section>
+      {showContextPanel && <ContextEnginePanel
+        conversationId={activeConversationId}
+        attachedNames={selectedFiles.map((f) => f.name)}
+        refreshTrigger={contextRefreshKey}
+      />}
     </div>
   </div>;
 }
 
 function AssistantResponse({
-  message, isWorking, showControls, onResponseAction,
+  message, isWorking, showControls, onResponseAction, onWorkflowUpdated,
 }: {
   message: { content: string; trace?: Record<string, unknown>; streaming?: boolean };
   isWorking: boolean;
   showControls: boolean;
   onResponseAction: (instruction: ResponseInstruction) => void;
+  onWorkflowUpdated?: () => void;
 }) {
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState(false);
@@ -425,6 +446,12 @@ function AssistantResponse({
       <button type="button" className="secondary-button" onClick={() => onResponseAction("longer")}>Longer</button>
       <button type="button" className="secondary-button" onClick={() => onResponseAction("shorter")}>Shorter</button>
     </div>}
+    {message.trace && typeof message.trace.unified_workflow === "object" && message.trace.unified_workflow !== null && (
+      <UnifiedWorkflowCard
+        workflow={message.trace.unified_workflow as Record<string, unknown>}
+        onUpdated={onWorkflowUpdated}
+      />
+    )}
     {message.trace && <ResponseIntelligence trace={message.trace} />}
   </motion.div>;
 }

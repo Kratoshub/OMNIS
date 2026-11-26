@@ -4,6 +4,7 @@ import { PageHeader, PillarStrip, StatCard, greeting, useAppStore } from "../com
 import { api, type Json } from "../api/client";
 import { motion } from "framer-motion";
 import { StrategicContextPanel } from "../components/StrategicContextPanel";
+import { OnboardingTour } from "../components/OnboardingTour";
 
 export function DashboardPage() {
   const { projects, memories, plans = [], tasks = [], missions, approvals = [], connected } = useAppStore();
@@ -28,6 +29,7 @@ export function DashboardPage() {
   const completedTasks = tasks.filter((task) => String(task.status) === "completed").length;
   return <motion.div className="page" initial="hidden" animate="show" variants={{ hidden: {}, show: { transition: { staggerChildren: 0.06 } } }}>
     <PageHeader eyebrow="MISSION CENTER" title={greeting()} action={<Link className="primary-button" to="/chat">Talk to OMNIS <span>→</span></Link>} />
+    <OnboardingTour />
     {nudges.length > 0 && <section className="nudge-strip" aria-label="Proactive nudges">
       {nudges.map((nudge) => {
         const id = String(nudge.id);
