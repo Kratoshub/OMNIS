@@ -34,3 +34,6 @@ desktop/playwright-report/
 desktop/test-results/
 desktop/runtime-validation/
 desktop/*.tsbuildinfo
+desktop/visual-review/
+
+reports/

@@ -28,4 +28,9 @@ contextBridge.exposeInMainWorld("omnisDesktop", {
     ipcRenderer.on("omnis:stream-event", listener);
     ipcRenderer.send("omnis:stream", { url, init, requestId });
   }),
+  onOpenCommandBar: (callback: () => void) => {
+    const handler = () => callback();
+    ipcRenderer.on("omnis:open-command-bar", handler);
+    return () => ipcRenderer.removeListener("omnis:open-command-bar", handler);
+  },
 });

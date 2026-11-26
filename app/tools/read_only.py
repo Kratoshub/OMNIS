@@ -100,3 +100,54 @@ def repository_structure(input_data: dict[str, Any]) -> dict[str, Any]:
         entries.append({"path": str(relative), "kind": "directory" if path.is_dir() else "file"})
     return {"root": str(root), "max_depth": max_depth, "entries": entries[:2000],
             "truncated": len(entries) > 2000}
+
+
+def file_search(input_data: dict[str, Any]) -> dict[str, Any]:
+    """Bounded read-only text search across UTF-8 files under an allowed root."""
+    root = _root(input_data)
+    _ensure_directory(root)
+    query = str(input_data.get("query", "")).strip()
+    if not query:
+        raise ValueError("query must not be empty")
+    pattern = str(input_data.get("pattern", "*"))
+    max_matches = min(max(int(input_data.get("max_matches", 50)), 1), 200)
+    needle = query.lower()
+    matches: list[dict[str, Any]] = []
+    for path in sorted(root.rglob(pattern)):
+        if not path.is_file() or any(part in _IGNORED_DIRECTORIES for part in path.parts):
+            continue
+        try:
+            if path.stat().st_size > _MAX_FILE_BYTES:
+                continue
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        rel = path.relative_to(root).as_posix()
+        for line_number, line in enumerate(text.splitlines(), start=1):
+            if needle in line.lower():
+                matches.append({
+                    "file": rel,
+                    "line": line_number,
+                    "snippet": line.strip()[:240],
+                })
+                if len(matches) >= max_matches:
+                    return {
+                        "root": str(root),
+                        "query": query,
+                        "matches": matches,
+                        "truncated": True,
+                    }
+    return {"root": str(root), "query": query, "matches": matches, "truncated": False}
+
+
+def system_diagnostics(input_data: dict[str, Any]) -> dict[str, Any]:
+    """Read-only snapshot of local hardware and recommended model tier."""
+    from dataclasses import asdict
+
+    from app.hardware import detect_hardware, select_tier
+
+    info = detect_hardware()
+    return {
+        "hardware": asdict(info),
+        "recommended_tier": select_tier(info).value,
+    }

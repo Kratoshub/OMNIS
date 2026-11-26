@@ -198,13 +198,14 @@ class ModelHealthService:
 
 class InferenceManager:
     def __init__(self, provider, registry: StaticModelRegistry, policy: RoutingPolicyService,
-                 repository, optimizer: ContextOptimizer | None = None):
+                 repository, optimizer: ContextOptimizer | None = None, cascade=None):
         self._provider = provider
         self._registry = registry
         self._policy = policy
         self._repository = repository
         self._optimizer = optimizer or ContextOptimizer()
         self._evaluator = ResponseEvaluator()
+        self._cascade = cascade
 
     def _offline_fallback(self, prompt: str, task: TaskCategory, model: str) -> InferenceResult:
         fallback_text = (
@@ -386,6 +387,29 @@ class InferenceManager:
             responses,
             key=lambda item: self._evaluator.evaluate(item[1].text, prompt, task)["confidence"],
         )
+        escalated = False
+        if self._cascade and not debate:
+            current = float(self._evaluator.evaluate(response.text, prompt, task)["confidence"])
+            if self._cascade.should_escalate(
+                prompt=prompt, confidence=current, primary_model=model, available=available,
+            ):
+                try:
+                    stronger = asyncio.run(self._generate(
+                        self._cascade.escalation_model, prompt, system, max_output_tokens, images,
+                    ))
+                except (OSError, RuntimeError, TimeoutError, ValueError, httpx.HTTPError):
+                    stronger = None  # keep the small model's answer
+                if stronger is not None and stronger.text.strip():
+                    responses.append((self._cascade.escalation_model, stronger))
+                    escalated = True
+                    model, response = max(
+                        responses,
+                        key=lambda item: self._evaluator.evaluate(
+                            item[1].text, prompt, task,
+                        )["confidence"],
+                    )
+                    logger.info("cascade escalated task=%s from=%s to=%s",
+                                task.value, primary_model, self._cascade.escalation_model)
         evaluation = self._evaluator.evaluate(response.text, prompt, task)
         result = InferenceResult(
             text=response.text.strip(), model=model, task=task,
@@ -393,7 +417,7 @@ class InferenceManager:
             latency_ms=(time.perf_counter() - started) * 1000,
             estimated_cost=len(prompt + response.text) / 4000
             * self._registry.get(model).estimated_cost_per_1k_tokens,
-            fallback_used=model != primary_model or failed > 0,
+            fallback_used=model != primary_model or failed > 0 or escalated,
             compared_models=tuple(item[0] for item in responses),
             evaluation=evaluation,
         )

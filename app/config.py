@@ -5,6 +5,8 @@ from typing import Literal
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.hardware import ModelTier, detect_hardware, select_tier, tier_overrides
+
 
 class Settings(BaseSettings):
     app_name: str = "OMNIS"
@@ -21,6 +23,11 @@ class Settings(BaseSettings):
     default_coding_model_large: str = "qwen2.5-coder:14b"
     default_verification_model: str = "deepseek-r1:14b"
     embedding_model: str = "mxbai-embed-large"
+    # "standard" keeps the shipped defaults. "auto" detects RAM/VRAM and picks lite/standard/plus.
+    # Explicitly configured OMNIS_DEFAULT_*_MODEL values always win over the tier profile.
+    model_tier: Literal["auto", "lite", "standard", "plus"] = "standard"
+    # Escalate weak, complex answers from the small model to the larger coding/reasoning model.
+    cascade_enabled: bool = True
     memory_vector_backend: Literal["semantic", "in_memory"] = "semantic"
     tool_allowed_roots: str = "."
     projects_root: Path = Path("projects")
@@ -34,6 +41,19 @@ class Settings(BaseSettings):
     approval_timeout_seconds: int = Field(default=86_400, ge=1)
 
     model_config = SettingsConfigDict(env_prefix="OMNIS_", env_file=".env", extra="ignore")
+
+    @model_validator(mode="after")
+    def apply_model_tier(self) -> "Settings":
+        if self.model_tier == "standard":
+            return self
+        tier = (
+            select_tier(detect_hardware()) if self.model_tier == "auto"
+            else ModelTier(self.model_tier)
+        )
+        for field, model in tier_overrides(tier).items():
+            if field not in self.model_fields_set:  # never override an explicit choice
+                object.__setattr__(self, field, model)
+        return self
 
     @model_validator(mode="after")
     def require_auth_for_production(self) -> "Settings":

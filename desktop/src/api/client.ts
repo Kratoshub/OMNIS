@@ -280,6 +280,7 @@ export interface ApiClient {
   intelligenceReflection(): Promise<Json>;
   intelligenceModels(): Promise<Json>;
   intelligenceVerification(): Promise<Json>;
+  systemProfile(): Promise<Json>;
   growth(): Promise<GrowthReport>;
   explainability(requestId: string): Promise<Json>;
   worldAwareness(): Promise<Json>;
@@ -574,6 +575,7 @@ export const api: ApiClient = {
   intelligenceReflection: () => get<Json>(`/intelligence/reflection?user_id=${encodeURIComponent(userId())}`),
   intelligenceModels: () => get<Json>(`/intelligence/models?user_id=${encodeURIComponent(userId())}`),
   intelligenceVerification: () => get<Json>(`/intelligence/verification?user_id=${encodeURIComponent(userId())}`),
+  systemProfile: () => get<Json>("/system/profile"),
   growth: () => get<GrowthReport>(`/growth?user_id=${encodeURIComponent(userId())}`),
   explainability: (requestId) => get<Json>(`/agent/requests/${requestId}/explainability?user_id=${encodeURIComponent(userId())}`),
   worldAwareness: () => get<Json>(`/world-awareness?user_id=${encodeURIComponent(userId())}`),

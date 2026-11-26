@@ -36,6 +36,11 @@ export function ChatPage() {
     void initializeConversations();
   }, [initializeConversations]);
   useEffect(() => {
+    // The command bar hands text over as ?ask=... — prefill only; the user presses Send.
+    const ask = new URLSearchParams(window.location.search).get("ask");
+    if (ask) setInput(ask);
+  }, []);
+  useEffect(() => {
     const timer = window.setTimeout(() => {
       void refreshConversations(search.trim());
     }, 180);

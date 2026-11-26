@@ -13,12 +13,14 @@ from app.actions.router import IntentRouter
 from app.agents.repositories import SQLiteAgentTelemetryRepository
 from app.agents.services import AgentOrchestrator
 from app.api.routes import router
+from app.api.system import router as system_router
 from app.approvals.expiry import ApprovalExpiryService
 from app.coding.generation import CodeGenerationService
 from app.coding.repositories import SQLiteCodingRepository
 from app.coding.services import CodingAgent
 from app.coding.verified import VerifiedCodingWorkflow
 from app.cognition import CognitiveArchitecture
+from app.cognition.proactive import PersonalProfileService, ProactiveNudgeService
 from app.config import Settings, get_settings
 from app.consciousness import ConsciousnessService
 from app.context_engine import ContextEngine
@@ -60,6 +62,8 @@ from app.integration.services import (
 )
 from app.intelligence.evidence_retrieval import EvidenceRetrievalService
 from app.intelligence.models import ModelDefinition, TaskCategory
+from app.intelligence.cascade import CascadePolicy
+from app.intelligence.hybrid import HybridOnlineService
 from app.intelligence.repositories import SQLitePerformanceRepository
 from app.intelligence.services import (
     ContextOptimizer,
@@ -99,13 +103,16 @@ from app.runtime.services import (
 from app.terminal.repositories import SQLiteTerminalExecutionRepository
 from app.terminal.service import TerminalExecutionService
 from app.tools.contracts import ToolContract
+from app.tools.mcp import MCPBridgeService
 from app.tools.read_only import (
     file_discovery,
     file_read,
+    file_search,
     folder_discovery,
     git_status,
     project_discovery,
     repository_structure,
+    system_diagnostics,
 )
 from app.tools.registry import ToolRegistry
 from app.tools.service import ToolExecutionService
@@ -201,6 +208,9 @@ async def lifespan(app: FastAPI):
     else:
         raise ValueError(f"unsupported memory vector backend: {settings.memory_vector_backend}")
     app.state.memory_service = MemoryService(SQLiteMemoryRepository(database), vector_store)
+    app.state.personal_profile = PersonalProfileService(app.state.memory_service)
+    app.state.proactive_nudges = ProactiveNudgeService(database, app.state.mission_service)
+    app.state.hybrid_online = HybridOnlineService()
     app.state.project_service = ProjectService(
         SQLiteProjectRepository(database), FilesystemProjectAnalyzer(),
         app.state.memory_service, background_indexing=False, jobs=app.state.jobs,
@@ -284,6 +294,10 @@ async def lifespan(app: FastAPI):
     app.state.intelligence = InferenceManager(
         model_provider, model_registry, RoutingPolicyService(model_registry),
         SQLitePerformanceRepository(database), ContextOptimizer(),
+        cascade=(
+            CascadePolicy(settings.default_coding_model_large)
+            if settings.cascade_enabled else None
+        ),
     )
     app.state.verification_agent = VerificationAgent(
         app.state.intelligence,
@@ -347,11 +361,18 @@ async def lifespan(app: FastAPI):
         ("repository.structure", "Read a bounded repository directory structure.",
          {"type": "object", "properties": {"path": {"type": "string"}, "max_depth": {"type": "integer"}}},
          {"type": "object", "properties": {"root": {"type": "string"}, "max_depth": {"type": "integer"}, "entries": {"type": "array"}, "truncated": {"type": "boolean"}}}, repository_structure),
+        ("file.search", "Search UTF-8 text files under an allowed root for a substring query.",
+         {"type": "object", "required": ["query"], "properties": {"path": {"type": "string"}, "query": {"type": "string"}, "pattern": {"type": "string"}, "max_matches": {"type": "integer"}}},
+         {"type": "object", "properties": {"root": {"type": "string"}, "query": {"type": "string"}, "matches": {"type": "array"}, "truncated": {"type": "boolean"}}}, file_search),
+        ("system.diagnostics", "Read local hardware profile and recommended model tier.",
+         {"type": "object", "properties": {}},
+         {"type": "object", "properties": {"hardware": {"type": "object"}, "recommended_tier": {"type": "string"}}}, system_diagnostics),
     ]
     for name, description, input_schema, output_schema, handler in contracts:
         registry.register(ToolContract(name, description, input_schema, output_schema), handler)
     roots = [Path(root.strip()) for root in settings.tool_allowed_roots.split(";") if root.strip()]
     app.state.tool_registry = registry
+    app.state.mcp_bridge = MCPBridgeService(registry)
     app.state.tool_service = ToolExecutionService(registry, AuthorizationService(), database, roots)
     app.state.mutation_registry = ToolRegistry(read_only_only=False)
     mutation_contracts = [
@@ -456,3 +477,4 @@ app.add_middleware(
 )
 _authentication_middleware(app)
 app.include_router(router)
+app.include_router(system_router)

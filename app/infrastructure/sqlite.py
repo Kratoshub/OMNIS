@@ -877,7 +877,7 @@ class SQLiteDatabase:
             values.append(project_id)
         matches = self._db().execute(
             """SELECT a.id, a.name, a.kind, a.content_type, a.extracted_text,
-                      a.image_base64, a.conversation_id, a.created_at,
+                      a.image_base64, a.conversation_id, a.created_at, a.rowid AS rid,
                       COUNT(t.term) AS match_count
                FROM conversation_attachments a
                LEFT JOIN attachment_terms t
@@ -885,7 +885,7 @@ class SQLiteDatabase:
                  AND t.term IN (""" + (",".join("?" for _ in terms) or "NULL") + """)
                WHERE """ + " AND ".join(clauses) + """
                GROUP BY a.id
-               ORDER BY match_count DESC, a.created_at DESC
+               ORDER BY match_count DESC, a.created_at DESC, a.rowid DESC
                LIMIT ?""",
             [*terms, *values, max(limit, limit * 3)],
         ).fetchall()
@@ -897,6 +897,7 @@ class SQLiteDatabase:
                 bool(row["match_count"]),
                 row["match_count"],
                 row["created_at"],
+                row["rid"],  # equal timestamps: the most recently stored attachment wins
             ),
             reverse=True,
         )[:limit]

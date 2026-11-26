@@ -19,6 +19,7 @@ import { GrowthPage } from "./pages/GrowthPage";
 import { MissionCenterPage } from "./pages/MissionCenterPage";
 import { RepairsPage } from "./pages/RepairsPage";
 import { ToolsPage } from "./pages/ToolsPage";
+import { SetupPage } from "./pages/SetupPage";
 import { motionTransition, pageVariants } from "./motion";
 
 export default function App() {
@@ -110,6 +111,7 @@ export default function App() {
     <Route path="/growth" element={<GrowthPage />} />
     <Route path="/repairs" element={<RepairsPage />} />
     <Route path="/tools" element={<ToolsPage />} />
+    <Route path="/setup" element={<SetupPage />} />
     <Route path="*" element={<Navigate to="/" replace />} />
   </Routes></motion.div></AnimatePresence></Shell></RendererErrorBoundary></MotionConfig>;
 }

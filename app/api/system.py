@@ -1,0 +1,195 @@
+"""System profile API: what hardware OMNIS runs on and which models it should use.
+
+Powers the first-run setup wizard. Read-only: it reports and recommends, it never pulls models
+or changes configuration on its own.
+"""
+from __future__ import annotations
+
+from dataclasses import asdict
+
+import httpx
+from fastapi import APIRouter, Request
+
+from app.config import get_settings
+from app.hardware import (
+    TIER_PROFILES,
+    ModelTier,
+    detect_hardware,
+    models_to_pull,
+    select_tier,
+)
+
+router = APIRouter(prefix="/system", tags=["system"])
+
+_ROLE_LABELS = {
+    "default_general_model": "General conversation",
+    "default_coding_model": "Coding",
+    "default_summary_model": "Summaries",
+    "default_reasoning_model": "Reasoning and planning",
+    "default_coding_model_large": "Escalation (hard tasks)",
+    "default_verification_model": "Verification",
+}
+
+
+@router.get("/profile")
+async def system_profile(request: Request) -> dict:
+    settings = get_settings()
+    hardware = detect_hardware()
+    recommended = select_tier(hardware)
+
+    provider = request.app.state.model_provider
+    installed: set[str] = set()
+    ollama_reachable = True
+    try:
+        installed = await provider.available_models()
+    except (OSError, TimeoutError, RuntimeError, ValueError, httpx.HTTPError):
+        ollama_reachable = False
+
+    def has(model: str) -> bool:
+        return model in installed or f"{model}:latest" in installed
+
+    active_models = {
+        field: {
+            "role": label, "model": getattr(settings, field),
+            "installed": ollama_reachable and has(getattr(settings, field)),
+        }
+        for field, label in _ROLE_LABELS.items()
+    }
+    return {
+        "hardware": asdict(hardware),
+        "recommended_tier": recommended.value,
+        "configured_tier": settings.model_tier,
+        "tiers": {
+            tier.value: {
+                "models": sorted(set(TIER_PROFILES[tier].values())),
+                "missing": models_to_pull(tier, installed, settings.embedding_model)
+                if ollama_reachable else [],
+            }
+            for tier in ModelTier
+        },
+        "ollama": {"reachable": ollama_reachable, "base_url": settings.ollama_base_url},
+        "active_models": active_models,
+        "embedding_model": {
+            "model": settings.embedding_model,
+            "installed": ollama_reachable and has(settings.embedding_model),
+        },
+        "cascade": {
+            "enabled": settings.cascade_enabled,
+            "escalation_model": settings.default_coding_model_large,
+        },
+        "pull_commands": [
+            f"ollama pull {m}"
+            for m in models_to_pull(recommended, installed, settings.embedding_model)
+        ] if ollama_reachable else [],
+    }
+
+
+@router.get("/mcp/servers")
+def list_mcp_servers(request: Request) -> list[dict]:
+    return request.app.state.mcp_bridge.list_servers()
+
+
+@router.post("/mcp/servers", status_code=201)
+def register_mcp_server(request: Request, payload: dict) -> dict:
+    from fastapi import HTTPException
+
+    from app.tools.mcp import MCPServerConfig, MCPToolSpec
+
+    try:
+        tools = [
+            MCPToolSpec(
+                name=str(item["name"]),
+                description=str(item.get("description", "")),
+                input_schema=dict(item.get("input_schema", {"type": "object"})),
+                risk_tier=str(item.get("risk_tier", "read_only")),
+            )
+            for item in payload.get("tools", [])
+        ]
+        config = MCPServerConfig(
+            id=str(payload["id"]),
+            name=str(payload["name"]),
+            transport=str(payload.get("transport", "http")),
+            endpoint=str(payload.get("endpoint", "")),
+            tools=tools,
+            enabled=bool(payload.get("enabled", True)),
+        )
+        request.app.state.mcp_bridge.register_server(config)
+    except (KeyError, ValueError, TypeError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return next(s for s in request.app.state.mcp_bridge.list_servers() if s["id"] == config.id)
+
+
+@router.post("/mcp/servers/{server_id}/toggle")
+def toggle_mcp_server(request: Request, server_id: str, payload: dict) -> dict:
+    from fastapi import HTTPException
+
+    try:
+        return request.app.state.mcp_bridge.set_enabled(
+            server_id, bool(payload.get("enabled", False)),
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/profile/personal")
+def list_personal_profile(request: Request, user_id: str = "desktop-user") -> list[dict]:
+    return request.app.state.personal_profile.list_entries(user_id)
+
+
+@router.put("/profile/personal")
+def upsert_personal_profile(request: Request, payload: dict) -> dict:
+    from fastapi import HTTPException
+
+    user_id = str(payload.get("user_id", "desktop-user"))
+    try:
+        return request.app.state.personal_profile.upsert_entry(
+            user_id=user_id,
+            key=str(payload.get("key", "")),
+            value=str(payload.get("value", "")),
+            why=str(payload.get("why", "Explicit user preference")),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.delete("/profile/personal/{memory_id}")
+def forget_personal_profile_entry(
+    request: Request, memory_id: str, user_id: str = "desktop-user",
+) -> dict:
+    from fastapi import HTTPException
+
+    if not request.app.state.personal_profile.forget_entry(user_id, memory_id):
+        raise HTTPException(status_code=404, detail="profile entry not found")
+    return {"forgotten": memory_id}
+
+
+@router.get("/nudges")
+def list_proactive_nudges(request: Request, user_id: str = "desktop-user") -> list[dict]:
+    return request.app.state.proactive_nudges.list_nudges(user_id)
+
+
+@router.post("/nudges/{nudge_id}/dismiss")
+def dismiss_proactive_nudge(request: Request, nudge_id: str, payload: dict | None = None) -> dict:
+    user_id = str((payload or {}).get("user_id", "desktop-user"))
+    request.app.state.proactive_nudges.dismiss(user_id, nudge_id)
+    return {"dismissed": nudge_id}
+
+
+@router.get("/hybrid")
+def get_hybrid_status(request: Request) -> dict:
+    return request.app.state.hybrid_online.status()
+
+
+@router.put("/hybrid")
+def configure_hybrid_online(request: Request, payload: dict) -> dict:
+    return request.app.state.hybrid_online.configure(
+        online_enabled=payload.get("online_enabled"),
+        provider_url=payload.get("provider_url"),
+        model=payload.get("model"),
+        api_key=payload.get("api_key"),
+    )
+
+
+@router.post("/hybrid/preview-redaction")
+def preview_hybrid_redaction(request: Request, payload: dict) -> dict:
+    return request.app.state.hybrid_online.preview_redaction(str(payload.get("prompt", "")))

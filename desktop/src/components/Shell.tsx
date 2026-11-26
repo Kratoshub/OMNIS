@@ -1,18 +1,13 @@
-import { NavLink } from "react-router-dom";
+﻿import { NavLink } from "react-router-dom";
 import type { ReactNode } from "react";
 import { motion } from "framer-motion";
 import { useAppStore } from "../state/app-store";
 import { cardVariants, motionTransition } from "../motion";
+import { CommandBar } from "./CommandBar";
+import { pillars } from "./nav";
 export { useAppStore };
 
-/** O.M.N.I.S. — the five pillars the interface is organised around. */
-export const pillars = [
-  { letter: "O", sanskrit: "Om", telugu: "ఓం", meaning: "Omnipresent consciousness", links: [["/", "◉", "Presence"], ["/chat", "✦", "Converse"]] },
-  { letter: "M", sanskrit: "Medhā", telugu: "మేధస్సు", meaning: "Intelligence", links: [["/intelligence", "✧", "Intelligence"], ["/growth", "↗", "Growth engine"], ["/architecture", "◇", "Architecture"]] },
-  { letter: "N", sanskrit: "Niyantraka", telugu: "నియంత్రణ", meaning: "Control", links: [["/tasks", "☷", "Plans"], ["/monitor", "◎", "Executions"], ["/approvals", "✓", "Approvals"], ["/repairs", "↻", "Repairs"], ["/tools", "⌘", "Tools"]] },
-  { letter: "I", sanskrit: "Icchāśakti", telugu: "సంకల్ప శక్తి", meaning: "Will", links: [["/missions", "⚑", "Missions & goals"], ["/projects", "▦", "Projects"]] },
-  { letter: "S", sanskrit: "Sarvajña", telugu: "సర్వజ్ఞుడు", meaning: "All-knowing", links: [["/consciousness", "◌", "Consciousness"], ["/memory", "◈", "Memories"], ["/world", "⌖", "World awareness"]] },
-] as const;
+export { pillars };
 
 export function greeting(date = new Date()) {
   const hour = date.getHours();
@@ -47,8 +42,10 @@ export function Shell({ children }: { children: ReactNode }) {
             <NavLink to={to} end={to === "/"}><span aria-hidden="true">{icon}</span>{label}</NavLink>
           </motion.div>)}
         </div>)}</nav>
-        <div className="sidebar-footer" role="status"><span className={`status-dot ${connected ? "online" : ""}`} />{connected ? "Backend connected" : "Backend offline"}</div>
+        <div className="sidebar-footer" role="status"><span className={`status-dot ${connected ? "online" : ""}`} />{connected ? "Backend connected" : "Backend offline"}
+          <div className="sidebar-tools"><NavLink to="/setup">⚙ System setup</NavLink><kbd title="Open the command bar">Ctrl K</kbd></div></div>
       </aside>
+      <CommandBar />
       <main className="main-content" id="main-content" tabIndex={-1}>
         {error && <button className="error-banner" onClick={() => useAppStore.getState().clearError()}>{error} <span>×</span></button>}
         <motion.div initial="initial" animate="animate" variants={cardVariants} transition={motionTransition}>

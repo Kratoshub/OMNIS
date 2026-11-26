@@ -1,8 +1,21 @@
-import { app, BrowserWindow, ipcMain, type WebContents } from "electron";
+import {
+  app,
+  BrowserWindow,
+  globalShortcut,
+  ipcMain,
+  Menu,
+  nativeImage,
+  Tray,
+  type WebContents,
+} from "electron";
 import path from "node:path";
 
 const apiBase = process.env.OMNIS_API_URL ?? "http://127.0.0.1:8000";
+const globalHotkey = process.env.OMNIS_GLOBAL_HOTKEY ?? "CommandOrControl+Shift+Space";
 const activeRequests = new Map<string, AbortController>();
+let mainWindow: BrowserWindow | null = null;
+let tray: Tray | null = null;
+let isQuitting = false;
 
 async function requestApi(
   url: string,
@@ -122,6 +135,65 @@ async function streamApi(
   }
 }
 
+function createTrayIcon() {
+  // 16x16 cyan/indigo OMNIS orb icon encoded as a tiny PNG data URL for cross-platform tray support
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+    <rect width="32" height="32" rx="8" fill="#0d192a"/>
+    <circle cx="16" cy="16" r="10" fill="none" stroke="#5be3d3" stroke-width="2.5"/>
+    <circle cx="16" cy="16" r="4" fill="#c8a6ff"/>
+  </svg>`;
+  return nativeImage.createFromDataURL(`data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`);
+}
+
+function showAndTriggerCommandBar(window: BrowserWindow, openCommandBar = false) {
+  if (window.isMinimized()) window.restore();
+  if (!window.isVisible()) window.show();
+  window.focus();
+  if (openCommandBar && !window.webContents.isDestroyed()) {
+    window.webContents.send("omnis:open-command-bar");
+  }
+}
+
+function setupTray(window: BrowserWindow) {
+  try {
+    tray = new Tray(createTrayIcon());
+    tray.setToolTip("OMNIS — Personal Intelligence OS");
+    const menu = Menu.buildFromTemplate([
+      {
+        label: "Open OMNIS",
+        click: () => showAndTriggerCommandBar(window, false),
+      },
+      {
+        label: `Command Bar (${globalHotkey})`,
+        click: () => showAndTriggerCommandBar(window, true),
+      },
+      { type: "separator" },
+      {
+        label: "Quit OMNIS",
+        click: () => {
+          isQuitting = true;
+          app.quit();
+        },
+      },
+    ]);
+    tray.setContextMenu(menu);
+    tray.on("click", () => showAndTriggerCommandBar(window, false));
+  } catch {
+    // Tray creation can fail in headless/CI environments; degrade gracefully.
+    tray = null;
+  }
+}
+
+function setupGlobalHotkey(window: BrowserWindow) {
+  try {
+    globalShortcut.register(globalHotkey, () => {
+      showAndTriggerCommandBar(window, true);
+    });
+  } catch {
+    // Global shortcut registration can fail in restricted environments; degrade gracefully.
+  }
+}
+
 function createWindow(): BrowserWindow {
   const window = new BrowserWindow({
     width: 1440,
@@ -137,6 +209,13 @@ function createWindow(): BrowserWindow {
   });
   const devUrl = process.env.VITE_DEV_SERVER_URL;
   void (devUrl ? window.loadURL(devUrl) : window.loadFile(path.join(__dirname, "../dist/index.html")));
+  window.on("close", (event) => {
+    if (!isQuitting && tray && !process.argv.includes("--smoke-test")) {
+      event.preventDefault();
+      window.hide();
+    }
+  });
+  mainWindow = window;
   return window;
 }
 
@@ -158,14 +237,29 @@ ipcMain.on("omnis:cancel", (_event, requestId: string) =>
 app.whenReady().then(() => {
   const window = createWindow();
   if (process.argv.includes("--smoke-test")) {
-    window.webContents.once("did-finish-load", () => app.quit());
+    window.webContents.once("did-finish-load", () => {
+      isQuitting = true;
+      app.quit();
+    });
     window.webContents.once("did-fail-load", () => app.exit(1));
+  } else {
+    setupTray(window);
+    setupGlobalHotkey(window);
   }
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    else if (mainWindow) showAndTriggerCommandBar(mainWindow, false);
   });
 });
 
+app.on("before-quit", () => {
+  isQuitting = true;
+});
+
+app.on("will-quit", () => {
+  globalShortcut.unregisterAll();
+});
+
 app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") app.quit();
+  if (process.platform !== "darwin" && (!tray || isQuitting)) app.quit();
 });
