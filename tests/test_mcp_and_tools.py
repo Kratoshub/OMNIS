@@ -86,5 +86,44 @@ def test_mcp_api_routes_register_list_and_toggle(tmp_path: Path, monkeypatch):
             toggled = client.post("/system/mcp/servers/calendar-ro/toggle", json={"enabled": False})
             assert toggled.status_code == 200
             assert toggled.json()["enabled"] is False
+
+            # Built-in omnis-automation MCP server is pre-registered and responds in <50ms
+            syntax = client.post(
+                "/system/mcp/call",
+                json={
+                    "server_id": "omnis-automation",
+                    "tool_name": "code.verify_syntax",
+                    "arguments": {"code": "def f(x):\n    return x * 2", "language": "python"},
+                },
+            )
+            assert syntax.status_code == 200
+            assert syntax.json()["result"]["valid"] is True
+            assert syntax.json()["result"]["symbols"] == ["f"]
+
+            # Sandbox execution requires approval first, then runs in isolated subprocess
+            prop = client.post(
+                "/system/mcp/call",
+                json={
+                    "server_id": "omnis-automation",
+                    "tool_name": "code.execute_sandbox",
+                    "arguments": {"code": "print(6 * 7)"},
+                },
+            ).json()["result"]
+            assert prop["status"] == "AWAITING_APPROVAL"
+            proposal_id = prop["proposal_id"]
+
+            approved = client.post(f"/system/mcp/proposals/{proposal_id}/approve")
+            assert approved.status_code == 200
+            executed = client.post(
+                "/system/mcp/call",
+                json={
+                    "server_id": "omnis-automation",
+                    "tool_name": "code.execute_sandbox",
+                    "arguments": {"code": "print(6 * 7)"},
+                    "approved_proposal_id": proposal_id,
+                },
+            ).json()["result"]
+            assert executed["exit_code"] == 0
+            assert executed["stdout"].strip() == "42"
     finally:
         get_settings.cache_clear()

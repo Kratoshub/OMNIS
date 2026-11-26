@@ -95,3 +95,18 @@ code{background:#0a1626;border:1px solid var(--line);border-radius:4px;padding:1
 .model-table{width:100%;border-collapse:collapse;font-size:12px}.model-table th{text-align:left;color:var(--muted);font-weight:600;font-size:10px;letter-spacing:.1em;text-transform:uppercase}
 .model-table th,.model-table td{padding:10px 8px;border-top:1px solid var(--line)}.model-table .ok{color:var(--cyan)}.model-table .bad{color:var(--amber)}
 @media(max-width:900px){.setup-steps,.tier-grid{grid-template-columns:1fr}}
+
+/* Proactive nudges, personal profile, hybrid privacy router, and MCP automation hub */
+.nudge-strip{display:grid;gap:10px;margin:0 0 18px}
+.nudge-card{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:14px 18px;border:1px solid #355a7e;border-radius:11px;background:linear-gradient(120deg,#12263f,#0e1d31)}
+.nudge-card strong{display:block;font-size:13px;color:#eaf2fc}
+.nudge-card small{display:block;color:#a8bdd8;font-size:11px;margin-top:3px}
+.nudge-actions{display:flex;align-items:center;gap:8px}
+.nudge-actions button,.setup-form-row button,.mcp-servers-list button{border:1px solid var(--line);background:#12243a;color:#cfe0f5;padding:8px 12px;border-radius:6px;font-size:11px}
+.setup-form-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:12px 0}
+.setup-form-row input,.setup-form-row select,.mcp-runner textarea{flex:1;min-width:170px;background:#091423;border:1px solid var(--line);border-radius:7px;color:#e8eef8;padding:9px 12px;font-size:12px}
+.mcp-runner textarea{width:100%;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;margin-top:6px}
+.checkbox-inline{display:inline-flex;align-items:center;gap:8px;font-size:12px;color:#d8e3f1}
+.checkbox-inline input{min-width:auto;flex:0 0 auto}
+.redaction-preview,.mcp-output pre{margin-top:10px;padding:12px 14px;background:#091423;border:1px solid var(--line);border-radius:8px;font-size:11px;color:#cfe0f5;overflow-x:auto}
+.mcp-hub{margin-bottom:20px}

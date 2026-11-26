@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { resolve } from "node:path";
 
 const routes = [
-  { path: "/", heading: "Good evening" },
+  { path: "/", heading: /^Good (morning|afternoon|evening|night)$/ },
   { path: "/missions", heading: "Mission Center" },
   { path: "/chat", heading: "Talk to OMNIS" },
   { path: "/consciousness", heading: "What OMNIS knows" },

@@ -160,3 +160,165 @@ class MCPBridgeService:
             raise KeyError(f"unknown MCP proposal: {proposal_id}")
         self._pending_proposals[proposal_id]["status"] = "APPROVED"
         return dict(self._pending_proposals[proposal_id])
+
+    def list_proposals(self) -> list[dict[str, Any]]:
+        return [dict(item) for item in self._pending_proposals.values()]
+
+
+def _verify_syntax_handler(arguments: dict[str, Any]) -> dict[str, Any]:
+    import ast
+    import json
+    import time
+
+    started = time.perf_counter()
+    code = str(arguments.get("code", ""))
+    language = str(arguments.get("language", "python")).lower().strip()
+    lines = len(code.splitlines()) if code else 0
+    if language == "json":
+        try:
+            parsed = json.loads(code)
+            keys = sorted(parsed.keys()) if isinstance(parsed, dict) else []
+            return {
+                "valid": True,
+                "language": "json",
+                "line_count": lines,
+                "symbols": keys,
+                "error": None,
+                "latency_ms": round((time.perf_counter() - started) * 1000, 3),
+            }
+        except ValueError as exc:
+            return {
+                "valid": False,
+                "language": "json",
+                "line_count": lines,
+                "symbols": [],
+                "error": str(exc),
+                "latency_ms": round((time.perf_counter() - started) * 1000, 3),
+            }
+    try:
+        tree = ast.parse(code)
+        symbols = [
+            node.name
+            for node in ast.walk(tree)
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+        ]
+        return {
+            "valid": True,
+            "language": "python",
+            "line_count": lines,
+            "symbols": symbols,
+            "error": None,
+            "latency_ms": round((time.perf_counter() - started) * 1000, 3),
+        }
+    except SyntaxError as exc:
+        return {
+            "valid": False,
+            "language": "python",
+            "line_count": lines,
+            "symbols": [],
+            "error": f"line {exc.lineno}: {exc.msg}",
+            "latency_ms": round((time.perf_counter() - started) * 1000, 3),
+        }
+
+
+def _transform_json_handler(arguments: dict[str, Any]) -> dict[str, Any]:
+    import json
+    import time
+
+    started = time.perf_counter()
+    raw = arguments.get("payload", "{}")
+    data = json.loads(raw) if isinstance(raw, str) else raw
+    formatted = json.dumps(data, indent=2, sort_keys=True)
+    keys = sorted(data.keys()) if isinstance(data, dict) else []
+    return {
+        "formatted": formatted,
+        "keys": keys,
+        "latency_ms": round((time.perf_counter() - started) * 1000, 3),
+    }
+
+
+def _execute_sandbox_handler(arguments: dict[str, Any]) -> dict[str, Any]:
+    import os
+    import subprocess
+    import sys
+    import tempfile
+    import time
+
+    started = time.perf_counter()
+    code = str(arguments.get("code", "")).strip()
+    if not code:
+        raise ValueError("code must not be empty")
+    timeout = min(max(float(arguments.get("timeout_seconds", 5.0)), 0.5), 15.0)
+    with tempfile.TemporaryDirectory() as workdir:
+        completed = subprocess.run(  # noqa: S603
+            [sys.executable, "-I", "-c", code],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            cwd=workdir,
+            env={"SYSTEMROOT": os.environ.get("SYSTEMROOT", "")},
+            check=False,
+        )
+    return {
+        "stdout": completed.stdout[:10_000],
+        "stderr": completed.stderr[:10_000],
+        "exit_code": completed.returncode,
+        "latency_ms": round((time.perf_counter() - started) * 1000, 2),
+    }
+
+
+def register_default_automation_server(bridge: MCPBridgeService) -> MCPServerConfig:
+    """Pre-register OMNIS's built-in low-latency code & automation MCP server."""
+    config = MCPServerConfig(
+        id="omnis-automation",
+        name="OMNIS Fast Code & Automation MCP",
+        transport="in_process",
+        endpoint="local://omnis-automation",
+        tools=[
+            MCPToolSpec(
+                name="code.verify_syntax",
+                description="Sub-millisecond AST syntax & symbol verifier for Python and JSON.",
+                input_schema={
+                    "type": "object",
+                    "required": ["code"],
+                    "properties": {
+                        "code": {"type": "string"},
+                        "language": {"type": "string", "enum": ["python", "json"]},
+                    },
+                },
+                risk_tier="read_only",
+            ),
+            MCPToolSpec(
+                name="automation.transform_json",
+                description="Fast deterministic JSON normalizer and key extractor.",
+                input_schema={
+                    "type": "object",
+                    "required": ["payload"],
+                    "properties": {"payload": {"type": "string"}},
+                },
+                risk_tier="read_only",
+            ),
+            MCPToolSpec(
+                name="code.execute_sandbox",
+                description="Approval-gated isolated Python sandbox execution.",
+                input_schema={
+                    "type": "object",
+                    "required": ["code"],
+                    "properties": {
+                        "code": {"type": "string"},
+                        "timeout_seconds": {"type": "number"},
+                    },
+                },
+                risk_tier="high_risk",
+            ),
+        ],
+        enabled=True,
+    )
+    return bridge.register_server(
+        config,
+        handlers={
+            "code.verify_syntax": _verify_syntax_handler,
+            "automation.transform_json": _transform_json_handler,
+            "code.execute_sandbox": _execute_sandbox_handler,
+        },
+    )

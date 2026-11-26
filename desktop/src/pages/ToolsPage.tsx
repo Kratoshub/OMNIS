@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { api, type ToolMetadata } from "../api/client";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { api, type Json, type ToolMetadata } from "../api/client";
 import { PageHeader } from "../components/Shell";
 
 function formatSchema(schema: Record<string, unknown>): string {
@@ -13,6 +13,16 @@ export function ToolsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [requestVersion, setRequestVersion] = useState(0);
+
+  // MCP Automation & Code Execution state
+  const [mcpServers, setMcpServers] = useState<Json[]>([]);
+  const [selectedMcpTool, setSelectedMcpTool] = useState("code.verify_syntax");
+  const [codePayload, setCodePayload] = useState("def greet(name: str) -> str:\n    return f'Hello, {name}!'");
+  const [mcpResult, setMcpResult] = useState<Json | null>(null);
+  const [mcpBusy, setMcpBusy] = useState(false);
+  const [newServerId, setNewServerId] = useState("");
+  const [newServerName, setNewServerName] = useState("");
+  const [newServerEndpoint, setNewServerEndpoint] = useState("");
 
   const riskOptions = useMemo(
     () => [...new Set(tools.map((tool) => tool.risk_classification))].sort(),
@@ -37,6 +47,15 @@ export function ToolsPage() {
     );
   }, [query, riskFilter, tools]);
 
+  const loadMcp = async () => {
+    try {
+      const list = await api.mcpServers?.();
+      if (Array.isArray(list)) setMcpServers(list);
+    } catch {
+      /* optional in unit test mocks */
+    }
+  };
+
   useEffect(() => {
     let active = true;
     const loadTools = async () => {
@@ -55,10 +74,74 @@ export function ToolsPage() {
     };
 
     void loadTools();
+    void loadMcp();
     return () => {
       active = false;
     };
   }, [requestVersion]);
+
+  const runMcpAutomation = async (approvedProposalId?: string) => {
+    setMcpBusy(true);
+    try {
+      const args: Json = selectedMcpTool === "automation.transform_json"
+        ? { payload: codePayload }
+        : { code: codePayload, language: "python" };
+      const response = await api.callMcpTool("omnis-automation", selectedMcpTool, args, approvedProposalId);
+      setMcpResult(response);
+    } catch (cause) {
+      setMcpResult({ error: cause instanceof Error ? cause.message : "MCP invocation failed" });
+    } finally {
+      setMcpBusy(false);
+    }
+  };
+
+  const approveAndRunSandbox = async (proposalId: string) => {
+    setMcpBusy(true);
+    try {
+      await api.approveMcpProposal(proposalId);
+      await runMcpAutomation(proposalId);
+    } catch (cause) {
+      setMcpResult({ error: cause instanceof Error ? cause.message : "Sandbox approval failed" });
+      setMcpBusy(false);
+    }
+  };
+
+  const toggleServer = async (id: string, enabled: boolean) => {
+    try {
+      await api.toggleMcpServer(id, enabled);
+      await loadMcp();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not toggle MCP server");
+    }
+  };
+
+  const addServer = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!newServerId.trim() || !newServerName.trim()) return;
+    try {
+      await api.registerMcpServer({
+        id: newServerId.trim(),
+        name: newServerName.trim(),
+        transport: "http",
+        endpoint: newServerEndpoint.trim() || "http://127.0.0.1:9100",
+        tools: [{ name: "ping", description: "Health check", risk_tier: "read_only" }],
+      });
+      setNewServerId("");
+      setNewServerName("");
+      setNewServerEndpoint("");
+      await loadMcp();
+      setRequestVersion((v) => v + 1);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not register MCP server");
+    }
+  };
+
+  const innerResult = mcpResult && typeof mcpResult.result === "object" && mcpResult.result
+    ? (mcpResult.result as Json)
+    : null;
+  const awaitingProposalId = innerResult?.status === "AWAITING_APPROVAL"
+    ? String(innerResult.proposal_id)
+    : undefined;
 
   return (
     <div className="page">
@@ -80,6 +163,90 @@ export function ToolsPage() {
         <article><span>Registered capabilities</span><strong>{tools.length}</strong></article>
         <article><span>Read-only</span><strong>{readOnlyCount}</strong></article>
         <article><span>Elevated access</span><strong>{elevatedAccessCount}</strong></article>
+      </section>}
+
+      {mcpServers.length > 0 && <section className="panel mcp-hub" aria-label="MCP Automation and Code Execution">
+        <div className="panel-heading">
+          <div>
+            <p className="eyebrow">MODEL CONTEXT PROTOCOL (MCP)</p>
+            <h3>Fast Code Execution & Automation Bridge</h3>
+          </div>
+          <span className="live-chip"><i /> {mcpServers.filter((s) => s.enabled).length} active server(s)</span>
+        </div>
+        <div className="mcp-runner">
+          <div className="setup-form-row">
+            <label>
+              <span>Automation tool</span>
+              <select
+                aria-label="Automation tool"
+                value={selectedMcpTool}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setSelectedMcpTool(next);
+                  setMcpResult(null);
+                  if (next === "automation.transform_json") {
+                    setCodePayload('{"z_key": 1, "a_key": "OMNIS"}');
+                  } else if (next === "code.execute_sandbox") {
+                    setCodePayload("print(sum(i * i for i in range(10)))");
+                  } else {
+                    setCodePayload("def greet(name: str) -> str:\n    return f'Hello, {name}!'");
+                  }
+                }}
+              >
+                <option value="code.verify_syntax">code.verify_syntax (read-only · sub-ms AST check)</option>
+                <option value="automation.transform_json">automation.transform_json (read-only · JSON normalizer)</option>
+                <option value="code.execute_sandbox">code.execute_sandbox (high-risk · approval-gated Python sandbox)</option>
+              </select>
+            </label>
+            <button
+              type="button"
+              className="primary-button"
+              disabled={mcpBusy}
+              onClick={() => void runMcpAutomation()}
+            >
+              {mcpBusy ? "Running…" : "Run MCP automation"}
+            </button>
+          </div>
+          <textarea
+            aria-label="MCP code or JSON input"
+            rows={3}
+            value={codePayload}
+            onChange={(e) => setCodePayload(e.target.value)}
+          />
+          {mcpResult && <div className="mcp-output" data-testid="mcp-result">
+            {awaitingProposalId ? <div className="notice">
+              <span>Sandbox execution requires human approval ({awaitingProposalId}).</span>
+              <button
+                type="button"
+                className="primary-button"
+                disabled={mcpBusy}
+                onClick={() => void approveAndRunSandbox(awaitingProposalId)}
+              >
+                Approve & execute sandbox
+              </button>
+            </div> : <pre>{JSON.stringify(mcpResult, null, 2)}</pre>}
+          </div>}
+        </div>
+
+        <div className="mcp-servers-list">
+          {mcpServers.map((server) => {
+            const id = String(server.id);
+            const enabled = Boolean(server.enabled);
+            return <div className="list-row" key={id}>
+              <span><strong>{String(server.name)}</strong><small>{id} · {String(server.endpoint)}</small></span>
+              <span className={`tag ${enabled ? "" : "amber"}`}>{enabled ? "Permission granted" : "Permission revoked"}</span>
+              <button type="button" onClick={() => void toggleServer(id, !enabled)}>
+                {enabled ? "Revoke permission" : "Grant permission"}
+              </button>
+            </div>;
+          })}
+        </div>
+        <form className="setup-form-row" onSubmit={(e) => void addServer(e)}>
+          <input aria-label="New MCP server ID" placeholder="Server ID (e.g. local-git)" value={newServerId} onChange={(e) => setNewServerId(e.target.value)} />
+          <input aria-label="New MCP server name" placeholder="Display name" value={newServerName} onChange={(e) => setNewServerName(e.target.value)} />
+          <input aria-label="New MCP endpoint" placeholder="http://127.0.0.1:9100" value={newServerEndpoint} onChange={(e) => setNewServerEndpoint(e.target.value)} />
+          <button type="submit" disabled={!newServerId.trim() || !newServerName.trim()}>Register MCP server</button>
+        </form>
       </section>}
 
       <div className="tool-filters">

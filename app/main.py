@@ -103,7 +103,7 @@ from app.runtime.services import (
 from app.terminal.repositories import SQLiteTerminalExecutionRepository
 from app.terminal.service import TerminalExecutionService
 from app.tools.contracts import ToolContract
-from app.tools.mcp import MCPBridgeService
+from app.tools.mcp import MCPBridgeService, register_default_automation_server
 from app.tools.read_only import (
     file_discovery,
     file_read,
@@ -373,6 +373,7 @@ async def lifespan(app: FastAPI):
     roots = [Path(root.strip()) for root in settings.tool_allowed_roots.split(";") if root.strip()]
     app.state.tool_registry = registry
     app.state.mcp_bridge = MCPBridgeService(registry)
+    register_default_automation_server(app.state.mcp_bridge)
     app.state.tool_service = ToolExecutionService(registry, AuthorizationService(), database, roots)
     app.state.mutation_registry = ToolRegistry(read_only_only=False)
     mutation_contracts = [

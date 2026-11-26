@@ -6,20 +6,40 @@ import { motion } from "framer-motion";
 import { StrategicContextPanel } from "../components/StrategicContextPanel";
 
 export function DashboardPage() {
-  const { projects, memories, plans = [], tasks = [], missions, connected } = useAppStore();
+  const { projects, memories, plans = [], tasks = [], missions, approvals = [], connected } = useAppStore();
   const [missionDetail, setMissionDetail] = useState<Record<string, unknown> | null>(null);
+  const [nudges, setNudges] = useState<Json[]>([]);
   const currentMission = missions?.find((mission) => mission.status === "active") ?? missions?.[0];
   useEffect(() => {
     if (!currentMission) {
       setMissionDetail(null);
       return;
     }
-    void api.mission(currentMission.id).then(setMissionDetail).catch(() => setMissionDetail(null));
+    void api.mission?.(currentMission.id)?.then(setMissionDetail).catch(() => setMissionDetail(null));
   }, [currentMission?.id]);
+  useEffect(() => {
+    void api.nudges?.()?.then((list) => setNudges(Array.isArray(list) ? list : [])).catch(() => setNudges([]));
+  }, [approvals.length, missions?.length, plans.length]);
+  const dismissNudge = async (id: string) => {
+    setNudges((current) => current.filter((item) => String(item.id) !== id));
+    try { await api.dismissNudge?.(id); } catch { /* ignore */ }
+  };
   const pending = plans.filter((plan) => ["AWAITING_APPROVAL", "DRAFT"].includes(String(plan.status))).length;
   const completedTasks = tasks.filter((task) => String(task.status) === "completed").length;
   return <motion.div className="page" initial="hidden" animate="show" variants={{ hidden: {}, show: { transition: { staggerChildren: 0.06 } } }}>
     <PageHeader eyebrow="MISSION CENTER" title={greeting()} action={<Link className="primary-button" to="/chat">Talk to OMNIS <span>→</span></Link>} />
+    {nudges.length > 0 && <section className="nudge-strip" aria-label="Proactive nudges">
+      {nudges.map((nudge) => {
+        const id = String(nudge.id);
+        return <article className="nudge-card" key={id}>
+          <div><strong>{String(nudge.title)}</strong><small>{String(nudge.detail ?? "")}</small></div>
+          <div className="nudge-actions">
+            {Boolean(nudge.action_to) && <Link className="primary-button" to={String(nudge.action_to)}>{String(nudge.action_label ?? "Open")}</Link>}
+            <button type="button" onClick={() => void dismissNudge(id)} aria-label={`Dismiss ${String(nudge.title)}`}>Dismiss</button>
+          </div>
+        </article>;
+      })}
+    </section>}
     <motion.section className="mission-hero" layout transition={{ duration: 0.3, ease: "easeOut" }}><div><p className="eyebrow">CURRENT MISSION</p><h2>{currentMission?.title ?? "OMNIS is ready to find its focus"}</h2><p>{currentMission?.purpose ?? "OMNIS currently has no active mission. A mission gives its planning, recommendations and long-term intelligence a shared purpose."}</p>{currentMission ? <><div className="mission-progress" role="progressbar" aria-label="Mission progress" aria-valuenow={Number((missionDetail?.progress as Record<string, unknown> | undefined)?.percent ?? 0)} aria-valuemin={0} aria-valuemax={100}><motion.span initial={{ width: 0 }} animate={{ width: `${Number((missionDetail?.progress as Record<string, unknown> | undefined)?.percent ?? 0)}%` }} transition={{ duration: 0.32, ease: "easeOut" }} /></div><small>{Number((missionDetail?.progress as Record<string, unknown> | undefined)?.percent ?? 0) > 0 ? `${String((missionDetail?.progress as Record<string, unknown> | undefined)?.percent)}% mission progress` : "Mission progress will appear as goals are completed."}</small><StrategicContextPanel assessment={currentMission.strategic_context as Json | undefined} /></> : <Link className="mission-create-link" to="/chat">Describe a mission to OMNIS →</Link>}</div><div className="orb"><span>O</span></div></motion.section>
     <PillarStrip />
     <div className="stats-grid"><StatCard label="Active projects" value={projects.length ? projects.length : "Explore"} detail={projects.length ? "registered workspaces" : "Register a workspace for repository awareness"} /><StatCard label="Stored memories" value={memories.length ? memories.length : "Learning"} detail={memories.length ? "held in consciousness" : "Save context for continuity"} tone="blue" /><StatCard label="Pending decisions" value={pending ? pending : "Clear"} detail={pending ? "persisted approvals" : "The approval queue is clear"} tone="amber" /><StatCard label="OMNIS status" value={connected ? "Healthy" : "Offline"} detail="local runtime connection" tone="green" /></div>

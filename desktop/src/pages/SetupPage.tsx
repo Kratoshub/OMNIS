@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { PageHeader } from "../components/Shell";
 import { api, type Json } from "../api/client";
 
@@ -14,8 +14,24 @@ const TIER_COPY: Record<string, { name: string; fit: string }> = {
 export function SetupPage() {
   const [profile, setProfile] = useState<Rec | null>(null);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState("");
+
+  // Personal profile state
+  const [personalEntries, setPersonalEntries] = useState<Json[]>([]);
+  const [prefKey, setPrefKey] = useState("");
+  const [prefValue, setPrefValue] = useState("");
+  const [prefWhy, setPrefWhy] = useState("");
+
+  // Hybrid online mode state
+  const [hybrid, setHybrid] = useState<Rec | null>(null);
+  const [onlineEnabled, setOnlineEnabled] = useState(false);
+  const [providerUrl, setProviderUrl] = useState("https://api.openai.com/v1");
+  const [onlineModel, setOnlineModel] = useState("gpt-4o-mini");
+  const [apiKey, setApiKey] = useState("");
+  const [redactionInput, setRedactionInput] = useState("");
+  const [redactionPreview, setRedactionPreview] = useState<Rec | null>(null);
 
   const load = () => {
     setLoading(true);
@@ -23,11 +39,77 @@ export function SetupPage() {
       .then((data: Json) => { setProfile(asRec(data)); setError(""); })
       .catch((err: unknown) => setError(err instanceof Error ? err.message : "Unable to read the system profile."))
       .finally(() => setLoading(false));
+    void api.personalProfile?.()
+      ?.then((list) => setPersonalEntries(Array.isArray(list) ? list : []))
+      .catch(() => setPersonalEntries([]));
+    void api.hybridStatus?.()
+      ?.then((status) => {
+        const rec = asRec(status);
+        setHybrid(rec);
+        setOnlineEnabled(Boolean(rec.online_enabled));
+        if (typeof rec.provider_url === "string") setProviderUrl(rec.provider_url);
+        if (typeof rec.model === "string") setOnlineModel(rec.model);
+      })
+      .catch(() => setHybrid(null));
   };
   useEffect(load, []);
 
   const copy = async (text: string) => {
     try { await navigator.clipboard.writeText(text); setCopied(text); } catch { setCopied(""); }
+  };
+
+  const savePreference = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!prefKey.trim() || !prefValue.trim()) return;
+    try {
+      await api.upsertPersonalProfile(prefKey.trim(), prefValue.trim(), prefWhy.trim() || "Explicit user preference");
+      setPrefKey("");
+      setPrefValue("");
+      setPrefWhy("");
+      setNotice("Personal preference saved.");
+      const list = await api.personalProfile();
+      setPersonalEntries(Array.isArray(list) ? list : []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to save preference.");
+    }
+  };
+
+  const forgetPreference = async (id: string) => {
+    try {
+      await api.forgetPersonalProfile(id);
+      setPersonalEntries((current) => current.filter((item) => String(item.id) !== id));
+      setNotice("Preference forgotten.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to forget preference.");
+    }
+  };
+
+  const saveHybrid = async (event: FormEvent) => {
+    event.preventDefault();
+    try {
+      const payload: Json = {
+        online_enabled: onlineEnabled,
+        provider_url: providerUrl,
+        model: onlineModel,
+      };
+      if (apiKey.trim()) payload.api_key = apiKey.trim();
+      const updated = await api.configureHybrid(payload);
+      setHybrid(asRec(updated));
+      setApiKey("");
+      setNotice("Hybrid online configuration saved.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to update hybrid settings.");
+    }
+  };
+
+  const runRedactionPreview = async () => {
+    if (!redactionInput.trim()) return;
+    try {
+      const result = await api.previewHybridRedaction(redactionInput);
+      setRedactionPreview(asRec(result));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to preview redaction.");
+    }
   };
 
   const hardware = asRec(profile?.hardware);
@@ -45,7 +127,8 @@ export function SetupPage() {
     <PageHeader eyebrow="FIRST-RUN SETUP" title="Fit OMNIS to this computer"
       action={<button className="primary-button" onClick={load} disabled={loading}>{loading ? "Checking…" : "Re-check"}</button>} />
     {error && <div className="notice" role="alert">{error}</div>}
-    {!profile && !error && <p className="muted" role="status">Reading your hardware…</p>}
+    {notice && <div className="notice" role="status">{notice}</div>}
+    {!profile && !error && <p className="muted">Reading your hardware…</p>}
     {profile && <>
       <section className="setup-steps" aria-label="Setup progress">
         <div className={`setup-step ${reachable ? "done" : "todo"}`}><b>{reachable ? "✓" : "1"}</b><div><strong>Local model engine</strong>
@@ -90,6 +173,49 @@ export function SetupPage() {
         </tbody></table>
         <p className="muted">Smart escalation is <strong>{cascade.enabled ? "on" : "off"}</strong>
           {cascade.enabled ? <>: weak answers to hard questions are retried on <code>{String(cascade.escalation_model)}</code>.</> : "."}</p>
+      </section>
+
+      <section className="panel" aria-label="Personal profile">
+        <div className="panel-heading"><div><p className="eyebrow">S · SARVAJÑA PERSONALIZATION</p><h3>Editable personal profile</h3></div></div>
+        <form className="setup-form-row" onSubmit={(event) => void savePreference(event)}>
+          <input aria-label="Preference key" placeholder="Key (e.g. coding_style)" value={prefKey} onChange={(e) => setPrefKey(e.target.value)} />
+          <input aria-label="Preference value" placeholder="Value (e.g. Strict TypeScript, pure functions)" value={prefValue} onChange={(e) => setPrefValue(e.target.value)} />
+          <input aria-label="Why OMNIS should know this" placeholder="Why (optional)" value={prefWhy} onChange={(e) => setPrefWhy(e.target.value)} />
+          <button type="submit" className="primary-button" disabled={!prefKey.trim() || !prefValue.trim()}>Save preference</button>
+        </form>
+        {personalEntries.length === 0 ? <p className="muted">No personal profile entries saved yet.</p> : <table className="model-table">
+          <thead><tr><th>Key</th><th>Preference</th><th>Why</th><th>Action</th></tr></thead>
+          <tbody>
+            {personalEntries.map((entry) => <tr key={String(entry.id)}>
+              <td><code>{String(entry.key)}</code></td>
+              <td>{String(entry.value)}</td>
+              <td>{String(entry.why)}</td>
+              <td><button type="button" onClick={() => void forgetPreference(String(entry.id))}>Forget</button></td>
+            </tr>)}
+          </tbody>
+        </table>}
+      </section>
+
+      <section className="panel" aria-label="Hybrid online mode">
+        <div className="panel-heading"><div><p className="eyebrow">PRIVACY ROUTER & BYOK</p><h3>Hybrid online mode (optional)</h3></div>
+          <span className="tag">{hybrid?.online_enabled ? "Online enabled" : "Local-only (default)"}</span></div>
+        <form className="setup-form-row" onSubmit={(event) => void saveHybrid(event)}>
+          <label className="checkbox-inline">
+            <input type="checkbox" checked={onlineEnabled} onChange={(e) => setOnlineEnabled(e.target.checked)} />
+            Allow consented online escalation
+          </label>
+          <input aria-label="Online provider URL" value={providerUrl} onChange={(e) => setProviderUrl(e.target.value)} placeholder="https://api.openai.com/v1" />
+          <input aria-label="Online model" value={onlineModel} onChange={(e) => setOnlineModel(e.target.value)} placeholder="gpt-4o-mini" />
+          <input aria-label="BYOK API key" type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder={hybrid?.masked_api_key ? `Saved (${String(hybrid.masked_api_key)})` : "sk-..."} />
+          <button type="submit" className="primary-button">Save hybrid config</button>
+        </form>
+        <div className="setup-form-row">
+          <input aria-label="Prompt to test privacy redaction" value={redactionInput} onChange={(e) => setRedactionInput(e.target.value)} placeholder="Test redaction: e.g. Email alice@example.com with key sk-1234567890abcdefghij" />
+          <button type="button" onClick={() => void runRedactionPreview()} disabled={!redactionInput.trim()}>Preview redaction</button>
+        </div>
+        {redactionPreview && <div className="redaction-preview" data-testid="redaction-result">
+          <strong>Sanitized output ({String(redactionPreview.redacted_count)} redacted):</strong> <code>{String(redactionPreview.sanitized_text)}</code>
+        </div>}
       </section>
     </>}
   </div>;

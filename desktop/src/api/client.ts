@@ -281,6 +281,19 @@ export interface ApiClient {
   intelligenceModels(): Promise<Json>;
   intelligenceVerification(): Promise<Json>;
   systemProfile(): Promise<Json>;
+  mcpServers(): Promise<Json[]>;
+  registerMcpServer(payload: Json): Promise<Json>;
+  toggleMcpServer(serverId: string, enabled: boolean): Promise<Json>;
+  callMcpTool(serverId: string, toolName: string, args: Json, approvedProposalId?: string): Promise<Json>;
+  approveMcpProposal(proposalId: string): Promise<Json>;
+  personalProfile(): Promise<Json[]>;
+  upsertPersonalProfile(key: string, value: string, why?: string): Promise<Json>;
+  forgetPersonalProfile(id: string): Promise<Json>;
+  nudges(): Promise<Json[]>;
+  dismissNudge(id: string): Promise<Json>;
+  hybridStatus(): Promise<Json>;
+  configureHybrid(payload: Json): Promise<Json>;
+  previewHybridRedaction(prompt: string): Promise<Json>;
   growth(): Promise<GrowthReport>;
   explainability(requestId: string): Promise<Json>;
   worldAwareness(): Promise<Json>;
@@ -576,6 +589,29 @@ export const api: ApiClient = {
   intelligenceModels: () => get<Json>(`/intelligence/models?user_id=${encodeURIComponent(userId())}`),
   intelligenceVerification: () => get<Json>(`/intelligence/verification?user_id=${encodeURIComponent(userId())}`),
   systemProfile: () => get<Json>("/system/profile"),
+  mcpServers: () => get<Json[]>("/system/mcp/servers"),
+  registerMcpServer: (payload) => post<Json>("/system/mcp/servers", payload),
+  toggleMcpServer: (serverId, enabled) => post<Json>(`/system/mcp/servers/${encodeURIComponent(serverId)}/toggle`, { enabled }),
+  callMcpTool: (serverId, toolName, args, approvedProposalId) => post<Json>("/system/mcp/call", {
+    server_id: serverId, tool_name: toolName, arguments: args, approved_proposal_id: approvedProposalId,
+  }),
+  approveMcpProposal: (proposalId) => post<Json>(`/system/mcp/proposals/${encodeURIComponent(proposalId)}/approve`, {}),
+  personalProfile: () => get<Json[]>(`/system/profile/personal?user_id=${encodeURIComponent(userId())}`),
+  upsertPersonalProfile: (key, value, why = "Explicit user preference") => request<Json>("/system/profile/personal", {
+    method: "PUT", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ user_id: userId(), key, value, why }),
+  }),
+  forgetPersonalProfile: (id) => request<Json>(`/system/profile/personal/${encodeURIComponent(id)}?user_id=${encodeURIComponent(userId())}`, {
+    method: "DELETE",
+  }),
+  nudges: () => get<Json[]>(`/system/nudges?user_id=${encodeURIComponent(userId())}`),
+  dismissNudge: (id) => post<Json>(`/system/nudges/${encodeURIComponent(id)}/dismiss`, { user_id: userId() }),
+  hybridStatus: () => get<Json>("/system/hybrid"),
+  configureHybrid: (payload) => request<Json>("/system/hybrid", {
+    method: "PUT", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  }),
+  previewHybridRedaction: (prompt) => post<Json>("/system/hybrid/preview-redaction", { prompt }),
   growth: () => get<GrowthReport>(`/growth?user_id=${encodeURIComponent(userId())}`),
   explainability: (requestId) => get<Json>(`/agent/requests/${requestId}/explainability?user_id=${encodeURIComponent(userId())}`),
   worldAwareness: () => get<Json>(`/world-awareness?user_id=${encodeURIComponent(userId())}`),

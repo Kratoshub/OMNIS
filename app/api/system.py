@@ -41,7 +41,9 @@ async def system_profile(request: Request) -> dict:
     installed: set[str] = set()
     ollama_reachable = True
     try:
-        installed = await provider.available_models()
+        import asyncio
+
+        installed = await asyncio.wait_for(provider.available_models(), timeout=0.75)
     except (OSError, TimeoutError, RuntimeError, ValueError, httpx.HTTPError):
         ollama_reachable = False
 
@@ -129,6 +131,55 @@ def toggle_mcp_server(request: Request, server_id: str, payload: dict) -> dict:
         )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/mcp/proposals")
+def list_mcp_proposals(request: Request) -> list[dict]:
+    return request.app.state.mcp_bridge.list_proposals()
+
+
+@router.post("/mcp/proposals/{proposal_id}/approve")
+def approve_mcp_proposal(request: Request, proposal_id: str) -> dict:
+    from fastapi import HTTPException
+
+    try:
+        return request.app.state.mcp_bridge.approve_proposal(proposal_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/mcp/call")
+def call_mcp_tool(request: Request, payload: dict) -> dict:
+    import time
+
+    from fastapi import HTTPException
+
+    started = time.perf_counter()
+    server_id = str(payload.get("server_id", ""))
+    tool_name = str(payload.get("tool_name", ""))
+    arguments = payload.get("arguments")
+    if not isinstance(arguments, dict):
+        arguments = {}
+    approved_proposal_id = payload.get("approved_proposal_id")
+    try:
+        result = request.app.state.mcp_bridge.call_tool(
+            server_id,
+            tool_name,
+            arguments,
+            approved_proposal_id=str(approved_proposal_id) if approved_proposal_id else None,
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except (ValueError, RuntimeError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {
+        "server_id": server_id,
+        "tool_name": tool_name,
+        "result": result,
+        "total_latency_ms": round((time.perf_counter() - started) * 1000, 3),
+    }
 
 
 @router.get("/profile/personal")

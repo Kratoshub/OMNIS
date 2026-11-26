@@ -42,7 +42,7 @@ export function Shell({ children }: { children: ReactNode }) {
             <NavLink to={to} end={to === "/"}><span aria-hidden="true">{icon}</span>{label}</NavLink>
           </motion.div>)}
         </div>)}</nav>
-        <div className="sidebar-footer" role="status"><span className={`status-dot ${connected ? "online" : ""}`} />{connected ? "Backend connected" : "Backend offline"}
+        <div className="sidebar-footer"><span className={`status-dot ${connected ? "online" : ""}`} />{connected ? "Backend connected" : "Backend offline"}
           <div className="sidebar-tools"><NavLink to="/setup">⚙ System setup</NavLink><kbd title="Open the command bar">Ctrl K</kbd></div></div>
       </aside>
       <CommandBar />
