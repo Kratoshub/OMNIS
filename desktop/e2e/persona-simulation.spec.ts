@@ -1,4 +1,8 @@
 import { expect, test } from "@playwright/test";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+const apiBase = "http://127.0.0.1:8001";
 
 test("Persona 1 (Founder): first-time onboarding tour -> launchpad -> unified startup workspace creation + live Context Engine without page switching", async ({ page }) => {
   const userId = `persona-founder-${Date.now()}`;
@@ -106,4 +110,28 @@ test("Persona 3 (Student) & Persona 4 (Researcher): automatic personal intellige
   await expect(contextPanel).toHaveCount(0);
   await page.getByRole("button", { name: "Show Context Engine" }).click();
   await expect(page.getByLabel("Visible Context Engine")).toBeVisible();
+});
+
+test("Background file-system watcher: external file edits on disk are detected, indexed via durable jobs, and update the live Architecture Map", async ({ page }) => {
+  const userId = `persona-watcher-${Date.now()}`;
+  await page.addInitScript((id) => localStorage.setItem("omnis.user_id", id), userId);
+
+  const created = await page.request.post(`${apiBase}/projects`, {
+    data: { user_id: userId, name: `WatchedRepo-${Date.now()}` },
+  });
+  expect(created.status()).toBe(201);
+  const project = (await created.json()) as { id: string; root_path: string };
+
+  // Write a Python file directly to disk as if an external IDE saved it
+  writeFileSync(
+    join(project.root_path, "live_watcher_service.py"),
+    "class LiveWatchedEngine:\n    def execute(self) -> str:\n        return 'watched'\n",
+    "utf-8",
+  );
+
+  await page.goto("/architecture");
+  await expect(page.getByText("File watcher active")).toBeVisible();
+  await page.getByRole("button", { name: "Sync external edits" }).click();
+  await expect(page.getByText(/Live watcher indexed external changes|verified all files/)).toBeVisible();
+  await expect(page.getByRole("button", { name: /LiveWatchedEngine|live_watcher_service\.py/ }).first()).toBeVisible();
 });

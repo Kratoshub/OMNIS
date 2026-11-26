@@ -89,6 +89,7 @@ from app.planning.service import PlanExecutionService, PlanningService
 from app.projects.analyzer import FilesystemProjectAnalyzer
 from app.projects.repositories import SQLiteProjectRepository
 from app.projects.service import ProjectService
+from app.projects.watcher import BackgroundProjectWatcher
 from app.repair import SelfRepairEngine
 from app.runtime.repositories import SQLiteRuntimeRepository
 from app.runtime.services import (
@@ -221,6 +222,13 @@ async def lifespan(app: FastAPI):
         app.state.project_service, app.state.mission_service, settings.projects_root,
     )
     app.state.event_bus = EventBus()
+    app.state.project_watcher = BackgroundProjectWatcher(
+        database=database,
+        project_service=app.state.project_service,
+        jobs=app.state.jobs,
+        event_bus=app.state.event_bus,
+    )
+    app.state.project_watcher.start()
     app.state.approval_expiry = ApprovalExpiryService(
         database, app.state.event_bus, settings.approval_timeout_seconds,
     )
@@ -467,6 +475,7 @@ async def lifespan(app: FastAPI):
         app.state.experience, app.state.experience_approvals,
     )
     yield
+    app.state.project_watcher.close()
     app.state.approval_expiry.close()
     app.state.project_service.close()
     app.state.jobs.close()

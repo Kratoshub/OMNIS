@@ -292,6 +292,8 @@ export interface ApiClient {
   liveContext(projectId?: string, conversationId?: string): Promise<Json>;
   orchestrateWorkspace(message: string, projectId?: string): Promise<Json>;
   approveAndExecuteWorkflow(planId: string, missionId?: string): Promise<Json>;
+  watcherStatus(): Promise<Json>;
+  watcherScan(projectId?: string): Promise<Json>;
   nudges(): Promise<Json[]>;
   dismissNudge(id: string): Promise<Json>;
   hybridStatus(): Promise<Json>;
@@ -618,6 +620,10 @@ export const api: ApiClient = {
   }),
   approveAndExecuteWorkflow: (planId, missionId) => post<Json>("/system/orchestrate/approve-execute", {
     user_id: userId(), plan_id: planId, mission_id: missionId,
+  }),
+  watcherStatus: () => get<Json>(`/system/watcher?user_id=${encodeURIComponent(userId())}`),
+  watcherScan: (projectId) => post<Json>("/system/watcher/scan", {
+    user_id: userId(), project_id: projectId,
   }),
   nudges: () => get<Json[]>(`/system/nudges?user_id=${encodeURIComponent(userId())}`),
   dismissNudge: (id) => post<Json>(`/system/nudges/${encodeURIComponent(id)}/dismiss`, { user_id: userId() }),

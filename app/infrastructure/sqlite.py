@@ -2016,6 +2016,17 @@ class SQLiteDatabase:
         ).fetchall()
         return [self._project_from_row(row) for row in rows]
 
+    def list_all_projects(self) -> list[Project]:
+        rows = self._db().execute("SELECT * FROM projects ORDER BY name").fetchall()
+        return [self._project_from_row(row) for row in rows]
+
+    def list_project_file_hashes(self, project_id: str) -> dict[str, str]:
+        rows = self._db().execute(
+            "SELECT path, content_hash FROM project_files WHERE project_id=?",
+            (project_id,),
+        ).fetchall()
+        return {str(row["path"]): str(row["content_hash"] or "") for row in rows}
+
     def delete_project(self, project_id: str, user_id: str) -> bool:
         with self._lock, self._db():
             project = self._db().execute(

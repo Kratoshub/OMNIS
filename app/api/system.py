@@ -294,3 +294,25 @@ def approve_and_execute_unified_workflow(request: Request, payload: dict) -> dic
         )
     except (KeyError, LookupError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/watcher")
+def get_project_watcher_status(request: Request, user_id: str | None = None) -> dict:
+    return request.app.state.project_watcher.status(user_id=user_id)
+
+
+@router.post("/watcher/scan")
+def trigger_project_watcher_scan(request: Request, payload: dict | None = None) -> dict:
+    body = payload or {}
+    user_id = body.get("user_id")
+    project_id = body.get("project_id")
+    events = request.app.state.project_watcher.scan_now(
+        user_id=str(user_id) if user_id else None,
+        project_id=str(project_id) if project_id else None,
+        wait_for_index=True,
+    )
+    return {
+        "scanned": True,
+        "changes_detected": len(events),
+        "events": events,
+    }

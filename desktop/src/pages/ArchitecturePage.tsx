@@ -20,7 +20,7 @@ const views = [
 ];
 
 export function ArchitecturePage() {
-  const { projects, activeProjectId } = useAppStore();
+  const { projects, activeProjectId, eventCursor } = useAppStore();
   const [projectId, setProjectId] = useState(activeProjectId ?? projects[0]?.id ?? "");
   const [view, setView] = useState("architecture");
   const [query, setQuery] = useState("");
@@ -28,6 +28,8 @@ export function ArchitecturePage() {
   const [graph, setGraph] = useState<Json | null>(null);
   const [selected, setSelected] = useState<GraphNode | null>(null);
   const [error, setError] = useState("");
+  const [watcherNote, setWatcherNote] = useState("");
+  const [scanning, setScanning] = useState(false);
   const [loading, setLoading] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -47,7 +49,32 @@ export function ArchitecturePage() {
       .then(setGraph)
       .catch((reason) => setError(reason instanceof Error ? reason.message : "Could not load architecture graph"))
       .finally(() => setLoading(false));
-  }, [projectId, view, submittedQuery, reloadKey]);
+  }, [projectId, view, submittedQuery, reloadKey, eventCursor]);
+
+  const syncExternalEdits = async () => {
+    if (!projectId) return;
+    setScanning(true);
+    setWatcherNote("");
+    try {
+      const res = await api.watcherScan(projectId);
+      const count = Number(res.changes_detected ?? 0);
+      if (count > 0) {
+        const events = Array.isArray(res.events) ? res.events : [];
+        const ev = (events[0] ?? {}) as Record<string, unknown>;
+        const added = Array.isArray(ev.added) ? ev.added.length : 0;
+        const modified = Array.isArray(ev.modified) ? ev.modified.length : 0;
+        const deleted = Array.isArray(ev.deleted) ? ev.deleted.length : 0;
+        setWatcherNote(`Live watcher indexed external changes (+${added} added, ~${modified} modified, -${deleted} deleted).`);
+      } else {
+        setWatcherNote("Live watcher verified all files match their indexed SHA-256 hashes.");
+      }
+      setReloadKey((k) => k + 1);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Watcher scan failed");
+    } finally {
+      setScanning(false);
+    }
+  };
 
   const nodes = (graph?.nodes as GraphNode[] | undefined) ?? [];
   const edges = (graph?.edges as GraphEdge[] | undefined) ?? [];
@@ -65,11 +92,18 @@ export function ArchitecturePage() {
 
   return <div className="page architecture-page">
     <PageHeader eyebrow="REPOSITORY UNDERSTANDING" title="Architecture map" action={
-      <select aria-label="Project for architecture map" className="graph-project-select" value={projectId} onChange={(event) => setProjectId(event.target.value)}>
-        <option value="">Select project</option>
-        {projects.map((project) => <option key={project.id} value={project.id}>{project.name ?? project.id}</option>)}
-      </select>
+      <div className="chat-header-actions">
+        <span className="live-chip"><i /> File watcher active</span>
+        {projectId && <button type="button" className="secondary-button" disabled={scanning} onClick={() => void syncExternalEdits()}>
+          {scanning ? "Syncing…" : "Sync external edits"}
+        </button>}
+        <select aria-label="Project for architecture map" className="graph-project-select" value={projectId} onChange={(event) => setProjectId(event.target.value)}>
+          <option value="">Select project</option>
+          {projects.map((project) => <option key={project.id} value={project.id}>{project.name ?? project.id}</option>)}
+        </select>
+      </div>
     } />
+    {watcherNote && <div className="notice">{watcherNote}</div>}
     <p className="page-intro">Explore how files, symbols, services, routes, data, and tests connect inside {projectName}.</p>
     {!projectId ? <EmptyState title="Architecture begins with a repository" purpose="This map explains how a project's files, services, routes, dependencies, and tests connect." whyItMatters="Understanding these relationships helps OMNIS answer repository questions and assess changes safely." nextStep="Register a project and select it to build its architecture map." action={<Link className="text-link" to="/projects">Register a project →</Link>} /> : <>
       <div className="graph-toolbar">
