@@ -1,4 +1,4 @@
-﻿import { NavLink, useLocation } from "react-router-dom";
+﻿import { NavLink } from "react-router-dom";
 import type { ReactNode } from "react";
 import { motion } from "framer-motion";
 import { useAppStore } from "../state/app-store";
@@ -61,8 +61,12 @@ function pillarForPath(path: string) {
 }
 
 export function PageHeader({ eyebrow, title, action }: { eyebrow: string; title: string; action?: ReactNode }) {
-  const { pathname } = useLocation();
-  const pillar = pillarForPath(pathname || "/");
+  const rawPath = typeof window === "undefined"
+    ? "/"
+    : (window.location.protocol === "file:" && window.location.hash.startsWith("#/"))
+      ? window.location.hash.slice(1)
+      : (window.location.pathname || "/");
+  const pillar = pillarForPath(rawPath);
   return <header className="page-header"><div>
     {pillar && <span className="pillar-badge" data-pillar={pillar.letter} title={pillar.meaning}><b>{pillar.letter}</b>{pillar.sanskrit} · <span lang="te">{pillar.telugu}</span></span>}
     <p className="eyebrow">{eyebrow}</p><h1>{title}</h1></div>{action}</header>;
