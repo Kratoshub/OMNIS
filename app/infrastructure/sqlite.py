@@ -486,10 +486,16 @@ class SQLiteDatabase:
                 CREATE TABLE IF NOT EXISTS google_suite_config (
                     user_id TEXT PRIMARY KEY,
                     oauth_client_id TEXT NOT NULL DEFAULT '',
+                    oauth_client_secret TEXT NOT NULL DEFAULT '',
                     oauth_access_token TEXT NOT NULL DEFAULT '',
+                    oauth_refresh_token TEXT NOT NULL DEFAULT '',
+                    token_expires_at TEXT,
+                    account_email TEXT NOT NULL DEFAULT '',
+                    account_name TEXT NOT NULL DEFAULT '',
+                    account_picture TEXT NOT NULL DEFAULT '',
                     maps_api_key TEXT NOT NULL DEFAULT '',
-                    home_address TEXT NOT NULL DEFAULT 'Home',
-                    work_address TEXT NOT NULL DEFAULT 'Downtown Office',
+                    home_address TEXT NOT NULL DEFAULT '',
+                    work_address TEXT NOT NULL DEFAULT '',
                     auto_sync_enabled INTEGER NOT NULL DEFAULT 1,
                     sync_interval_minutes INTEGER NOT NULL DEFAULT 15,
                     enabled_services TEXT NOT NULL DEFAULT '["calendar","maps","gmail","drive","tasks"]',
@@ -592,6 +598,21 @@ class SQLiteDatabase:
                 try:
                     self._connection.execute(
                         f"ALTER TABLE world_awareness_insights ADD COLUMN {column} {definition}"
+                    )
+                except sqlite3.OperationalError as exc:
+                    if "duplicate column name" not in str(exc).lower():
+                        raise
+            for column, definition in (
+                ("oauth_client_secret", "TEXT NOT NULL DEFAULT ''"),
+                ("oauth_refresh_token", "TEXT NOT NULL DEFAULT ''"),
+                ("token_expires_at", "TEXT"),
+                ("account_email", "TEXT NOT NULL DEFAULT ''"),
+                ("account_name", "TEXT NOT NULL DEFAULT ''"),
+                ("account_picture", "TEXT NOT NULL DEFAULT ''"),
+            ):
+                try:
+                    self._connection.execute(
+                        f"ALTER TABLE google_suite_config ADD COLUMN {column} {definition}"
                     )
                 except sqlite3.OperationalError as exc:
                     if "duplicate column name" not in str(exc).lower():
@@ -3951,9 +3972,11 @@ class SQLiteDatabase:
 
     def get_google_config(self, user_id: str) -> dict:
         row = self._db().execute(
-            """SELECT user_id, oauth_client_id, oauth_access_token, maps_api_key,
-                      home_address, work_address, auto_sync_enabled, sync_interval_minutes,
-                      enabled_services, last_synced_at, updated_at
+            """SELECT user_id, oauth_client_id, oauth_client_secret, oauth_access_token,
+                      oauth_refresh_token, token_expires_at, account_email, account_name,
+                      account_picture, maps_api_key, home_address, work_address,
+                      auto_sync_enabled, sync_interval_minutes, enabled_services,
+                      last_synced_at, updated_at
                FROM google_suite_config WHERE user_id=?""",
             (user_id,),
         ).fetchone()
@@ -3961,10 +3984,16 @@ class SQLiteDatabase:
             return {
                 "user_id": user_id,
                 "oauth_client_id": "",
+                "oauth_client_secret": "",
                 "oauth_access_token": "",
+                "oauth_refresh_token": "",
+                "token_expires_at": None,
+                "account_email": "",
+                "account_name": "",
+                "account_picture": "",
                 "maps_api_key": "",
-                "home_address": "Home",
-                "work_address": "Downtown Office",
+                "home_address": "",
+                "work_address": "",
                 "auto_sync_enabled": True,
                 "sync_interval_minutes": 15,
                 "enabled_services": ["calendar", "maps", "gmail", "drive", "tasks"],
@@ -3974,10 +4003,16 @@ class SQLiteDatabase:
         return {
             "user_id": str(row["user_id"]),
             "oauth_client_id": str(row["oauth_client_id"] or ""),
+            "oauth_client_secret": str(row["oauth_client_secret"] or ""),
             "oauth_access_token": str(row["oauth_access_token"] or ""),
+            "oauth_refresh_token": str(row["oauth_refresh_token"] or ""),
+            "token_expires_at": row["token_expires_at"],
+            "account_email": str(row["account_email"] or ""),
+            "account_name": str(row["account_name"] or ""),
+            "account_picture": str(row["account_picture"] or ""),
             "maps_api_key": str(row["maps_api_key"] or ""),
-            "home_address": str(row["home_address"] or "Home"),
-            "work_address": str(row["work_address"] or "Downtown Office"),
+            "home_address": str(row["home_address"] or ""),
+            "work_address": str(row["work_address"] or ""),
             "auto_sync_enabled": bool(row["auto_sync_enabled"]),
             "sync_interval_minutes": int(row["sync_interval_minutes"] or 15),
             "enabled_services": json.loads(row["enabled_services"] or "[]"),
@@ -3989,7 +4024,13 @@ class SQLiteDatabase:
         current = self.get_google_config(user_id)
         for key in (
             "oauth_client_id",
+            "oauth_client_secret",
             "oauth_access_token",
+            "oauth_refresh_token",
+            "token_expires_at",
+            "account_email",
+            "account_name",
+            "account_picture",
             "maps_api_key",
             "home_address",
             "work_address",
@@ -3998,19 +4039,27 @@ class SQLiteDatabase:
             "enabled_services",
             "last_synced_at",
         ):
-            if key in patch and patch[key] is not None:
+            if key in patch:
                 current[key] = patch[key]
         now_iso = datetime.now(UTC).isoformat(timespec="seconds")
         with self._lock, self._db():
             self._db().execute(
                 """INSERT INTO google_suite_config(
-                   user_id, oauth_client_id, oauth_access_token, maps_api_key,
-                   home_address, work_address, auto_sync_enabled, sync_interval_minutes,
-                   enabled_services, last_synced_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   user_id, oauth_client_id, oauth_client_secret, oauth_access_token,
+                   oauth_refresh_token, token_expires_at, account_email, account_name,
+                   account_picture, maps_api_key, home_address, work_address,
+                   auto_sync_enabled, sync_interval_minutes, enabled_services,
+                   last_synced_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(user_id) DO UPDATE SET
                     oauth_client_id=excluded.oauth_client_id,
+                    oauth_client_secret=excluded.oauth_client_secret,
                     oauth_access_token=excluded.oauth_access_token,
+                    oauth_refresh_token=excluded.oauth_refresh_token,
+                    token_expires_at=excluded.token_expires_at,
+                    account_email=excluded.account_email,
+                    account_name=excluded.account_name,
+                    account_picture=excluded.account_picture,
                     maps_api_key=excluded.maps_api_key,
                     home_address=excluded.home_address,
                     work_address=excluded.work_address,
@@ -4021,19 +4070,55 @@ class SQLiteDatabase:
                     updated_at=excluded.updated_at""",
                 (
                     user_id,
-                    str(current["oauth_client_id"]),
-                    str(current["oauth_access_token"]),
-                    str(current["maps_api_key"]),
-                    str(current["home_address"]),
-                    str(current["work_address"]),
+                    str(current["oauth_client_id"] or ""),
+                    str(current["oauth_client_secret"] or ""),
+                    str(current["oauth_access_token"] or ""),
+                    str(current["oauth_refresh_token"] or ""),
+                    current["token_expires_at"],
+                    str(current["account_email"] or ""),
+                    str(current["account_name"] or ""),
+                    str(current["account_picture"] or ""),
+                    str(current["maps_api_key"] or ""),
+                    str(current["home_address"] or ""),
+                    str(current["work_address"] or ""),
                     int(bool(current["auto_sync_enabled"])),
-                    max(1, int(current["sync_interval_minutes"])),
-                    json.dumps(list(current["enabled_services"])),
+                    max(1, int(current["sync_interval_minutes"] or 15)),
+                    json.dumps(list(current["enabled_services"] or [])),
                     current["last_synced_at"],
                     now_iso,
                 ),
             )
         return self.get_google_config(user_id)
+
+    def delete_google_item(self, user_id: str, service: str, item_id: str) -> bool:
+        with self._lock, self._db():
+            cur = self._db().execute(
+                "DELETE FROM google_suite_items WHERE user_id=? AND service=? AND id=?",
+                (user_id, service, item_id),
+            )
+        return cur.rowcount == 1
+
+    def clear_google_service_items(self, user_id: str, service: str) -> None:
+        with self._lock, self._db():
+            self._db().execute(
+                "DELETE FROM google_suite_items WHERE user_id=? AND service=?",
+                (user_id, service),
+            )
+
+    def clear_google_session(self, user_id: str) -> dict:
+        with self._lock, self._db():
+            self._db().execute("DELETE FROM google_suite_items WHERE user_id=?", (user_id,))
+            self._db().execute("DELETE FROM google_pending_actions WHERE user_id=?", (user_id,))
+        return self.upsert_google_config(
+            user_id,
+            oauth_access_token="",
+            oauth_refresh_token="",
+            token_expires_at=None,
+            account_email="",
+            account_name="",
+            account_picture="",
+            last_synced_at=None,
+        )
 
     def upsert_google_item(
         self,

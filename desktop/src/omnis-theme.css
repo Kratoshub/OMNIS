@@ -297,3 +297,8 @@ code{background:#0a1626;border:1px solid var(--line);border-radius:4px;padding:1
 .google-stack-form{display:grid;gap:10px;margin-top:8px}
 .google-stack-form input,.google-stack-form textarea{background:#0a1627;color:#edf4ff;border:1px solid #294669;border-radius:8px;padding:9px 12px;font-size:13px}
 .google-tabs{margin:4px 0}
+.google-gate-panel{display:grid;gap:12px;border-color:#2f547d;background:linear-gradient(160deg,#0f2037,#091424)}
+.google-gate-panel h2{margin:0;font-size:20px;color:#f0f6ff}
+.google-item-row{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:12px}
+.google-inline-editor{display:grid;gap:8px;margin-top:8px;padding-top:8px;border-top:1px solid #1e3552}
+.google-inline-editor input,.google-inline-editor textarea{background:#07111f;color:#edf4ff;border:1px solid #355880;border-radius:7px;padding:7px 10px;font-size:12px}

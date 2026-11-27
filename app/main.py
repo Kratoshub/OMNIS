@@ -511,7 +511,7 @@ def _authentication_middleware(app: FastAPI) -> None:
     @app.middleware("http")
     async def require_api_token(request: Request, call_next):
         settings = get_settings()
-        if settings.require_authentication and request.url.path != "/health":
+        if settings.require_authentication and request.url.path not in {"/health", "/system/google/oauth/callback"}:
             supplied = request.headers.get("X-OMNIS-Token")
             if not settings.api_token or supplied != settings.api_token:
                 return JSONResponse({"detail": "authentication required"}, status_code=401)

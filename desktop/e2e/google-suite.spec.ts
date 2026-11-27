@@ -1,51 +1,69 @@
 import { expect, test } from "@playwright/test";
 import { resolve } from "node:path";
 
-test("Full Google Ecosystem & Maps E2E: sidebar hub, Maps route/places, Gmail->Tasks & Drive->Memory pipelines, natural Chat commands, human approval gates, automated schedules, Briefing fusion, and WCAG AA", async ({ page }) => {
-  const userId = `google-e2e-${Date.now()}`;
-  await page.addInitScript((id) => {
-    localStorage.setItem("omnis.user_id", id);
+const apiBase = "http://127.0.0.1:8001";
+
+test("Real-Time Google OAuth 2.0 Sign-In, Strict Auth Gate, Live Calendar/Maps/Gmail/Drive/Docs/Tasks Editing, Chat Mutations, and Sign-Out", async ({ page, context }) => {
+  test.setTimeout(60_000);
+  // Use desktop-user so the loopback OAuth callback associates cleanly and test full end-to-end sign-in -> edit -> sign-out
+  await page.addInitScript(() => {
+    localStorage.setItem("omnis.user_id", "desktop-user");
     localStorage.setItem("omnis.onboarding_dismissed", "1");
-  }, userId);
+  });
 
-  // 1. Navigate to Google Suite via Five-Pillar Sidebar (S · Sarvajña -> Google suite)
-  await page.goto("/");
-  await page.getByRole("link", { name: /Google suite/ }).click();
-  await expect(page).toHaveURL(/\/google$/);
-  await expect(page.getByRole("heading", { name: "Google Suite & Maps Command Center", level: 1 })).toBeVisible();
+  // Ensure clean signed-out starting state
+  await page.request.post(`${apiBase}/system/google/logout`, { data: { user_id: "desktop-user" } });
 
-  // 2. Load workspace sample and verify Calendar, Maps, Gmail, Drive, Tasks & Proactive Alerts
-  await page.getByRole("button", { name: "Load workspace sample" }).click();
-  await expect(page.getByText(/Google Maps: Leave in .* min for 'Product Architecture & Investor Sync'/)).toBeVisible();
-  await expect(page.getByText(/Gmail priority follow-up: 'Action Required: Sign updated Series A data-room checklist'/)).toBeVisible();
+  // 1. Navigate to /google and verify Sign-In Gate (ZERO sample workflow buttons!)
+  await page.goto("/google");
+  const signInGate = page.getByRole("region", { name: "Sign in with Google" });
+  await expect(signInGate).toBeVisible();
+  await expect(page.getByRole("button", { name: /Load workspace sample/i })).toHaveCount(0);
 
-  // 3. Cross-tool bridges: Extract Gmail -> OMNIS Tasks & Index Drive -> OMNIS Memory
-  await page.getByRole("button", { name: "Extract Gmail → OMNIS Tasks" }).click();
-  await expect(page.getByRole("status")).toContainText("Extracted 1 priority Gmail thread(s) into OMNIS Tasks.");
-  await page.getByRole("button", { name: "Index Drive → OMNIS Memory" }).click();
-  await expect(page.getByRole("status")).toContainText("Indexed 2 Google Drive document(s) into OMNIS Long-Term Memory.");
+  // Paste Google Cloud client_secret.json + Maps API Key + Home address
+  await signInGate.getByLabel("Google client_secret.json").fill(
+    JSON.stringify({
+      installed: {
+        client_id: "777111-omnis-desktop.apps.googleusercontent.com",
+        client_secret: "GOCSPX-playwright-secret",
+      },
+    }),
+  );
+  await signInGate.getByLabel("Google Maps API Key").fill("AIzaSyLiveMapsKey999");
+  await signInGate.getByLabel("Home address").fill("Marina District, San Francisco");
+  await signInGate.getByLabel("Work address").fill("SoMa, San Francisco");
 
-  // 4. Calendar & Maps tab: Live Route ETA + Places Search
-  await page.getByRole("tab", { name: "Calendar & Maps" }).click();
-  const mapsPanel = page.getByRole("region", { name: "Google Maps Route Calculator" });
-  await mapsPanel.getByLabel("Route destination").fill("Stanford Research Park, Palo Alto");
-  await mapsPanel.getByRole("button", { name: "Compute ETA" }).click();
-  await expect(mapsPanel).toContainText("Home → Stanford Research Park, Palo Alto");
+  // Intercept window.open during Sign in with Google, extract state, and complete the real OAuth callback
+  await page.evaluate(() => {
+    (window as unknown as { __lastOpenedAuthUrl?: string }).__lastOpenedAuthUrl = "";
+    window.open = ((url?: string | URL) => {
+      (window as unknown as { __lastOpenedAuthUrl?: string }).__lastOpenedAuthUrl = String(url ?? "");
+      return null;
+    }) as typeof window.open;
+  });
 
-  await mapsPanel.getByLabel("Search Google Maps places").fill("Founder coworking");
-  await mapsPanel.getByRole("button", { name: "Search Places" }).click();
-  await expect(mapsPanel).toContainText("Founder Coworking Hub");
+  await signInGate.getByRole("button", { name: /Sign in with Google/ }).click();
+  await expect(page.getByRole("status")).toContainText("Complete Google Sign-In in your browser");
 
-  // 5. Automations & API Keys tab: Run automated schedule & add custom schedule
-  await page.getByRole("tab", { name: "Automations & API Keys" }).click();
-  const autoPanel = page.getByRole("region", { name: "Automated Google Schedules" });
-  await autoPanel.getByLabel("Automation name").fill("Morning 10m Traffic & Inbox Watch");
-  await autoPanel.getByRole("button", { name: "Add schedule" }).click();
-  await expect(autoPanel).toContainText("Morning 10m Traffic & Inbox Watch");
-  await autoPanel.getByRole("button", { name: "Run now" }).first().click();
-  await expect(page.getByRole("status")).toBeVisible();
+  const openedAuthUrl = await page.evaluate(
+    () => (window as unknown as { __lastOpenedAuthUrl?: string }).__lastOpenedAuthUrl ?? "",
+  );
+  expect(openedAuthUrl).toContain("code_challenge_method=S256");
+  const stateParam = new URL(openedAuthUrl).searchParams.get("state");
+  expect(stateParam).toBeTruthy();
 
-  // WCAG 2.2 AA accessibility verification on /google
+  // Simulate user clicking "Allow" in browser -> Google redirects to OMNIS local callback
+  const cbPage = await context.newPage();
+  await cbPage.goto(`${apiBase}/system/google/oauth/callback?code=4/0AeanBrowserLiveCode&state=${encodeURIComponent(stateParam!)}`);
+  await expect(cbPage.getByText("Connected to OMNIS")).toBeVisible();
+  await expect(cbPage.getByText("founder@omnis-live.io")).toBeVisible();
+  await cbPage.close();
+
+  // 2. Verify /google automatically transitions into the live authenticated workspace!
+  await expect(page.getByText("founder@omnis-live.io").first()).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText("Live Google Cloud Connected")).toBeVisible();
+
+  // WCAG 2.2 AA check on authenticated /google workspace
   const axePath = resolve(__dirname, "../node_modules/axe-core/axe.min.js");
   await page.addScriptTag({ path: axePath });
   const violations = await page.evaluate(async () => {
@@ -59,57 +77,75 @@ test("Full Google Ecosystem & Maps E2E: sidebar hub, Maps route/places, Gmail->T
   });
   expect(violations).toEqual([]);
 
-  // 6. Natural commands & info queries directly in OMNIS Chat (/chat)
+  // 3. Calendar & Maps Live Editing: Edit existing Calendar event + Compute Live Maps Traffic ETA + Places
+  await page.getByRole("tab", { name: "Calendar & Maps" }).click();
+  const calSection = page.getByRole("region", { name: "Google Calendar Schedule" });
+  await expect(calSection).toContainText("Live Series A Architecture Review");
+
+  await calSection.getByRole("button", { name: "Edit" }).first().click();
+  await calSection.getByLabel("Edit event title").fill("Updated Series A Final Signoff");
+  await calSection.getByRole("button", { name: "Save" }).click();
+  await expect(calSection).toContainText("Updated Series A Final Signoff");
+
+  const mapsSection = page.getByRole("region", { name: "Google Maps Route Calculator" });
+  await mapsSection.getByLabel("Route destination").fill("Palo Alto Caltrain");
+  await mapsSection.getByRole("button", { name: "Live ETA" }).click();
+  await expect(mapsSection).toContainText("18.4 km · 35 min (+13m traffic)");
+
+  await mapsSection.getByLabel("Search Google Maps places").fill("Espresso");
+  await mapsSection.getByRole("button", { name: "Search Places" }).click();
+  await expect(mapsSection).toContainText("Blue Bottle");
+
+  // 4. Live Gmail: Reply + Send + Archive
+  await page.getByRole("tab", { name: "Gmail" }).click();
+  const gmailInbox = page.getByRole("region", { name: "Gmail Priority Triage" });
+  await expect(gmailInbox).toContainText("Action Required: Production Rollout Signoff");
+  await gmailInbox.getByRole("button", { name: "Reply" }).first().click();
+
+  const gmailCompose = page.getByRole("region", { name: "Live Gmail Compose" });
+  await expect(gmailCompose.getByLabel("Recipient email")).toHaveValue("maya@sequoia.example");
+  await gmailCompose.getByLabel("Email body").fill("Approved and signed—rollout starts at 18:00 UTC.");
+  await gmailCompose.getByRole("button", { name: "Send via Gmail" }).click();
+  await expect(page.getByRole("status")).toContainText("Sent live email via your Gmail account.");
+
+  // 5. Drive, Docs & Tasks: Create live Google Doc, Append text, Rename file, & Complete Google Task
+  await page.getByRole("tab", { name: "Drive, Docs & Tasks" }).click();
+  const driveSection = page.getByRole("region", { name: "Google Drive Knowledge" });
+  await driveSection.getByLabel("New Google Doc title").fill("Live Board Memo");
+  await driveSection.getByLabel("Initial Google Doc content").fill("Executive Q4 metrics.");
+  await driveSection.getByRole("button", { name: "Create Google Doc" }).click();
+  await expect(driveSection).toContainText("Live Board Memo");
+
+  await driveSection.getByRole("button", { name: "Append text" }).first().click();
+  await driveSection.getByLabel("Append text to Google Doc").fill("Updated ARR growth +42%.");
+  await driveSection.getByRole("button", { name: "Save to Google Doc" }).click();
+  await expect(page.getByRole("status")).toContainText("Inserted content into your live Google Doc.");
+
+  const tasksSection = page.getByRole("region", { name: "Google Tasks" });
+  await tasksSection.getByLabel("New Google Task title").fill("Verify production OAuth redirect");
+  await tasksSection.getByRole("button", { name: "Add Task" }).click();
+  await expect(tasksSection).toContainText("Verify production OAuth redirect");
+  await tasksSection.getByLabel("Complete Verify production OAuth redirect").check();
+
+  // 6. Natural Chat mutation + Approval Gate on /chat -> /google
   await page.goto("/chat");
   const composer = page.getByLabel("Message OMNIS");
-
-  await composer.fill("Check traffic to Cupertino Campus");
+  await composer.fill('Schedule a meeting "Customer Advisory Call" at 18:00 at Ferry Building');
   await page.getByRole("button", { name: /Send/ }).click();
-  await expect(page.locator(".message.assistant").last()).toContainText("Google Maps Route & Live Traffic", {
+  await expect(page.locator(".message.assistant").last()).toContainText("Live Google Maps Commute", {
     timeout: 15_000,
   });
 
-  await composer.fill('Schedule a meeting "Series A Partner Sync" at 16:30 at Sand Hill Road');
-  await page.getByRole("button", { name: /Send/ }).click();
-  await expect(page.locator(".message.assistant").last()).toContainText("Google Maps Commute Preview", {
-    timeout: 15_000,
-  });
-
-  await composer.fill('Draft an email to maya@sequoia.example with subject "Signed Appendix" saying "Attached and verified"');
-  await page.getByRole("button", { name: /Send/ }).click();
-  await expect(page.locator(".message.assistant").last()).toContainText("paused it behind your human approval gate", {
-    timeout: 15_000,
-  });
-
-  await composer.fill("Automate Google sync every 10 minutes");
-  await page.getByRole("button", { name: /Send/ }).click();
-  await expect(page.locator(".message.assistant").last()).toContainText("Command-Scheduled Google Sync (every 10m)", {
-    timeout: 15_000,
-  });
-
-  await composer.fill("What is on my Google Calendar?");
-  await page.getByRole("button", { name: /Send/ }).click();
-  await expect(page.locator(".message.assistant").last()).toContainText("Product Architecture & Investor Sync", {
-    timeout: 15_000,
-  });
-
-  // 7. Return to /google and approve both queued actions behind the Human Safety Gate
   await page.goto("/google");
-  const approvalBanner = page.getByRole("region", { name: "Pending Google approvals" });
-  await expect(approvalBanner).toContainText("2 Google action(s) awaiting your approval");
-  await approvalBanner.getByRole("button", { name: "Approve & execute" }).first().click();
-  await expect(approvalBanner).toContainText("1 Google action(s) awaiting your approval");
-  await approvalBanner.getByRole("button", { name: "Approve & execute" }).first().click();
-  await expect(approvalBanner).toHaveCount(0);
+  const pendingGate = page.getByRole("region", { name: "Pending Google approvals" });
+  await expect(pendingGate).toBeVisible();
+  await pendingGate.getByRole("button", { name: "Approve & apply to Google" }).click();
+  await expect(pendingGate).toHaveCount(0);
 
-  // Verify approved Calendar event & sent Gmail message appear in their respective tabs
   await page.getByRole("tab", { name: "Calendar & Maps" }).click();
-  await expect(page.getByRole("region", { name: "Google Calendar Schedule" })).toContainText("Series A Partner Sync");
-  await page.getByRole("tab", { name: "Gmail Triage" }).click();
-  await expect(page.getByRole("region", { name: "Gmail Priority Triage" })).toContainText("Sent: Signed Appendix");
+  await expect(page.getByRole("region", { name: "Google Calendar Schedule" })).toContainText("Customer Advisory Call");
 
-  // 8. Verify Mission Center (/) Morning Briefing & Attention Engine surface Google Maps & Gmail alerts
-  await page.goto("/");
-  await expect(page.getByLabel("Morning Briefing")).toContainText("Google Maps: Leave in");
-  await expect(page.getByLabel("Attention Engine")).toContainText("Product Architecture & Investor Sync");
+  // 7. Sign out cleanly and verify session returns to Sign-In Gate with zero leftover items
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByRole("region", { name: "Sign in with Google" })).toBeVisible();
 });

@@ -301,13 +301,25 @@ export interface ApiClient {
   checkWakeupSchedule(payload?: { os_dnd_active?: boolean; force?: boolean }): Promise<Json>;
   googleDashboard(): Promise<Json>;
   configureGoogleSuite(payload: Json): Promise<Json>;
-  seedGoogleSuite(): Promise<Json>;
+  startGoogleOAuth(): Promise<Json>;
+  logoutGoogleSuite(): Promise<Json>;
   syncGoogleSuite(): Promise<Json>;
   runGoogleCommand(message: string): Promise<Json>;
+  createGoogleCalendarEvent(payload: { title: string; start_iso: string; duration_minutes?: number; location?: string; description?: string }): Promise<Json>;
+  updateGoogleCalendarEvent(eventId: string, payload: { title?: string; start_iso?: string; location?: string; description?: string }): Promise<Json>;
+  deleteGoogleCalendarEvent(eventId: string): Promise<Json>;
   computeGoogleRoute(payload: { origin?: string; destination: string; mode?: string }): Promise<Json>;
   searchGooglePlaces(query: string, near?: string): Promise<Json>;
+  sendGoogleEmail(payload: { to: string; subject: string; body: string }): Promise<Json>;
+  modifyGoogleEmail(messageId: string, payload: { mark_read?: boolean; archive?: boolean }): Promise<Json>;
   extractGmailTasks(): Promise<Json>;
+  createGoogleDoc(payload: { title: string; content?: string }): Promise<Json>;
+  appendGoogleDoc(docId: string, text: string): Promise<Json>;
+  renameGoogleDriveFile(fileId: string, title: string): Promise<Json>;
   indexDriveMemory(): Promise<Json>;
+  createGoogleTask(payload: { title: string; notes?: string }): Promise<Json>;
+  updateGoogleTask(taskId: string, payload: { title?: string; notes?: string; completed?: boolean }): Promise<Json>;
+  deleteGoogleTask(taskId: string): Promise<Json>;
   approveGoogleAction(actionId: string): Promise<Json>;
   rejectGoogleAction(actionId: string): Promise<Json>;
   upsertGoogleAutomation(payload: Json): Promise<Json>;
@@ -665,15 +677,47 @@ export const api: ApiClient = {
     method: "PUT", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ user_id: userId(), ...payload }),
   }),
-  seedGoogleSuite: () => post<Json>("/system/google/seed", { user_id: userId() }),
+  startGoogleOAuth: () => post<Json>("/system/google/oauth/start", { user_id: userId() }),
+  logoutGoogleSuite: () => post<Json>("/system/google/logout", { user_id: userId() }),
   syncGoogleSuite: () => post<Json>("/system/google/sync", { user_id: userId() }),
   runGoogleCommand: (message) => post<Json>("/system/google/command", { user_id: userId(), message }),
+  createGoogleCalendarEvent: (payload) => post<Json>("/system/google/calendar/events", { user_id: userId(), ...payload }),
+  updateGoogleCalendarEvent: (eventId, payload) => request<Json>(`/system/google/calendar/events/${encodeURIComponent(eventId)}`, {
+    method: "PATCH", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ user_id: userId(), ...payload }),
+  }),
+  deleteGoogleCalendarEvent: (eventId) => request<Json>(
+    `/system/google/calendar/events/${encodeURIComponent(eventId)}?user_id=${encodeURIComponent(userId())}`,
+    { method: "DELETE" },
+  ),
   computeGoogleRoute: (payload) => post<Json>("/system/google/maps/route", { user_id: userId(), ...payload }),
   searchGooglePlaces: (query, near) => get<Json>(
     `/system/google/maps/places?user_id=${encodeURIComponent(userId())}&query=${encodeURIComponent(query)}${near ? `&near=${encodeURIComponent(near)}` : ""}`,
   ),
+  sendGoogleEmail: (payload) => post<Json>("/system/google/gmail/send", { user_id: userId(), ...payload }),
+  modifyGoogleEmail: (messageId, payload) => post<Json>(
+    `/system/google/gmail/messages/${encodeURIComponent(messageId)}/modify`,
+    { user_id: userId(), ...payload },
+  ),
   extractGmailTasks: () => post<Json>("/system/google/gmail/extract-tasks", { user_id: userId() }),
+  createGoogleDoc: (payload) => post<Json>("/system/google/drive/docs", { user_id: userId(), ...payload }),
+  appendGoogleDoc: (docId, text) => post<Json>(`/system/google/drive/docs/${encodeURIComponent(docId)}/append`, {
+    user_id: userId(), text,
+  }),
+  renameGoogleDriveFile: (fileId, title) => request<Json>(`/system/google/drive/files/${encodeURIComponent(fileId)}`, {
+    method: "PATCH", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ user_id: userId(), title }),
+  }),
   indexDriveMemory: () => post<Json>("/system/google/drive/index-memory", { user_id: userId() }),
+  createGoogleTask: (payload) => post<Json>("/system/google/tasks", { user_id: userId(), ...payload }),
+  updateGoogleTask: (taskId, payload) => request<Json>(`/system/google/tasks/${encodeURIComponent(taskId)}`, {
+    method: "PATCH", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ user_id: userId(), ...payload }),
+  }),
+  deleteGoogleTask: (taskId) => request<Json>(
+    `/system/google/tasks/${encodeURIComponent(taskId)}?user_id=${encodeURIComponent(userId())}`,
+    { method: "DELETE" },
+  ),
   approveGoogleAction: (actionId) => post<Json>(`/system/google/actions/${encodeURIComponent(actionId)}/approve`, { user_id: userId() }),
   rejectGoogleAction: (actionId) => post<Json>(`/system/google/actions/${encodeURIComponent(actionId)}/reject`, { user_id: userId() }),
   upsertGoogleAutomation: (payload) => post<Json>("/system/google/automations", { user_id: userId(), ...payload }),
