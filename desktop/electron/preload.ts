@@ -33,4 +33,6 @@ contextBridge.exposeInMainWorld("omnisDesktop", {
     ipcRenderer.on("omnis:open-command-bar", handler);
     return () => ipcRenderer.removeListener("omnis:open-command-bar", handler);
   },
+  triggerWakeupDigest: (userId?: string, force = true) =>
+    ipcRenderer.invoke("omnis:trigger-wakeup-digest", { userId, force }),
 });

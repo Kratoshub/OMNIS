@@ -22,10 +22,14 @@ export function DashboardPage() {
   useEffect(() => {
     void api.nudges?.()?.then((list) => setNudges(Array.isArray(list) ? list : [])).catch(() => setNudges([]));
   }, [approvals.length, missions?.length, plans.length, projects.length, tasks.length]);
-  const dismissNudge = async (id: string) => {
+  const dismissNudge = async (
+    id: string,
+    mode: "dismiss_until_change" | "snooze" = "dismiss_until_change",
+    stateFingerprint?: string,
+  ) => {
     setNudges((current) => current.filter((item) => String(item.id) !== id));
     try {
-      await api.dismissNudge?.(id);
+      await api.dismissNudge?.(id, { mode, snoozeDays: 3, stateFingerprint });
       const refreshed = await api.nudges?.();
       if (Array.isArray(refreshed)) setNudges(refreshed);
     } catch { /* ignore */ }
@@ -39,11 +43,13 @@ export function DashboardPage() {
     {nudges.length > 0 && <section className="nudge-strip" aria-label="Proactive nudges">
       {nudges.map((nudge) => {
         const id = String(nudge.id);
+        const fp = nudge.state_fingerprint ? String(nudge.state_fingerprint) : undefined;
         return <article className="nudge-card" key={id}>
           <div><strong>{String(nudge.title)}</strong><small>{String(nudge.detail ?? "")}</small></div>
           <div className="nudge-actions">
             {Boolean(nudge.action_to) && <Link className="primary-button" to={String(nudge.action_to)}>{String(nudge.action_label ?? "Open")}</Link>}
-            <button type="button" onClick={() => void dismissNudge(id)} aria-label={`Dismiss ${String(nudge.title)}`}>Dismiss</button>
+            <button type="button" onClick={() => void dismissNudge(id, "snooze", fp)} aria-label={`Snooze ${String(nudge.title)} for 3 days`}>Snooze 3d</button>
+            <button type="button" onClick={() => void dismissNudge(id, "dismiss_until_change", fp)} aria-label={`Dismiss ${String(nudge.title)}`}>Dismiss</button>
           </div>
         </article>;
       })}

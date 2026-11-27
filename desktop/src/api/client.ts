@@ -295,7 +295,10 @@ export interface ApiClient {
   watcherStatus(): Promise<Json>;
   watcherScan(projectId?: string): Promise<Json>;
   nudges(): Promise<Json[]>;
-  dismissNudge(id: string): Promise<Json>;
+  dismissNudge(id: string, options?: { mode?: "dismiss_until_change" | "snooze"; snoozeDays?: number; stateFingerprint?: string }): Promise<Json>;
+  wakeupSchedule(): Promise<Json>;
+  configureWakeupSchedule(payload: { enabled?: boolean; morning_time?: string; respect_dnd?: boolean }): Promise<Json>;
+  checkWakeupSchedule(payload?: { os_dnd_active?: boolean; force?: boolean }): Promise<Json>;
   dailyBriefing(): Promise<Json>;
   sessionContinuity(): Promise<Json>;
   attentionSignals(): Promise<Json>;
@@ -630,7 +633,20 @@ export const api: ApiClient = {
     user_id: userId(), project_id: projectId,
   }),
   nudges: () => get<Json[]>(`/system/nudges?user_id=${encodeURIComponent(userId())}`),
-  dismissNudge: (id) => post<Json>(`/system/nudges/${encodeURIComponent(id)}/dismiss`, { user_id: userId() }),
+  dismissNudge: (id, options) => post<Json>(`/system/nudges/${encodeURIComponent(id)}/dismiss`, {
+    user_id: userId(),
+    mode: options?.mode ?? "dismiss_until_change",
+    snooze_days: options?.snoozeDays ?? 3,
+    state_fingerprint: options?.stateFingerprint,
+  }),
+  wakeupSchedule: () => get<Json>(`/system/wakeup-schedule?user_id=${encodeURIComponent(userId())}`),
+  configureWakeupSchedule: (payload) => request<Json>("/system/wakeup-schedule", {
+    method: "PUT", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ user_id: userId(), ...payload }),
+  }),
+  checkWakeupSchedule: (payload) => post<Json>("/system/wakeup-schedule/check", {
+    user_id: userId(), ...(payload ?? {}),
+  }),
   dailyBriefing: () => get<Json>(`/system/briefing?user_id=${encodeURIComponent(userId())}`),
   sessionContinuity: () => get<Json>(`/system/continuity?user_id=${encodeURIComponent(userId())}`),
   attentionSignals: () => get<Json>(`/system/attention?user_id=${encodeURIComponent(userId())}`),

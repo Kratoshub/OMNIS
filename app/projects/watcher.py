@@ -168,6 +168,13 @@ class BackgroundProjectWatcher:
             if not added and not modified and not deleted:
                 continue
 
+            try:
+                self._database.touch_project_activity(
+                    project.user_id, project.id, source="file_watcher",
+                )
+            except Exception:  # noqa: BLE001
+                pass
+
             fp = self._fingerprint(disk)
             idempotency_key = f"repository-index:{project.id}:{fp}"
             job = self._jobs.submit(

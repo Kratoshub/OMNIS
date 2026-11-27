@@ -17,6 +17,8 @@ export function ProactivePartnerHub() {
   const [briefing, setBriefing] = useState<Rec | null>(null);
   const [continuity, setContinuity] = useState<Rec | null>(null);
   const [attention, setAttention] = useState<Rec | null>(null);
+  const [wakeup, setWakeup] = useState<Rec | null>(null);
+  const [wakeupFeedback, setWakeupFeedback] = useState<string>("");
 
   useEffect(() => {
     void api.dailyBriefing?.()
@@ -28,7 +30,35 @@ export function ProactivePartnerHub() {
     void api.attentionSignals?.()
       ?.then((res) => setAttention(asRec(res)))
       .catch(() => setAttention(null));
+    void api.wakeupSchedule?.()
+      ?.then((res) => setWakeup(asRec(res)))
+      .catch(() => setWakeup(null));
   }, [projects.length, missions.length, tasks.length, approvals.length, eventCursor]);
+
+  const updateWakeup = async (patch: { enabled?: boolean; morning_time?: string; respect_dnd?: boolean }) => {
+    setWakeup((prev) => ({ ...(prev ?? {}), ...patch }));
+    try {
+      const saved = await api.configureWakeupSchedule?.(patch);
+      if (saved) setWakeup(asRec(saved));
+    } catch { /* ignore */ }
+  };
+
+  const previewWakeupDigest = async () => {
+    try {
+      const desktopBridge = (window as unknown as { omnisDesktop?: { triggerWakeupDigest?: (u?: string, f?: boolean) => Promise<Rec> } }).omnisDesktop;
+      const result = desktopBridge?.triggerWakeupDigest
+        ? await desktopBridge.triggerWakeupDigest(undefined, true)
+        : await api.checkWakeupSchedule?.({ force: true });
+      const digest = asRec(result?.digest);
+      if (result?.suppressed_reason === "os_dnd_active") {
+        setWakeupFeedback("Paused: OS Do-Not-Disturb is active.");
+      } else {
+        setWakeupFeedback(`Digest ready: ${String(digest.headline ?? briefing?.headline ?? "Morning Briefing")}`);
+      }
+    } catch {
+      setWakeupFeedback("Unable to preview wakeup digest.");
+    }
+  };
 
   const priorities = asList(briefing?.priorities);
   const activeMissions = asList(briefing?.active_missions);
@@ -157,6 +187,47 @@ export function ProactivePartnerHub() {
               </ul>
             </div>
           </div>
+          {wakeup && (
+            <div className="wakeup-schedule-bar" role="region" aria-label="Desktop Morning Wakeup">
+              <div className="wakeup-schedule-info">
+                <span className="eyebrow">OS TRAY WAKEUP</span>
+                <small>Opt-in native morning briefing digest outside the app window.</small>
+              </div>
+              <div className="wakeup-schedule-controls">
+                <label className="wakeup-toggle">
+                  <input
+                    type="checkbox"
+                    aria-label="Enable morning tray digest"
+                    checked={Boolean(wakeup.enabled)}
+                    onChange={(e) => void updateWakeup({ enabled: e.target.checked })}
+                  />
+                  <span>Enable tray digest</span>
+                </label>
+                <label className="wakeup-time-label">
+                  <span>At</span>
+                  <input
+                    type="time"
+                    aria-label="Morning wakeup time"
+                    value={String(wakeup.morning_time ?? "08:30")}
+                    onChange={(e) => void updateWakeup({ morning_time: e.target.value })}
+                  />
+                </label>
+                <label className="wakeup-toggle">
+                  <input
+                    type="checkbox"
+                    aria-label="Respect OS Do-Not-Disturb"
+                    checked={wakeup.respect_dnd !== false}
+                    onChange={(e) => void updateWakeup({ respect_dnd: e.target.checked })}
+                  />
+                  <span>Respect OS DND</span>
+                </label>
+                <button type="button" className="secondary-button" onClick={() => void previewWakeupDigest()}>
+                  Preview tray digest
+                </button>
+              </div>
+              {wakeupFeedback && <small className="wakeup-feedback">{wakeupFeedback}</small>}
+            </div>
+          )}
         </section>
       )}
 

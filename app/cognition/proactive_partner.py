@@ -59,8 +59,69 @@ class ProactiveIntelligenceEngine:
         self._task_created_at: dict[tuple[str, str], datetime] = {}
         self._simulated_failures: dict[str, list[dict[str, Any]]] = {}
 
-    def dismiss_nudge(self, user_id: str, nudge_id: str) -> None:
+    def _resolve_project_activity(
+        self, user_id: str, project: Any, now: datetime, activity_map: dict[str, dict] | None = None,
+    ) -> tuple[datetime, str, str]:
+        persisted = (activity_map if activity_map is not None else self._safe_activity_map(user_id)).get(project.id)
+        if persisted and persisted.get("last_worked_at"):
+            dt = _parse_iso(persisted["last_worked_at"], now)
+            return dt, str(persisted["last_worked_at"]), str(persisted.get("source", "system"))
+        mem_dt = self._project_last_worked.get((user_id, project.id))
+        if mem_dt is not None:
+            return mem_dt, mem_dt.isoformat(timespec="seconds"), "memory"
+        updated_raw = getattr(project, "updated_at", None)
+        dt = _parse_iso(updated_raw, now)
+        return dt, dt.isoformat(timespec="seconds"), "project_registered"
+
+    def _safe_activity_map(self, user_id: str) -> dict[str, dict]:
+        if hasattr(self._database, "get_project_activity_map"):
+            try:
+                return self._database.get_project_activity_map(user_id)
+            except Exception:  # noqa: BLE001
+                return {}
+        return {}
+
+    def dismiss_nudge(
+        self,
+        user_id: str,
+        nudge_id: str,
+        *,
+        mode: str = "dismiss_until_change",
+        snooze_days: int = 3,
+        state_fingerprint: str | None = None,
+        as_of: datetime | None = None,
+    ) -> dict[str, Any]:
+        now = as_of or datetime.now(UTC)
+        normalized_mode = "snooze" if mode in {"snooze", "snooze_3d"} else "dismiss_until_change"
+        resolved_fp = state_fingerprint
+        if resolved_fp is None:
+            # Look up the current live fingerprint of this nudge so state changes can re-trigger it
+            for cand in self._build_nudge_candidates(user_id, as_of=now):
+                if cand["id"] == nudge_id:
+                    resolved_fp = str(cand.get("state_fingerprint", ""))
+                    break
+        resolved_fp = resolved_fp or ""
+        snoozed_until = (
+            (now + timedelta(days=max(1, int(snooze_days)))).isoformat(timespec="seconds")
+            if normalized_mode == "snooze"
+            else None
+        )
+        if hasattr(self._database, "upsert_nudge_state"):
+            return self._database.upsert_nudge_state(
+                user_id=user_id,
+                nudge_id=nudge_id,
+                mode=normalized_mode,
+                state_fingerprint=resolved_fp,
+                snoozed_until=snoozed_until,
+            )
         self._dismissed.setdefault(user_id, set()).add(nudge_id)
+        return {
+            "user_id": user_id,
+            "nudge_id": nudge_id,
+            "mode": normalized_mode,
+            "state_fingerprint": resolved_fp,
+            "snoozed_until": snoozed_until,
+        }
 
     def record_activity_timestamps(
         self,
@@ -72,10 +133,21 @@ class ProactiveIntelligenceEngine:
         repeated_failures: list[dict[str, Any]] | None = None,
         now: datetime | None = None,
     ) -> dict[str, Any]:
-        """Record or backdate activity timestamps (used by real tracking and multi-day simulations)."""
+        """Record or backdate activity timestamps (persisted in SQLite for cross-session continuity)."""
         anchor = now or datetime.now(UTC)
         for pid, days in (project_days_ago or {}).items():
-            self._project_last_worked[(user_id, pid)] = anchor - timedelta(days=int(days))
+            backdated = anchor - timedelta(days=int(days))
+            self._project_last_worked[(user_id, pid)] = backdated
+            if hasattr(self._database, "touch_project_activity"):
+                try:
+                    self._database.touch_project_activity(
+                        user_id,
+                        pid,
+                        last_worked_at=backdated.isoformat(timespec="seconds"),
+                        source="simulated_activity",
+                    )
+                except Exception:  # noqa: BLE001
+                    pass
         for aid, hours in (approval_hours_ago or {}).items():
             self._approval_created_at[(user_id, aid)] = anchor - timedelta(hours=int(hours))
         for tid, days in (task_days_ago or {}).items():
@@ -185,18 +257,20 @@ class ProactiveIntelligenceEngine:
                 "action_to": "/repairs",
             })
 
-        # 3. Unfinished / abandoned projects
+        # 3. Unfinished / abandoned projects (backed by SQLite temporal activity inference)
+        activity_map = self._safe_activity_map(user_id)
         for project in all_projects:
-            last_dt = self._project_last_worked.get((user_id, project.id))
-            if last_dt is None:
-                # Default to 0 days unless backdated or inactive with 0 indexed symbols
-                last_dt = now
+            last_dt, last_iso, act_source = self._resolve_project_activity(
+                user_id, project, now, activity_map,
+            )
             days_inactive = max(0, int((now - last_dt).total_seconds() // 86400))
             if days_inactive >= 3:
                 entry = {
                     "project_id": project.id,
                     "project_name": project.name,
                     "days_inactive": days_inactive,
+                    "last_worked_at": last_iso,
+                    "activity_source": act_source,
                     "summary": f"You have not worked on {project.name} for {days_inactive} days.",
                 }
                 unfinished_projects.append(entry)
@@ -305,104 +379,144 @@ class ProactiveIntelligenceEngine:
         }
 
     # -------------------------------------------------------------------------
-    # PHASE 2: INTELLIGENT NUDGES (CONTEXTUAL, DISMISSIBLE, ANTI-SPAM CAPPED)
+    # PHASE 2: INTELLIGENT NUDGES (CONTEXTUAL, DISMISSIBLE, SNOOZABLE, ANTI-SPAM)
     # -------------------------------------------------------------------------
+    def _build_nudge_candidates(
+        self,
+        user_id: str,
+        *,
+        as_of: datetime | None = None,
+    ) -> list[dict[str, Any]]:
+        now = as_of or datetime.now(UTC)
+        signals = self.detect_attention_signals(user_id, as_of=now)
+        candidates: list[dict[str, Any]] = []
+
+        # Priority 1: Overdue / Mission-blocking approvals
+        for app in signals["overdue_approvals"]:
+            candidates.append({
+                "id": f"nudge-approval-{app['id']}",
+                "kind": "approval",
+                "subkind": "overdue_approval",
+                "priority": "critical",
+                "title": app["summary"],
+                "detail": f"Waiting {app['hours_waiting']}h behind the human approval gate.",
+                "action_label": "Review approvals",
+                "action_to": "/approvals",
+                "state_fingerprint": f"approval:{app['id']}:{app.get('blocked_mission') or 'none'}",
+            })
+
+        # Priority 2: Repeated failures
+        for fail in signals["repeated_failures"]:
+            candidates.append({
+                "id": f"nudge-failure-{fail['id']}",
+                "kind": "repeated_failure",
+                "priority": "high",
+                "title": fail["summary"],
+                "detail": "OMNIS Attention Engine recommends running self-repair diagnosis.",
+                "action_label": "Inspect repairs",
+                "action_to": "/repairs",
+                "state_fingerprint": f"failure:{fail['command']}:{fail['count']}",
+            })
+
+        # Priority 3: Unfinished / Inactive projects ("You have not worked on Project X for 12 days.")
+        for proj in signals["unfinished_projects"]:
+            candidates.append({
+                "id": f"nudge-project-{proj['project_id']}",
+                "kind": "unfinished_project",
+                "priority": "medium",
+                "title": proj["summary"],
+                "detail": f"Workspace '{proj['project_name']}' has unfinished work ready to resume.",
+                "action_label": f"Resume {proj['project_name']}",
+                "action_to": "/projects",
+                "state_fingerprint": f"inactive:{proj['project_id']}:{proj.get('last_worked_at', '')}",
+            })
+
+        # Priority 4: Stalled mission goals
+        for goal in signals["stalled_goals"]:
+            candidates.append({
+                "id": f"nudge-mission-{goal['mission_id']}",
+                "kind": "stalled_goal",
+                "priority": "medium",
+                "title": goal["summary"],
+                "detail": "Complete the next milestone to keep mission momentum.",
+                "action_label": "Open mission",
+                "action_to": "/missions",
+                "state_fingerprint": f"mission:{goal['mission_id']}:{goal['progress_percent']}:{goal['blocker']}",
+            })
+
+        # Priority 5: Forgotten tasks
+        for task in signals["forgotten_tasks"]:
+            candidates.append({
+                "id": f"nudge-task-{task['task_id']}",
+                "kind": "forgotten_task",
+                "priority": "normal",
+                "title": task["summary"],
+                "detail": "Tracked in your OMNIS task queue.",
+                "action_label": "Open tasks",
+                "action_to": "/tasks",
+                "state_fingerprint": f"task:{task['task_id']}:{task['status']}",
+            })
+
+        # Priority 6: Recurring behaviors / habits ("You usually work on this task on Fridays.")
+        for beh in signals["recurring_behaviors"]:
+            candidates.append({
+                "id": f"nudge-habit-{beh['id']}",
+                "kind": "recurring_behavior",
+                "priority": "normal",
+                "title": beh["summary"],
+                "detail": f"Derived from your personal {beh['category']} profile.",
+                "action_label": "Start in chat",
+                "action_to": f"/chat?ask={beh['behavior']}",
+                "state_fingerprint": f"habit:{beh['id']}:{now.strftime('%Y-%m-%d')}",
+            })
+
+        return candidates
+
+    def _is_nudge_suppressed(
+        self,
+        nudge: dict[str, Any],
+        persisted_states: dict[str, dict],
+        memory_dismissed: set[str],
+        now: datetime,
+    ) -> bool:
+        nid = str(nudge["id"])
+        if nid in memory_dismissed:
+            return True
+        state = persisted_states.get(nid)
+        if not state:
+            return False
+        mode = str(state.get("mode", "dismiss_until_change"))
+        if mode == "snooze":
+            snoozed_until = state.get("snoozed_until")
+            if snoozed_until:
+                until_dt = _parse_iso(snoozed_until, now)
+                return now < until_dt
+            return False
+        stored_fp = str(state.get("state_fingerprint") or "")
+        current_fp = str(nudge.get("state_fingerprint") or "")
+        if not stored_fp:
+            return True
+        return stored_fp == current_fp
+
     def list_intelligent_nudges(
         self,
         user_id: str,
         *,
         as_of: datetime | None = None,
     ) -> list[dict[str, Any]]:
-        signals = self.detect_attention_signals(user_id, as_of=as_of)
-        dismissed = self._dismissed.get(user_id, set())
-        candidates: list[dict[str, Any]] = []
-
-        # Priority 1: Overdue / Mission-blocking approvals
-        for app in signals["overdue_approvals"]:
-            nid = f"nudge-approval-{app['id']}"
-            if nid not in dismissed:
-                candidates.append({
-                    "id": nid,
-                    "kind": "approval",
-                    "subkind": "overdue_approval",
-                    "priority": "critical",
-                    "title": app["summary"],
-                    "detail": f"Waiting {app['hours_waiting']}h behind the human approval gate.",
-                    "action_label": "Review approvals",
-                    "action_to": "/approvals",
-                })
-
-        # Priority 2: Repeated failures
-        for fail in signals["repeated_failures"]:
-            nid = f"nudge-failure-{fail['id']}"
-            if nid not in dismissed:
-                candidates.append({
-                    "id": nid,
-                    "kind": "repeated_failure",
-                    "priority": "high",
-                    "title": fail["summary"],
-                    "detail": "OMNIS Attention Engine recommends running self-repair diagnosis.",
-                    "action_label": "Inspect repairs",
-                    "action_to": "/repairs",
-                })
-
-        # Priority 3: Unfinished / Inactive projects ("You have not worked on Project X for 12 days.")
-        for proj in signals["unfinished_projects"]:
-            nid = f"nudge-project-{proj['project_id']}-{proj['days_inactive']}"
-            if nid not in dismissed:
-                candidates.append({
-                    "id": nid,
-                    "kind": "unfinished_project",
-                    "priority": "medium",
-                    "title": proj["summary"],
-                    "detail": f"Workspace '{proj['project_name']}' has unfinished work ready to resume.",
-                    "action_label": f"Resume {proj['project_name']}",
-                    "action_to": "/projects",
-                })
-
-        # Priority 4: Stalled mission goals
-        for goal in signals["stalled_goals"]:
-            nid = f"nudge-mission-{goal['mission_id']}"
-            if nid not in dismissed:
-                candidates.append({
-                    "id": nid,
-                    "kind": "stalled_goal",
-                    "priority": "medium",
-                    "title": goal["summary"],
-                    "detail": "Complete the next milestone to keep mission momentum.",
-                    "action_label": "Open mission",
-                    "action_to": "/missions",
-                })
-
-        # Priority 5: Forgotten tasks
-        for task in signals["forgotten_tasks"]:
-            nid = f"nudge-task-{task['task_id']}"
-            if nid not in dismissed:
-                candidates.append({
-                    "id": nid,
-                    "kind": "forgotten_task",
-                    "priority": "normal",
-                    "title": task["summary"],
-                    "detail": "Tracked in your OMNIS task queue.",
-                    "action_label": "Open tasks",
-                    "action_to": "/tasks",
-                })
-
-        # Priority 6: Recurring behaviors / habits ("You usually work on this task on Fridays.")
-        for beh in signals["recurring_behaviors"]:
-            nid = f"nudge-habit-{beh['id']}"
-            if nid not in dismissed:
-                candidates.append({
-                    "id": nid,
-                    "kind": "recurring_behavior",
-                    "priority": "normal",
-                    "title": beh["summary"],
-                    "detail": f"Derived from your personal {beh['category']} profile.",
-                    "action_label": "Start in chat",
-                    "action_to": f"/chat?ask={beh['behavior']}",
-                })
-
-        return candidates[: self.MAX_NUDGES]
+        now = as_of or datetime.now(UTC)
+        persisted_states = (
+            self._database.list_nudge_states(user_id)
+            if hasattr(self._database, "list_nudge_states")
+            else {}
+        )
+        memory_dismissed = self._dismissed.get(user_id, set())
+        visible = [
+            cand
+            for cand in self._build_nudge_candidates(user_id, as_of=now)
+            if not self._is_nudge_suppressed(cand, persisted_states, memory_dismissed, now)
+        ]
+        return visible[: self.MAX_NUDGES]
 
     # -------------------------------------------------------------------------
     # PHASE 3: DAILY / MORNING BRIEFING
@@ -470,14 +584,19 @@ class ProactiveIntelligenceEngine:
             })
 
         project_status = []
+        activity_map = self._safe_activity_map(user_id)
         for p in all_projects:
-            last_dt = self._project_last_worked.get((user_id, p.id), now)
+            last_dt, last_iso, act_source = self._resolve_project_activity(
+                user_id, p, now, activity_map,
+            )
             days_inactive = max(0, int((now - last_dt).total_seconds() // 86400))
             project_status.append({
                 "id": p.id,
                 "name": p.name,
                 "is_active": bool(getattr(p, "is_active", False)),
                 "days_inactive": days_inactive,
+                "last_worked_at": last_iso,
+                "activity_source": act_source,
                 "status_label": (
                     f"Inactive for {days_inactive}d"
                     if days_inactive >= 3
@@ -604,6 +723,117 @@ class ProactiveIntelligenceEngine:
                 if last_chat else None
             ),
             "last_execution": last_execution,
+        }
+
+    # -------------------------------------------------------------------------
+    # OS-LEVEL SCHEDULED DESKTOP WAKEUPS (OPT-IN TRAY DIGEST + DND)
+    # -------------------------------------------------------------------------
+    def get_wakeup_schedule(self, user_id: str) -> dict[str, Any]:
+        sched = (
+            self._database.get_wakeup_schedule(user_id)
+            if hasattr(self._database, "get_wakeup_schedule")
+            else {
+                "user_id": user_id,
+                "enabled": False,
+                "morning_time": "08:30",
+                "respect_dnd": True,
+                "last_triggered_date": None,
+                "updated_at": None,
+            }
+        )
+        briefing = self.daily_briefing(user_id)
+        top_priority = briefing["priorities"][0]["title"] if briefing["priorities"] else briefing["headline"]
+        return {
+            **sched,
+            "digest_preview": {
+                "title": "OMNIS Morning Briefing",
+                "headline": briefing["headline"],
+                "top_priority": top_priority,
+                "approvals_count": briefing["approvals_count"],
+            },
+        }
+
+    def configure_wakeup_schedule(
+        self,
+        user_id: str,
+        *,
+        enabled: bool | None = None,
+        morning_time: str | None = None,
+        respect_dnd: bool | None = None,
+    ) -> dict[str, Any]:
+        if morning_time is not None:
+            cleaned = str(morning_time).strip()
+            if not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", cleaned):
+                raise ValueError("morning_time must be in HH:MM 24-hour format (e.g. '08:30')")
+            morning_time = cleaned
+        if hasattr(self._database, "upsert_wakeup_schedule"):
+            self._database.upsert_wakeup_schedule(
+                user_id,
+                enabled=enabled,
+                morning_time=morning_time,
+                respect_dnd=respect_dnd,
+            )
+        return self.get_wakeup_schedule(user_id)
+
+    def check_due_wakeup(
+        self,
+        user_id: str,
+        *,
+        local_time_hhmm: str | None = None,
+        local_date_ymd: str | None = None,
+        os_dnd_active: bool = False,
+        force: bool = False,
+    ) -> dict[str, Any]:
+        now_local = datetime.now().astimezone()
+        hhmm = local_time_hhmm or now_local.strftime("%H:%M")
+        today_ymd = local_date_ymd or now_local.strftime("%Y-%m-%d")
+        sched = self.get_wakeup_schedule(user_id)
+
+        if sched["respect_dnd"] and os_dnd_active:
+            return {
+                "should_notify": False,
+                "suppressed_reason": "os_dnd_active",
+                "schedule": sched,
+                "digest": sched["digest_preview"],
+            }
+
+        if not force:
+            if not sched["enabled"]:
+                return {
+                    "should_notify": False,
+                    "suppressed_reason": "disabled",
+                    "schedule": sched,
+                    "digest": sched["digest_preview"],
+                }
+            if sched.get("last_triggered_date") == today_ymd:
+                return {
+                    "should_notify": False,
+                    "suppressed_reason": "already_triggered_today",
+                    "schedule": sched,
+                    "digest": sched["digest_preview"],
+                }
+            if hhmm < sched["morning_time"]:
+                return {
+                    "should_notify": False,
+                    "suppressed_reason": "before_scheduled_time",
+                    "schedule": sched,
+                    "digest": sched["digest_preview"],
+                }
+
+        if hasattr(self._database, "upsert_wakeup_schedule") and not force:
+            self._database.upsert_wakeup_schedule(user_id, last_triggered_date=today_ymd)
+
+        nudges = self.list_intelligent_nudges(user_id)
+        return {
+            "should_notify": True,
+            "suppressed_reason": None,
+            "triggered_at": now_local.isoformat(timespec="seconds"),
+            "schedule": self.get_wakeup_schedule(user_id),
+            "digest": {
+                **sched["digest_preview"],
+                "nudges_count": len(nudges),
+                "top_nudge": nudges[0]["title"] if nudges else None,
+            },
         }
 
     # -------------------------------------------------------------------------

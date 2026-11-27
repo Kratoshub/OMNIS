@@ -224,10 +224,54 @@ def list_proactive_nudges(request: Request, user_id: str = "desktop-user") -> li
 
 @router.post("/nudges/{nudge_id}/dismiss")
 def dismiss_proactive_nudge(request: Request, nudge_id: str, payload: dict | None = None) -> dict:
-    user_id = str((payload or {}).get("user_id", "desktop-user"))
-    request.app.state.proactive_partner.dismiss_nudge(user_id, nudge_id)
+    body = payload or {}
+    user_id = str(body.get("user_id", "desktop-user"))
+    mode = str(body.get("mode", "dismiss_until_change"))
+    snooze_days = int(body.get("snooze_days", 3))
+    fp = body.get("state_fingerprint")
+    state = request.app.state.proactive_partner.dismiss_nudge(
+        user_id,
+        nudge_id,
+        mode=mode,
+        snooze_days=snooze_days,
+        state_fingerprint=str(fp) if fp is not None else None,
+    )
     request.app.state.proactive_nudges.dismiss(user_id, nudge_id)
-    return {"dismissed": nudge_id}
+    return {"dismissed": nudge_id, **state}
+
+
+@router.get("/wakeup-schedule")
+def get_desktop_wakeup_schedule(request: Request, user_id: str = "desktop-user") -> dict:
+    return request.app.state.proactive_partner.get_wakeup_schedule(user_id)
+
+
+@router.put("/wakeup-schedule")
+def configure_desktop_wakeup_schedule(request: Request, payload: dict) -> dict:
+    from fastapi import HTTPException
+
+    user_id = str(payload.get("user_id", "desktop-user"))
+    try:
+        return request.app.state.proactive_partner.configure_wakeup_schedule(
+            user_id,
+            enabled=payload.get("enabled"),
+            morning_time=payload.get("morning_time"),
+            respect_dnd=payload.get("respect_dnd"),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/wakeup-schedule/check")
+def check_desktop_wakeup_due(request: Request, payload: dict | None = None) -> dict:
+    body = payload or {}
+    user_id = str(body.get("user_id", "desktop-user"))
+    return request.app.state.proactive_partner.check_due_wakeup(
+        user_id,
+        local_time_hhmm=body.get("local_time_hhmm"),
+        local_date_ymd=body.get("local_date_ymd"),
+        os_dnd_active=bool(body.get("os_dnd_active", False)),
+        force=bool(body.get("force", False)),
+    )
 
 
 @router.get("/briefing")

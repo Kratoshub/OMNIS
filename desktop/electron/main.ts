@@ -5,9 +5,12 @@ import {
   ipcMain,
   Menu,
   nativeImage,
+  Notification,
+  shell,
   Tray,
   type WebContents,
 } from "electron";
+import { execFile } from "node:child_process";
 import path from "node:path";
 
 const apiBase = process.env.OMNIS_API_URL ?? "http://127.0.0.1:8000";
@@ -15,6 +18,8 @@ const globalHotkey = process.env.OMNIS_GLOBAL_HOTKEY ?? "CommandOrControl+Shift+
 const activeRequests = new Map<string, AbortController>();
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
+let wakeupTimer: NodeJS.Timeout | null = null;
+let latestDigestHeadline = "Personal Intelligence OS";
 let isQuitting = false;
 
 async function requestApi(
@@ -154,34 +159,109 @@ function showAndTriggerCommandBar(window: BrowserWindow, openCommandBar = false)
   }
 }
 
+function detectOsDoNotDisturb(): Promise<boolean> {
+  if (process.env.OMNIS_FORCE_DND === "1") return Promise.resolve(true);
+  if (process.platform !== "win32") return Promise.resolve(false);
+  return new Promise((resolve) => {
+    execFile(
+      "powershell.exe",
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "(Get-ItemProperty -Path 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings' -Name 'NOC_GLOBAL_SETTING_TOASTS_ENABLED' -ErrorAction SilentlyContinue).NOC_GLOBAL_SETTING_TOASTS_ENABLED",
+      ],
+      { timeout: 1000, windowsHide: true },
+      (_err, stdout) => {
+        const trimmed = String(stdout ?? "").trim();
+        resolve(trimmed === "0");
+      },
+    );
+  });
+}
+
+function buildTrayMenu(window: BrowserWindow) {
+  return Menu.buildFromTemplate([
+    {
+      label: `Briefing: ${latestDigestHeadline.slice(0, 64)}`,
+      click: () => showAndTriggerCommandBar(window, false),
+    },
+    { type: "separator" },
+    {
+      label: "Open OMNIS",
+      click: () => showAndTriggerCommandBar(window, false),
+    },
+    {
+      label: "Send Morning Digest Now",
+      click: () => { void runMorningWakeupCheck(window, "desktop-user", true); },
+    },
+    {
+      label: `Command Bar (${globalHotkey})`,
+      click: () => showAndTriggerCommandBar(window, true),
+    },
+    { type: "separator" },
+    {
+      label: "Quit OMNIS",
+      click: () => {
+        isQuitting = true;
+        app.quit();
+      },
+    },
+  ]);
+}
+
+async function runMorningWakeupCheck(
+  window: BrowserWindow,
+  userId = "desktop-user",
+  force = false,
+): Promise<Record<string, unknown>> {
+  try {
+    const osDndActive = await detectOsDoNotDisturb();
+    const res = (await requestApi("/system/wakeup-schedule/check", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ user_id: userId, os_dnd_active: osDndActive, force }),
+    })) as Record<string, unknown>;
+    const digest = (res?.digest ?? {}) as Record<string, unknown>;
+    if (typeof digest.headline === "string" && digest.headline) {
+      latestDigestHeadline = digest.headline;
+      if (tray) {
+        tray.setToolTip(`OMNIS — ${latestDigestHeadline}`);
+        tray.setContextMenu(buildTrayMenu(window));
+      }
+    }
+    if (res?.should_notify && Notification.isSupported()) {
+      const notif = new Notification({
+        title: String(digest.title ?? "OMNIS Morning Briefing"),
+        body: `${String(digest.headline ?? "")}\nNext: ${String(digest.top_priority ?? "Open Mission Center")}`,
+        silent: false,
+      });
+      notif.on("click", () => showAndTriggerCommandBar(window, false));
+      notif.show();
+    }
+    return res;
+  } catch {
+    return { should_notify: false, suppressed_reason: "backend_unavailable" };
+  }
+}
+
 function setupTray(window: BrowserWindow) {
   try {
     tray = new Tray(createTrayIcon());
     tray.setToolTip("OMNIS — Personal Intelligence OS");
-    const menu = Menu.buildFromTemplate([
-      {
-        label: "Open OMNIS",
-        click: () => showAndTriggerCommandBar(window, false),
-      },
-      {
-        label: `Command Bar (${globalHotkey})`,
-        click: () => showAndTriggerCommandBar(window, true),
-      },
-      { type: "separator" },
-      {
-        label: "Quit OMNIS",
-        click: () => {
-          isQuitting = true;
-          app.quit();
-        },
-      },
-    ]);
-    tray.setContextMenu(menu);
+    tray.setContextMenu(buildTrayMenu(window));
     tray.on("click", () => showAndTriggerCommandBar(window, false));
   } catch {
     // Tray creation can fail in headless/CI environments; degrade gracefully.
     tray = null;
   }
+}
+
+function setupMorningWakeupScheduler(window: BrowserWindow) {
+  if (wakeupTimer) clearInterval(wakeupTimer);
+  wakeupTimer = setInterval(() => {
+    void runMorningWakeupCheck(window, "desktop-user", false);
+  }, 45_000);
 }
 
 function setupGlobalHotkey(window: BrowserWindow) {
@@ -207,6 +287,12 @@ function createWindow(): BrowserWindow {
       nodeIntegration: false,
     },
   });
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) {
+      void shell.openExternal(url);
+    }
+    return { action: "deny" };
+  });
   const devUrl = process.env.VITE_DEV_SERVER_URL;
   void (devUrl ? window.loadURL(devUrl) : window.loadFile(path.join(__dirname, "../dist/index.html")));
   window.on("close", (event) => {
@@ -223,6 +309,13 @@ ipcMain.handle(
   "omnis:request",
   (_event, request: { url: string; init?: RequestInit; requestId?: string }) =>
     requestApi(request.url, request.init, request.requestId),
+);
+ipcMain.handle(
+  "omnis:trigger-wakeup-digest",
+  (_event, payload: { userId?: string; force?: boolean }) =>
+    mainWindow
+      ? runMorningWakeupCheck(mainWindow, payload?.userId ?? "desktop-user", payload?.force ?? true)
+      : { should_notify: false },
 );
 ipcMain.on(
   "omnis:stream",
@@ -245,6 +338,7 @@ app.whenReady().then(() => {
   } else {
     setupTray(window);
     setupGlobalHotkey(window);
+    setupMorningWakeupScheduler(window);
   }
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -254,6 +348,10 @@ app.whenReady().then(() => {
 
 app.on("before-quit", () => {
   isQuitting = true;
+  if (wakeupTimer) {
+    clearInterval(wakeupTimer);
+    wakeupTimer = null;
+  }
 });
 
 app.on("will-quit", () => {

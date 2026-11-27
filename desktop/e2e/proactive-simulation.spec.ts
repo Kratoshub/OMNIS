@@ -235,3 +235,163 @@ test("Persona 3 (Student) & Persona 4 (Researcher): multi-day study/research hab
   await expect(attention).toContainText("Forgotten task 'Synthesize ablation table for Section 4' has been open for 5 days.");
   await expect(attention).toContainText("review experiment notes");
 });
+
+test("OS Tray Morning Wakeup, 3-day Nudge Snoozing, Automated Watcher Activity Inference, and Next-Gen Animated World Awareness Multi-Tab Reader", async ({ page }) => {
+  const userId = `proactive-nextgen-${Date.now()}`;
+  await page.addInitScript((id) => {
+    localStorage.setItem("omnis.user_id", id);
+    localStorage.setItem("omnis.onboarding_dismissed", "1");
+  }, userId);
+
+  // Create a 7-day inactive project and verify Snooze 3d + Morning Wakeup preview
+  const repo = (await (await page.request.post(`${apiBase}/projects`, {
+    data: { user_id: userId, name: "QuantumCompiler" },
+  })).json()) as { id: string; root_path: string };
+
+  await page.request.post(`${apiBase}/system/proactive/simulate-activity`, {
+    data: { user_id: userId, project_days_ago: { [repo.id]: 7 } },
+  });
+
+  await page.goto("/");
+  const nudgeStrip = page.getByLabel("Proactive nudges");
+  await expect(nudgeStrip).toContainText("You have not worked on QuantumCompiler for 7 days.");
+
+  // Configure OS Morning Wakeup & preview tray digest
+  const wakeupRegion = page.getByRole("region", { name: "Desktop Morning Wakeup" });
+  await expect(wakeupRegion).toBeVisible();
+  await wakeupRegion.getByLabel("Enable morning tray digest").check();
+  await wakeupRegion.getByLabel("Morning wakeup time").fill("07:45");
+  await wakeupRegion.getByRole("button", { name: "Preview tray digest" }).click();
+  await expect(wakeupRegion).toContainText("Digest ready: Morning Briefing:");
+
+  // Snooze nudge for 3 days and verify it disappears across reload
+  await nudgeStrip.getByRole("button", { name: /Snooze .* for 3 days/ }).click();
+  await expect(page.locator(".nudge-strip")).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator(".nudge-strip")).toHaveCount(0);
+
+  // Navigate to World Awareness and test the Next-Gen Animated Multi-Tab Reader
+  await page.route("**/world-awareness?*", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        status: "AVAILABLE",
+        last_sync: "2026-11-27T08:00:00Z",
+        topics: {
+          ai: [
+            {
+              id: "sig-ai-1",
+              topic: "ai",
+              title: "Local Speculative Decoding Cuts Reasoning Latency by 2.8x",
+              summary: "New draft-verifier scheduling reduces local token latency without accuracy loss on 8B–14B models.",
+              source: "arXiv Systems",
+              link: "https://example.org/speculative-decoding",
+              timestamp: "2026-11-27T07:30:00Z",
+              confidence: 0.88,
+              relevance: 0.92,
+              verification: { verification_result: "verified" },
+              verification_status: "verified",
+            },
+            {
+              id: "sig-ai-2",
+              topic: "ai",
+              title: "SQLite Vector Quantization Benchmarks Released",
+              summary: "Compact binary quantization enables sub-5ms hybrid lexical-vector retrieval on desktop NVMe.",
+              source: "Systems Weekly",
+              link: "https://example.org/sqlite-quant",
+              timestamp: "2026-11-27T06:15:00Z",
+              confidence: 0.76,
+              relevance: 0.81,
+              verification: { verification_result: "source_reported" },
+              verification_status: "source_reported",
+            },
+          ],
+          technology: [],
+          research: [],
+          open_source: [],
+          cybersecurity: [],
+        },
+        items: [
+          {
+            id: "sig-ai-1",
+            topic: "ai",
+            title: "Local Speculative Decoding Cuts Reasoning Latency by 2.8x",
+            summary: "New draft-verifier scheduling reduces local token latency without accuracy loss on 8B–14B models.",
+            source: "arXiv Systems",
+            link: "https://example.org/speculative-decoding",
+            timestamp: "2026-11-27T07:30:00Z",
+            confidence: 0.88,
+            relevance: 0.92,
+            verification_status: "verified",
+          },
+          {
+            id: "sig-ai-2",
+            topic: "ai",
+            title: "SQLite Vector Quantization Benchmarks Released",
+            summary: "Compact binary quantization enables sub-5ms hybrid lexical-vector retrieval on desktop NVMe.",
+            source: "Systems Weekly",
+            link: "https://example.org/sqlite-quant",
+            timestamp: "2026-11-27T06:15:00Z",
+            confidence: 0.76,
+            relevance: 0.81,
+            verification_status: "source_reported",
+          },
+        ],
+        insights: [
+          {
+            id: "ins-1",
+            event_id: "sig-ai-1",
+            topic: "ai",
+            title: "Local Speculative Decoding Cuts Reasoning Latency by 2.8x",
+            summary: "Draft-verifier scheduling reduces local latency.",
+            source: "arXiv Systems",
+            link: "https://example.org/speculative-decoding",
+            timestamp: "2026-11-27T07:30:00Z",
+            confidence: 0.88,
+            relevance: 0.92,
+            insight: "Directly accelerates OMNIS complexity-gated cascade inference on 14B reasoning tiers.",
+            recommendation: "Benchmark speculative draft pairing on Ollama cascade",
+            recommendation_reason: "Matches local inference architecture.",
+            risk_assessment: "Minimal memory overhead (+1.1 GB VRAM).",
+            opportunity_assessment: "Faster verification passes in local coding workflows.",
+            personal_relevance: "Aligns with local AI systems performance.",
+          },
+        ],
+        mission_relevant: [],
+        recommendations: [],
+        personal_relevance: [],
+        project_impact: [],
+      }),
+    });
+  });
+
+  await page.goto("/world");
+  await page.getByRole("button", { name: /Local Speculative Decoding Cuts Reasoning Latency/ }).first().click();
+
+  // Verify Next-Gen Intelligence Reader opens with animated tabs and lenses
+  const reader = page.getByRole("dialog", { name: "Next-Gen Intelligence Reader" });
+  await expect(reader).toBeVisible();
+  await expect(reader).toContainText("Epistemic Confidence");
+  await expect(reader).toContainText("88%");
+  await expect(reader).toContainText("Directly accelerates OMNIS complexity-gated cascade inference");
+
+  // Switch between animated lenses: Mission & Code Impact -> Trust & Provenance
+  await reader.getByRole("tab", { name: "Mission & Code Impact" }).click();
+  await expect(reader).toContainText("Benchmark speculative draft pairing on Ollama cascade");
+  await reader.getByRole("tab", { name: "Trust & Provenance" }).click();
+  await expect(reader).toContainText("arXiv Systems");
+
+  // Cycle to Next report -> opens second browser-style tab in the tab strip
+  await reader.getByRole("button", { name: "Next signal" }).click();
+  await expect(reader.getByRole("tablist", { name: "Open intelligence tabs" }).getByRole("tab")).toHaveCount(2);
+  await expect(reader).toContainText("SQLite Vector Quantization Benchmarks Released");
+
+  // Minimize to docked tab bar and reopen
+  await reader.getByRole("button", { name: "Close intelligence reader" }).click();
+  await expect(reader).toHaveCount(0);
+  const dockedBar = page.getByLabel("Minimized intelligence tabs");
+  await expect(dockedBar).toContainText("OPEN INTELLIGENCE TABS (2)");
+  await dockedBar.getByRole("button", { name: /Local Speculative Decoding/ }).click();
+  await expect(page.getByRole("dialog", { name: "Next-Gen Intelligence Reader" })).toBeVisible();
+});

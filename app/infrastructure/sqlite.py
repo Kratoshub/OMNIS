@@ -458,6 +458,31 @@ class SQLiteDatabase:
                     relation TEXT NOT NULL, confidence REAL NOT NULL,
                     source TEXT NOT NULL, timestamp TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS proactive_nudge_states (
+                    user_id TEXT NOT NULL,
+                    nudge_id TEXT NOT NULL,
+                    mode TEXT NOT NULL,
+                    state_fingerprint TEXT NOT NULL DEFAULT '',
+                    snoozed_until TEXT,
+                    updated_at TEXT NOT NULL,
+                    PRIMARY KEY(user_id, nudge_id)
+                );
+                CREATE TABLE IF NOT EXISTS project_activity_timestamps (
+                    user_id TEXT NOT NULL,
+                    project_id TEXT NOT NULL,
+                    last_worked_at TEXT NOT NULL,
+                    source TEXT NOT NULL DEFAULT 'system',
+                    PRIMARY KEY(user_id, project_id),
+                    FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
+                );
+                CREATE TABLE IF NOT EXISTS desktop_wakeup_schedules (
+                    user_id TEXT PRIMARY KEY,
+                    enabled INTEGER NOT NULL DEFAULT 0,
+                    morning_time TEXT NOT NULL DEFAULT '08:30',
+                    respect_dnd INTEGER NOT NULL DEFAULT 1,
+                    last_triggered_date TEXT,
+                    updated_at TEXT NOT NULL
+                );
                 CREATE INDEX IF NOT EXISTS idx_knowledge_graph_entities
                     ON knowledge_graph_entities(user_id, entity_type, entity_id);
                 CREATE INDEX IF NOT EXISTS idx_knowledge_graph_edges_source
@@ -1335,6 +1360,7 @@ class SQLiteDatabase:
         return [dict(row) for row in rows]
 
     def insert_terminal_execution(self, execution: TerminalExecution) -> None:
+        now_iso = execution.created_at.isoformat() if execution.created_at else datetime.now(UTC).isoformat()
         with self._lock, self._db():
             self._db().execute(
                 """INSERT INTO terminal_executions(
@@ -1346,9 +1372,16 @@ class SQLiteDatabase:
                  execution.working_directory, execution.risk_score, execution.risk_classification,
                  execution.timeout_seconds, int(execution.approval_required), execution.state.value,
                  execution.preview, execution.stdout, execution.stderr, execution.exit_code,
-                 execution.created_at.isoformat() if execution.created_at else datetime.now().astimezone().isoformat(),
+                 now_iso,
                  execution.started_at.isoformat() if execution.started_at else None,
                  execution.finished_at.isoformat() if execution.finished_at else None),
+            )
+            self._db().execute(
+                """INSERT INTO project_activity_timestamps(user_id, project_id, last_worked_at, source)
+                   VALUES (?, ?, ?, 'terminal_preview')
+                   ON CONFLICT(user_id, project_id) DO UPDATE SET
+                   last_worked_at=excluded.last_worked_at, source=excluded.source""",
+                (execution.user_id, execution.project_id, now_iso),
             )
 
     def get_terminal_execution(self, execution_id: str, user_id: str) -> TerminalExecution | None:
@@ -1373,7 +1406,12 @@ class SQLiteDatabase:
             )
         if cursor.rowcount != 1:
             raise LookupError(execution_id)
-        return self.get_terminal_execution(execution_id, user_id)  # type: ignore[return-value]
+        updated = self.get_terminal_execution(execution_id, user_id)  # type: ignore[return-value]
+        if updated is not None:
+            self.touch_project_activity(
+                user_id, updated.project_id, source=f"terminal_{state.lower()}",
+            )
+        return updated
 
     def append_terminal_log(self, execution_id: str, stream: str, line: str) -> None:
         with self._lock, self._db():
@@ -2002,6 +2040,13 @@ class SQLiteDatabase:
                  json.dumps(project.languages), json.dumps(project.frameworks),
                  json.dumps(project.package_managers), int(project.is_git_repository), project.summary,
                  int(project.is_active), project.created_at.isoformat(), project.updated_at.isoformat()),
+            )
+            self._db().execute(
+                """INSERT INTO project_activity_timestamps(user_id, project_id, last_worked_at, source)
+                   VALUES (?, ?, ?, 'project_registered')
+                   ON CONFLICT(user_id, project_id) DO UPDATE SET
+                   last_worked_at=excluded.last_worked_at, source=excluded.source""",
+                (project.user_id, project.id, project.updated_at.isoformat()),
             )
 
     def get_project(self, project_id: str, user_id: str) -> Project | None:
@@ -3720,6 +3765,135 @@ class SQLiteDatabase:
             }
             for row in rows
         ]
+
+    def upsert_nudge_state(
+        self,
+        user_id: str,
+        nudge_id: str,
+        mode: str,
+        state_fingerprint: str = "",
+        snoozed_until: str | None = None,
+    ) -> dict:
+        now_iso = datetime.now(UTC).isoformat(timespec="seconds")
+        with self._lock, self._db():
+            self._db().execute(
+                """INSERT INTO proactive_nudge_states(
+                   user_id, nudge_id, mode, state_fingerprint, snoozed_until, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(user_id, nudge_id) DO UPDATE SET
+                    mode=excluded.mode,
+                    state_fingerprint=excluded.state_fingerprint,
+                    snoozed_until=excluded.snoozed_until,
+                    updated_at=excluded.updated_at""",
+                (user_id, nudge_id, mode, state_fingerprint, snoozed_until, now_iso),
+            )
+        return {
+            "user_id": user_id,
+            "nudge_id": nudge_id,
+            "mode": mode,
+            "state_fingerprint": state_fingerprint,
+            "snoozed_until": snoozed_until,
+            "updated_at": now_iso,
+        }
+
+    def list_nudge_states(self, user_id: str) -> dict[str, dict]:
+        rows = self._db().execute(
+            """SELECT nudge_id, mode, state_fingerprint, snoozed_until, updated_at
+               FROM proactive_nudge_states WHERE user_id=?""",
+            (user_id,),
+        ).fetchall()
+        return {str(row["nudge_id"]): dict(row) for row in rows}
+
+    def touch_project_activity(
+        self,
+        user_id: str,
+        project_id: str,
+        *,
+        last_worked_at: str | None = None,
+        source: str = "system",
+    ) -> dict:
+        ts = last_worked_at or datetime.now(UTC).isoformat(timespec="seconds")
+        with self._lock, self._db():
+            self._db().execute(
+                """INSERT INTO project_activity_timestamps(user_id, project_id, last_worked_at, source)
+                   VALUES (?, ?, ?, ?)
+                   ON CONFLICT(user_id, project_id) DO UPDATE SET
+                   last_worked_at=excluded.last_worked_at, source=excluded.source""",
+                (user_id, project_id, ts, source),
+            )
+        return {"user_id": user_id, "project_id": project_id, "last_worked_at": ts, "source": source}
+
+    def get_project_activity_map(self, user_id: str) -> dict[str, dict]:
+        rows = self._db().execute(
+            """SELECT project_id, last_worked_at, source
+               FROM project_activity_timestamps WHERE user_id=?""",
+            (user_id,),
+        ).fetchall()
+        return {str(row["project_id"]): dict(row) for row in rows}
+
+    def get_wakeup_schedule(self, user_id: str) -> dict:
+        row = self._db().execute(
+            """SELECT user_id, enabled, morning_time, respect_dnd, last_triggered_date, updated_at
+               FROM desktop_wakeup_schedules WHERE user_id=?""",
+            (user_id,),
+        ).fetchone()
+        if row is None:
+            return {
+                "user_id": user_id,
+                "enabled": False,
+                "morning_time": "08:30",
+                "respect_dnd": True,
+                "last_triggered_date": None,
+                "updated_at": None,
+            }
+        return {
+            "user_id": str(row["user_id"]),
+            "enabled": bool(row["enabled"]),
+            "morning_time": str(row["morning_time"]),
+            "respect_dnd": bool(row["respect_dnd"]),
+            "last_triggered_date": row["last_triggered_date"],
+            "updated_at": row["updated_at"],
+        }
+
+    def upsert_wakeup_schedule(
+        self,
+        user_id: str,
+        *,
+        enabled: bool | None = None,
+        morning_time: str | None = None,
+        respect_dnd: bool | None = None,
+        last_triggered_date: str | None = None,
+    ) -> dict:
+        current = self.get_wakeup_schedule(user_id)
+        next_enabled = current["enabled"] if enabled is None else bool(enabled)
+        next_time = current["morning_time"] if morning_time is None else str(morning_time).strip()
+        next_dnd = current["respect_dnd"] if respect_dnd is None else bool(respect_dnd)
+        next_triggered = (
+            current["last_triggered_date"]
+            if last_triggered_date is None else str(last_triggered_date)
+        )
+        now_iso = datetime.now(UTC).isoformat(timespec="seconds")
+        with self._lock, self._db():
+            self._db().execute(
+                """INSERT INTO desktop_wakeup_schedules(
+                   user_id, enabled, morning_time, respect_dnd, last_triggered_date, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(user_id) DO UPDATE SET
+                    enabled=excluded.enabled,
+                    morning_time=excluded.morning_time,
+                    respect_dnd=excluded.respect_dnd,
+                    last_triggered_date=excluded.last_triggered_date,
+                    updated_at=excluded.updated_at""",
+                (user_id, int(next_enabled), next_time, int(next_dnd), next_triggered, now_iso),
+            )
+        return {
+            "user_id": user_id,
+            "enabled": next_enabled,
+            "morning_time": next_time,
+            "respect_dnd": next_dnd,
+            "last_triggered_date": next_triggered,
+            "updated_at": now_iso,
+        }
 
     def close(self) -> None:
         if self._connection is not None:
