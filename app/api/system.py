@@ -388,3 +388,135 @@ def trigger_project_watcher_scan(request: Request, payload: dict | None = None) 
         "changes_detected": len(events),
         "events": events,
     }
+
+
+@router.get("/google")
+def get_google_suite_dashboard(request: Request, user_id: str = "desktop-user") -> dict:
+    return request.app.state.google_suite.dashboard(user_id)
+
+
+@router.put("/google/config")
+def configure_google_suite(request: Request, payload: dict) -> dict:
+    user_id = str(payload.get("user_id", "desktop-user"))
+    return request.app.state.google_suite.configure(user_id, payload)
+
+
+@router.post("/google/seed")
+def seed_google_suite_workspace(request: Request, payload: dict | None = None) -> dict:
+    user_id = str((payload or {}).get("user_id", "desktop-user"))
+    return request.app.state.google_suite.seed_workspace_sample(user_id)
+
+
+@router.post("/google/sync")
+def sync_google_suite(request: Request, payload: dict | None = None) -> dict:
+    user_id = str((payload or {}).get("user_id", "desktop-user"))
+    return request.app.state.google_suite.sync_all(user_id)
+
+
+@router.post("/google/command")
+def run_google_natural_command(request: Request, payload: dict) -> dict:
+    from fastapi import HTTPException
+
+    user_id = str(payload.get("user_id", "desktop-user"))
+    message = str(payload.get("message", "")).strip()
+    if not message:
+        raise HTTPException(status_code=400, detail="message must not be empty")
+    return request.app.state.google_suite.execute_natural_command(user_id, message)
+
+
+@router.post("/google/maps/route")
+def compute_google_maps_route(request: Request, payload: dict) -> dict:
+    from fastapi import HTTPException
+
+    user_id = str(payload.get("user_id", "desktop-user"))
+    try:
+        return request.app.state.google_suite.compute_route(
+            user_id,
+            origin=str(payload.get("origin") or ""),
+            destination=str(payload.get("destination") or ""),
+            mode=str(payload.get("mode") or "driving"),
+            event_title=payload.get("event_title"),
+            event_time_iso=payload.get("event_time_iso"),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/google/maps/places")
+def search_google_maps_places(
+    request: Request,
+    query: str,
+    user_id: str = "desktop-user",
+    near: str | None = None,
+) -> dict:
+    return {
+        "places": request.app.state.google_suite.search_places(user_id, query, near),
+    }
+
+
+@router.post("/google/gmail/extract-tasks")
+def extract_gmail_to_omnis_tasks(request: Request, payload: dict | None = None) -> dict:
+    user_id = str((payload or {}).get("user_id", "desktop-user"))
+    return request.app.state.google_suite.sync_gmail_to_omnis_tasks(user_id)
+
+
+@router.post("/google/drive/index-memory")
+def index_google_drive_to_memory(request: Request, payload: dict | None = None) -> dict:
+    user_id = str((payload or {}).get("user_id", "desktop-user"))
+    return request.app.state.google_suite.sync_drive_to_memory(user_id)
+
+
+@router.post("/google/actions/{action_id}/approve")
+def approve_google_pending_action(
+    request: Request, action_id: str, payload: dict | None = None,
+) -> dict:
+    from fastapi import HTTPException
+
+    user_id = str((payload or {}).get("user_id", "desktop-user"))
+    try:
+        return request.app.state.google_suite.approve_action(user_id, action_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/google/actions/{action_id}/reject")
+def reject_google_pending_action(
+    request: Request, action_id: str, payload: dict | None = None,
+) -> dict:
+    from fastapi import HTTPException
+
+    user_id = str((payload or {}).get("user_id", "desktop-user"))
+    try:
+        return request.app.state.google_suite.reject_action(user_id, action_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/google/automations")
+def upsert_google_automation(request: Request, payload: dict) -> dict:
+    import uuid
+
+    user_id = str(payload.get("user_id", "desktop-user"))
+    rule_id = str(payload.get("id") or f"gauto-{uuid.uuid4().hex[:8]}")
+    return request.app.state.database.upsert_google_automation_rule(
+        rule_id=rule_id,
+        user_id=user_id,
+        name=str(payload.get("name") or "Custom Google Automation"),
+        trigger_kind=str(payload.get("trigger_kind") or "interval"),
+        schedule_expr=str(payload.get("schedule_expr") or "every_15m"),
+        action_kind=str(payload.get("action_kind") or "sync_all"),
+        enabled=bool(payload.get("enabled", True)),
+    )
+
+
+@router.post("/google/automations/{rule_id}/run")
+def run_google_automation_now(
+    request: Request, rule_id: str, payload: dict | None = None,
+) -> dict:
+    from fastapi import HTTPException
+
+    user_id = str((payload or {}).get("user_id", "desktop-user"))
+    try:
+        return request.app.state.google_suite.run_automation_rule(user_id, rule_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc

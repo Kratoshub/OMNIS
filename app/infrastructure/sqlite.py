@@ -483,6 +483,60 @@ class SQLiteDatabase:
                     last_triggered_date TEXT,
                     updated_at TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS google_suite_config (
+                    user_id TEXT PRIMARY KEY,
+                    oauth_client_id TEXT NOT NULL DEFAULT '',
+                    oauth_access_token TEXT NOT NULL DEFAULT '',
+                    maps_api_key TEXT NOT NULL DEFAULT '',
+                    home_address TEXT NOT NULL DEFAULT 'Home',
+                    work_address TEXT NOT NULL DEFAULT 'Downtown Office',
+                    auto_sync_enabled INTEGER NOT NULL DEFAULT 1,
+                    sync_interval_minutes INTEGER NOT NULL DEFAULT 15,
+                    enabled_services TEXT NOT NULL DEFAULT '["calendar","maps","gmail","drive","tasks"]',
+                    last_synced_at TEXT,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS google_suite_items (
+                    id TEXT NOT NULL,
+                    user_id TEXT NOT NULL,
+                    service TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    subtitle TEXT NOT NULL DEFAULT '',
+                    summary TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'active',
+                    priority TEXT NOT NULL DEFAULT 'normal',
+                    scheduled_at TEXT,
+                    location TEXT NOT NULL DEFAULT '',
+                    metadata TEXT NOT NULL DEFAULT '{}',
+                    updated_at TEXT NOT NULL,
+                    PRIMARY KEY(user_id, service, id)
+                );
+                CREATE INDEX IF NOT EXISTS idx_google_suite_items_lookup
+                    ON google_suite_items(user_id, service, updated_at DESC);
+                CREATE TABLE IF NOT EXISTS google_automation_rules (
+                    id TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    trigger_kind TEXT NOT NULL,
+                    schedule_expr TEXT NOT NULL,
+                    action_kind TEXT NOT NULL,
+                    enabled INTEGER NOT NULL DEFAULT 1,
+                    last_run_at TEXT,
+                    last_result TEXT,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS google_pending_actions (
+                    id TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL,
+                    service TEXT NOT NULL,
+                    action_type TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    payload TEXT NOT NULL,
+                    state TEXT NOT NULL DEFAULT 'AWAITING_APPROVAL',
+                    executed_result TEXT,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
                 CREATE INDEX IF NOT EXISTS idx_knowledge_graph_entities
                     ON knowledge_graph_entities(user_id, entity_type, entity_id);
                 CREATE INDEX IF NOT EXISTS idx_knowledge_graph_edges_source
@@ -3894,6 +3948,296 @@ class SQLiteDatabase:
             "last_triggered_date": next_triggered,
             "updated_at": now_iso,
         }
+
+    def get_google_config(self, user_id: str) -> dict:
+        row = self._db().execute(
+            """SELECT user_id, oauth_client_id, oauth_access_token, maps_api_key,
+                      home_address, work_address, auto_sync_enabled, sync_interval_minutes,
+                      enabled_services, last_synced_at, updated_at
+               FROM google_suite_config WHERE user_id=?""",
+            (user_id,),
+        ).fetchone()
+        if row is None:
+            return {
+                "user_id": user_id,
+                "oauth_client_id": "",
+                "oauth_access_token": "",
+                "maps_api_key": "",
+                "home_address": "Home",
+                "work_address": "Downtown Office",
+                "auto_sync_enabled": True,
+                "sync_interval_minutes": 15,
+                "enabled_services": ["calendar", "maps", "gmail", "drive", "tasks"],
+                "last_synced_at": None,
+                "updated_at": None,
+            }
+        return {
+            "user_id": str(row["user_id"]),
+            "oauth_client_id": str(row["oauth_client_id"] or ""),
+            "oauth_access_token": str(row["oauth_access_token"] or ""),
+            "maps_api_key": str(row["maps_api_key"] or ""),
+            "home_address": str(row["home_address"] or "Home"),
+            "work_address": str(row["work_address"] or "Downtown Office"),
+            "auto_sync_enabled": bool(row["auto_sync_enabled"]),
+            "sync_interval_minutes": int(row["sync_interval_minutes"] or 15),
+            "enabled_services": json.loads(row["enabled_services"] or "[]"),
+            "last_synced_at": row["last_synced_at"],
+            "updated_at": row["updated_at"],
+        }
+
+    def upsert_google_config(self, user_id: str, **patch: object) -> dict:
+        current = self.get_google_config(user_id)
+        for key in (
+            "oauth_client_id",
+            "oauth_access_token",
+            "maps_api_key",
+            "home_address",
+            "work_address",
+            "auto_sync_enabled",
+            "sync_interval_minutes",
+            "enabled_services",
+            "last_synced_at",
+        ):
+            if key in patch and patch[key] is not None:
+                current[key] = patch[key]
+        now_iso = datetime.now(UTC).isoformat(timespec="seconds")
+        with self._lock, self._db():
+            self._db().execute(
+                """INSERT INTO google_suite_config(
+                   user_id, oauth_client_id, oauth_access_token, maps_api_key,
+                   home_address, work_address, auto_sync_enabled, sync_interval_minutes,
+                   enabled_services, last_synced_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(user_id) DO UPDATE SET
+                    oauth_client_id=excluded.oauth_client_id,
+                    oauth_access_token=excluded.oauth_access_token,
+                    maps_api_key=excluded.maps_api_key,
+                    home_address=excluded.home_address,
+                    work_address=excluded.work_address,
+                    auto_sync_enabled=excluded.auto_sync_enabled,
+                    sync_interval_minutes=excluded.sync_interval_minutes,
+                    enabled_services=excluded.enabled_services,
+                    last_synced_at=excluded.last_synced_at,
+                    updated_at=excluded.updated_at""",
+                (
+                    user_id,
+                    str(current["oauth_client_id"]),
+                    str(current["oauth_access_token"]),
+                    str(current["maps_api_key"]),
+                    str(current["home_address"]),
+                    str(current["work_address"]),
+                    int(bool(current["auto_sync_enabled"])),
+                    max(1, int(current["sync_interval_minutes"])),
+                    json.dumps(list(current["enabled_services"])),
+                    current["last_synced_at"],
+                    now_iso,
+                ),
+            )
+        return self.get_google_config(user_id)
+
+    def upsert_google_item(
+        self,
+        *,
+        user_id: str,
+        service: str,
+        item_id: str,
+        title: str,
+        subtitle: str = "",
+        summary: str = "",
+        status: str = "active",
+        priority: str = "normal",
+        scheduled_at: str | None = None,
+        location: str = "",
+        metadata: dict | None = None,
+    ) -> dict:
+        now_iso = datetime.now(UTC).isoformat(timespec="seconds")
+        meta_json = json.dumps(metadata or {})
+        with self._lock, self._db():
+            self._db().execute(
+                """INSERT INTO google_suite_items(
+                   id, user_id, service, title, subtitle, summary, status,
+                   priority, scheduled_at, location, metadata, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(user_id, service, id) DO UPDATE SET
+                    title=excluded.title,
+                    subtitle=excluded.subtitle,
+                    summary=excluded.summary,
+                    status=excluded.status,
+                    priority=excluded.priority,
+                    scheduled_at=excluded.scheduled_at,
+                    location=excluded.location,
+                    metadata=excluded.metadata,
+                    updated_at=excluded.updated_at""",
+                (
+                    item_id, user_id, service, title, subtitle, summary,
+                    status, priority, scheduled_at, location, meta_json, now_iso,
+                ),
+            )
+        return {
+            "id": item_id,
+            "user_id": user_id,
+            "service": service,
+            "title": title,
+            "subtitle": subtitle,
+            "summary": summary,
+            "status": status,
+            "priority": priority,
+            "scheduled_at": scheduled_at,
+            "location": location,
+            "metadata": metadata or {},
+            "updated_at": now_iso,
+        }
+
+    def list_google_items(self, user_id: str, service: str | None = None) -> list[dict]:
+        if service:
+            rows = self._db().execute(
+                """SELECT * FROM google_suite_items
+                   WHERE user_id=? AND service=?
+                   ORDER BY COALESCE(scheduled_at, updated_at) ASC, rowid DESC""",
+                (user_id, service),
+            ).fetchall()
+        else:
+            rows = self._db().execute(
+                """SELECT * FROM google_suite_items
+                   WHERE user_id=?
+                   ORDER BY updated_at DESC, rowid DESC""",
+                (user_id,),
+            ).fetchall()
+        return [
+            {
+                **dict(row),
+                "metadata": json.loads(row["metadata"] or "{}"),
+            }
+            for row in rows
+        ]
+
+    def upsert_google_automation_rule(
+        self,
+        *,
+        rule_id: str,
+        user_id: str,
+        name: str,
+        trigger_kind: str,
+        schedule_expr: str,
+        action_kind: str,
+        enabled: bool = True,
+        last_run_at: str | None = None,
+        last_result: str | None = None,
+    ) -> dict:
+        now_iso = datetime.now(UTC).isoformat(timespec="seconds")
+        with self._lock, self._db():
+            self._db().execute(
+                """INSERT INTO google_automation_rules(
+                   id, user_id, name, trigger_kind, schedule_expr, action_kind,
+                   enabled, last_run_at, last_result, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    name=excluded.name,
+                    trigger_kind=excluded.trigger_kind,
+                    schedule_expr=excluded.schedule_expr,
+                    action_kind=excluded.action_kind,
+                    enabled=excluded.enabled,
+                    last_run_at=COALESCE(excluded.last_run_at, google_automation_rules.last_run_at),
+                    last_result=COALESCE(excluded.last_result, google_automation_rules.last_result),
+                    updated_at=excluded.updated_at""",
+                (
+                    rule_id, user_id, name, trigger_kind, schedule_expr, action_kind,
+                    int(bool(enabled)), last_run_at, last_result, now_iso,
+                ),
+            )
+        return next(
+            item for item in self.list_google_automation_rules(user_id)
+            if item["id"] == rule_id
+        )
+
+    def list_google_automation_rules(self, user_id: str) -> list[dict]:
+        rows = self._db().execute(
+            """SELECT * FROM google_automation_rules
+               WHERE user_id=? ORDER BY updated_at DESC""",
+            (user_id,),
+        ).fetchall()
+        return [{**dict(r), "enabled": bool(r["enabled"])} for r in rows]
+
+    def delete_google_automation_rule(self, rule_id: str, user_id: str) -> bool:
+        with self._lock, self._db():
+            cur = self._db().execute(
+                "DELETE FROM google_automation_rules WHERE id=? AND user_id=?",
+                (rule_id, user_id),
+            )
+        return cur.rowcount == 1
+
+    def create_google_pending_action(
+        self,
+        *,
+        action_id: str,
+        user_id: str,
+        service: str,
+        action_type: str,
+        title: str,
+        payload: dict,
+    ) -> dict:
+        now_iso = datetime.now(UTC).isoformat(timespec="seconds")
+        with self._lock, self._db():
+            self._db().execute(
+                """INSERT INTO google_pending_actions(
+                   id, user_id, service, action_type, title, payload, state, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, 'AWAITING_APPROVAL', ?, ?)""",
+                (action_id, user_id, service, action_type, title, json.dumps(payload), now_iso, now_iso),
+            )
+        return {
+            "id": action_id,
+            "user_id": user_id,
+            "service": service,
+            "action_type": action_type,
+            "title": title,
+            "payload": payload,
+            "state": "AWAITING_APPROVAL",
+            "executed_result": None,
+            "created_at": now_iso,
+            "updated_at": now_iso,
+        }
+
+    def list_google_pending_actions(self, user_id: str, state: str | None = None) -> list[dict]:
+        if state:
+            rows = self._db().execute(
+                "SELECT * FROM google_pending_actions WHERE user_id=? AND state=? ORDER BY created_at DESC",
+                (user_id, state),
+            ).fetchall()
+        else:
+            rows = self._db().execute(
+                "SELECT * FROM google_pending_actions WHERE user_id=? ORDER BY created_at DESC",
+                (user_id,),
+            ).fetchall()
+        return [
+            {
+                **dict(r),
+                "payload": json.loads(r["payload"] or "{}"),
+                "executed_result": json.loads(r["executed_result"]) if r["executed_result"] else None,
+            }
+            for r in rows
+        ]
+
+    def update_google_pending_action(
+        self, action_id: str, user_id: str, state: str, executed_result: dict | None = None,
+    ) -> dict:
+        now_iso = datetime.now(UTC).isoformat(timespec="seconds")
+        with self._lock, self._db():
+            cur = self._db().execute(
+                """UPDATE google_pending_actions
+                   SET state=?, executed_result=?, updated_at=?
+                   WHERE id=? AND user_id=?""",
+                (
+                    state,
+                    json.dumps(executed_result) if executed_result is not None else None,
+                    now_iso,
+                    action_id,
+                    user_id,
+                ),
+            )
+        if cur.rowcount != 1:
+            raise LookupError(action_id)
+        rows = self.list_google_pending_actions(user_id)
+        return next(item for item in rows if item["id"] == action_id)
 
     def close(self) -> None:
         if self._connection is not None:

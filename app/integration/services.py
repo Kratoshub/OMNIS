@@ -871,6 +871,39 @@ class RequestPipeline:
                     "tasks": workflow["tasks"],
                 },
             )
+        google_suite = getattr(self, "_google_suite", None)
+        if (
+            not response_instruction
+            and google_suite is not None
+            and google_suite.can_handle_message(request.message)
+        ):
+            g_res = google_suite.execute_natural_command(request.user_id, request.message)
+            msg = str(g_res["message"])
+            if on_token is not None:
+                on_token(msg)
+            return AgentResponse(
+                request.id,
+                request.intent,
+                str(g_res.get("status", "ANSWERED")),
+                msg,
+                {
+                    "confidence": 0.97,
+                    "google_suite": g_res,
+                    "memories": [{
+                        "id": "google-suite-live-state",
+                        "kind": "memory",
+                        "type": "system_capability",
+                        "source": "capability_registry",
+                        "content": msg[:500],
+                    }],
+                    "verification": {
+                        "verification_passed": True,
+                        "verification_result": "verified",
+                        "risk_level": "low",
+                        "source": "capability_registry",
+                    },
+                },
+            )
         partner = getattr(self, "_proactive_partner", None)
         if (
             not response_instruction

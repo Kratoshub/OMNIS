@@ -273,3 +273,27 @@ code{background:#0a1626;border:1px solid var(--line);border-radius:4px;padding:1
 .world-epistemic-note{margin:0;font-size:12px;color:#b4c7df;line-height:1.55}
 .world-reader-footer{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;padding-top:6px;border-top:1px solid #1b314d}
 @media(max-width:900px){.world-telemetry-bars,.world-impact-cards,.world-provenance-grid{grid-template-columns:1fr}}
+
+/* Google Suite & Maps Command Center */
+.google-suite-page{display:grid;gap:16px}
+.google-header-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.google-command-panel h2,.google-approvals-banner h2,.google-tab-body h2{margin:3px 0 0;font-size:18px;color:#edf4ff}
+.google-command-form{display:flex;gap:10px;margin-top:10px}
+.google-command-form input{flex:1;background:#0a1627;color:#edf4ff;border:1px solid #2d4d73;border-radius:9px;padding:10px 14px;font-size:13px}
+.google-preset-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.google-preset-chips button{background:#11233b;color:#d6e6fa;border:1px solid #2b4a6f;border-radius:999px;padding:5px 12px;font-size:12px;cursor:pointer}
+.google-preset-chips button:hover{border-color:var(--cyan);color:#fff}
+.google-command-output{margin-top:12px;padding:12px 14px;border-radius:10px;border:1px solid #2b547e;background:#091525}
+.google-command-output pre{margin:0;white-space:pre-wrap;font-family:inherit;font-size:13px;line-height:1.55;color:#e6f0fc}
+.google-approvals-banner{border-color:#70532c;background:linear-gradient(155deg,#181926,#0e1726)}
+.google-pending-list,.google-items-stack,.google-tab-body{display:grid;gap:12px;margin-top:10px}
+.google-pending-card{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;padding:12px 14px;border-radius:10px;border:1px solid #594326;background:#121826}
+.google-pending-card strong{display:block;font-size:14px;color:#f2f6fc;margin-top:4px}
+.google-pending-card small{display:block;font-size:12px;color:#bdcfe6}
+.google-item-card{display:grid;gap:5px;padding:12px 14px;border-radius:10px;border:1px solid #1e3552;background:#0a1627}
+.google-item-card strong{font-size:13px;color:#eef5ff}
+.google-item-card small{font-size:11px;color:#b4c7df}
+.google-item-card p{margin:0;font-size:12px;color:#d6e3f3;line-height:1.5}
+.google-stack-form{display:grid;gap:10px;margin-top:8px}
+.google-stack-form input,.google-stack-form textarea{background:#0a1627;color:#edf4ff;border:1px solid #294669;border-radius:8px;padding:9px 12px;font-size:13px}
+.google-tabs{margin:4px 0}

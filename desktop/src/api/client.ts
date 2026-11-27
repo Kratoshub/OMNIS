@@ -299,6 +299,19 @@ export interface ApiClient {
   wakeupSchedule(): Promise<Json>;
   configureWakeupSchedule(payload: { enabled?: boolean; morning_time?: string; respect_dnd?: boolean }): Promise<Json>;
   checkWakeupSchedule(payload?: { os_dnd_active?: boolean; force?: boolean }): Promise<Json>;
+  googleDashboard(): Promise<Json>;
+  configureGoogleSuite(payload: Json): Promise<Json>;
+  seedGoogleSuite(): Promise<Json>;
+  syncGoogleSuite(): Promise<Json>;
+  runGoogleCommand(message: string): Promise<Json>;
+  computeGoogleRoute(payload: { origin?: string; destination: string; mode?: string }): Promise<Json>;
+  searchGooglePlaces(query: string, near?: string): Promise<Json>;
+  extractGmailTasks(): Promise<Json>;
+  indexDriveMemory(): Promise<Json>;
+  approveGoogleAction(actionId: string): Promise<Json>;
+  rejectGoogleAction(actionId: string): Promise<Json>;
+  upsertGoogleAutomation(payload: Json): Promise<Json>;
+  runGoogleAutomation(ruleId: string): Promise<Json>;
   dailyBriefing(): Promise<Json>;
   sessionContinuity(): Promise<Json>;
   attentionSignals(): Promise<Json>;
@@ -647,6 +660,24 @@ export const api: ApiClient = {
   checkWakeupSchedule: (payload) => post<Json>("/system/wakeup-schedule/check", {
     user_id: userId(), ...(payload ?? {}),
   }),
+  googleDashboard: () => get<Json>(`/system/google?user_id=${encodeURIComponent(userId())}`),
+  configureGoogleSuite: (payload) => request<Json>("/system/google/config", {
+    method: "PUT", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ user_id: userId(), ...payload }),
+  }),
+  seedGoogleSuite: () => post<Json>("/system/google/seed", { user_id: userId() }),
+  syncGoogleSuite: () => post<Json>("/system/google/sync", { user_id: userId() }),
+  runGoogleCommand: (message) => post<Json>("/system/google/command", { user_id: userId(), message }),
+  computeGoogleRoute: (payload) => post<Json>("/system/google/maps/route", { user_id: userId(), ...payload }),
+  searchGooglePlaces: (query, near) => get<Json>(
+    `/system/google/maps/places?user_id=${encodeURIComponent(userId())}&query=${encodeURIComponent(query)}${near ? `&near=${encodeURIComponent(near)}` : ""}`,
+  ),
+  extractGmailTasks: () => post<Json>("/system/google/gmail/extract-tasks", { user_id: userId() }),
+  indexDriveMemory: () => post<Json>("/system/google/drive/index-memory", { user_id: userId() }),
+  approveGoogleAction: (actionId) => post<Json>(`/system/google/actions/${encodeURIComponent(actionId)}/approve`, { user_id: userId() }),
+  rejectGoogleAction: (actionId) => post<Json>(`/system/google/actions/${encodeURIComponent(actionId)}/reject`, { user_id: userId() }),
+  upsertGoogleAutomation: (payload) => post<Json>("/system/google/automations", { user_id: userId(), ...payload }),
+  runGoogleAutomation: (ruleId) => post<Json>(`/system/google/automations/${encodeURIComponent(ruleId)}/run`, { user_id: userId() }),
   dailyBriefing: () => get<Json>(`/system/briefing?user_id=${encodeURIComponent(userId())}`),
   sessionContinuity: () => get<Json>(`/system/continuity?user_id=${encodeURIComponent(userId())}`),
   attentionSignals: () => get<Json>(`/system/attention?user_id=${encodeURIComponent(userId())}`),

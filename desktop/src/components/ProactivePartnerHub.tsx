@@ -77,6 +77,7 @@ export function ProactivePartnerHub() {
   const stalledGoals = asList(attention?.stalled_goals);
   const forgottenTasks = asList(attention?.forgotten_tasks);
   const recurringBehaviors = asList(attention?.recurring_behaviors);
+  const googleAlerts = asList(attention?.google_alerts);
   const recommendations = asList(attention?.recommendations);
 
   return (
@@ -239,6 +240,7 @@ export function ProactivePartnerHub() {
         || stalledGoals.length > 0
         || forgottenTasks.length > 0
         || recurringBehaviors.length > 0
+        || googleAlerts.length > 0
       ) && (
         <section className="panel attention-panel" aria-label="Attention Engine">
           <div className="panel-heading">
@@ -254,6 +256,13 @@ export function ProactivePartnerHub() {
                 <span className="tag amber">Unresolved approval</span>
                 <strong>{String(item.summary)}</strong>
                 <Link to="/approvals">Review approval →</Link>
+              </article>
+            ))}
+            {googleAlerts.map((item) => (
+              <article className="attention-card high" key={`att-goog-${String(item.id)}`}>
+                <span className="tag amber">Google · {String(item.service)}</span>
+                <strong>{String(item.title)}</strong>
+                <Link to={String(item.action_to ?? "/google")}>{String(item.action_label ?? "Open Google Suite")} →</Link>
               </article>
             ))}
             {repeatedFailures.map((item) => (

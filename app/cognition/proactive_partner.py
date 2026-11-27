@@ -45,6 +45,7 @@ class ProactiveIntelligenceEngine:
         tasks: Any,
         memory: Any,
         personal_profile: Any,
+        google_suite: Any = None,
     ) -> None:
         self._database = database
         self._projects = projects
@@ -52,6 +53,7 @@ class ProactiveIntelligenceEngine:
         self._tasks = tasks
         self._memory = memory
         self._personal_profile = personal_profile
+        self._google_suite = google_suite
         self._dismissed: dict[str, set[str]] = {}
         # Synthetic timestamps for multi-day simulation & precise staleness tracking
         self._project_last_worked: dict[tuple[str, str], datetime] = {}
@@ -367,6 +369,23 @@ class ProactiveIntelligenceEngine:
                     "summary": summary,
                 })
 
+        # 7. Google Workspace & Maps proactive alerts (commute ETA, urgent Gmail, pending Google approvals)
+        google_alerts: list[dict[str, Any]] = []
+        if self._google_suite is not None:
+            try:
+                google_alerts = self._google_suite.proactive_alerts(user_id)
+            except Exception:  # noqa: BLE001
+                google_alerts = []
+        for galert in google_alerts:
+            recommendations.append({
+                "id": f"rec-{galert['id']}",
+                "priority": galert.get("priority", "high"),
+                "category": f"google_{galert.get('service', 'suite')}",
+                "title": galert["title"],
+                "action_label": galert.get("action_label", "Open Google Suite"),
+                "action_to": galert.get("action_to", "/google"),
+            })
+
         return {
             "as_of": now.isoformat(timespec="seconds"),
             "overdue_approvals": overdue_approvals,
@@ -375,6 +394,7 @@ class ProactiveIntelligenceEngine:
             "forgotten_tasks": forgotten_tasks,
             "repeated_failures": repeated_failures,
             "recurring_behaviors": recurring_behaviors,
+            "google_alerts": google_alerts,
             "recommendations": recommendations[:6],
         }
 
@@ -416,6 +436,19 @@ class ProactiveIntelligenceEngine:
                 "action_label": "Inspect repairs",
                 "action_to": "/repairs",
                 "state_fingerprint": f"failure:{fail['command']}:{fail['count']}",
+            })
+
+        # Priority 2.5: Google Maps departure alerts, urgent Gmail follow-ups, & pending Google approvals
+        for galert in signals.get("google_alerts", []):
+            candidates.append({
+                "id": f"nudge-{galert['id']}",
+                "kind": f"google_{galert.get('service', 'suite')}",
+                "priority": galert.get("priority", "high"),
+                "title": galert["title"],
+                "detail": galert.get("detail", "Google Suite proactive signal."),
+                "action_label": galert.get("action_label", "Open Google Suite"),
+                "action_to": galert.get("action_to", "/google"),
+                "state_fingerprint": f"google:{galert['id']}:{galert['title']}",
             })
 
         # Priority 3: Unfinished / Inactive projects ("You have not worked on Project X for 12 days.")
@@ -546,6 +579,12 @@ class ProactiveIntelligenceEngine:
                 "title": fail["summary"],
                 "kind": "repair",
                 "to": "/repairs",
+            })
+        for galert in signals.get("google_alerts", [])[:2]:
+            priorities.append({
+                "title": galert["title"],
+                "kind": f"google_{galert.get('service', 'suite')}",
+                "to": galert.get("action_to", "/google"),
             })
         for goal in signals["stalled_goals"][:2]:
             priorities.append({

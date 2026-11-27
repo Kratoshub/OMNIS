@@ -20,6 +20,7 @@ import { MissionCenterPage } from "./pages/MissionCenterPage";
 import { RepairsPage } from "./pages/RepairsPage";
 import { ToolsPage } from "./pages/ToolsPage";
 import { SetupPage } from "./pages/SetupPage";
+import { GoogleSuitePage } from "./pages/GoogleSuitePage";
 import { motionTransition, pageVariants } from "./motion";
 
 export default function App() {
@@ -108,6 +109,7 @@ export default function App() {
     <Route path="/intelligence" element={<IntelligencePage />} />
     <Route path="/architecture" element={<ArchitecturePage />} />
     <Route path="/world" element={<WorldAwarenessPage />} />
+    <Route path="/google" element={<GoogleSuitePage />} />
     <Route path="/growth" element={<GrowthPage />} />
     <Route path="/repairs" element={<RepairsPage />} />
     <Route path="/tools" element={<ToolsPage />} />

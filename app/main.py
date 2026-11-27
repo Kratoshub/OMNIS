@@ -23,6 +23,10 @@ from app.cognition import CognitiveArchitecture
 from app.cognition.proactive import PersonalProfileService, ProactiveNudgeService
 from app.cognition.proactive_partner import ProactiveIntelligenceEngine
 from app.cognition.unified_orchestrator import LiveContextInspector, UnifiedWorkspaceOrchestrator
+from app.integrations.google_suite import (
+    GoogleWorkspaceIntelligenceService,
+    register_google_mcp_server,
+)
 from app.config import Settings, get_settings
 from app.consciousness import ConsciousnessService
 from app.context_engine import ContextEngine
@@ -384,6 +388,14 @@ async def lifespan(app: FastAPI):
     app.state.tool_registry = registry
     app.state.mcp_bridge = MCPBridgeService(registry)
     register_default_automation_server(app.state.mcp_bridge)
+    app.state.google_suite = GoogleWorkspaceIntelligenceService(
+        database=database,
+        memory_service=app.state.memory_service,
+        task_service=TaskService(database),
+        event_bus=app.state.event_bus,
+    )
+    register_google_mcp_server(app.state.mcp_bridge, app.state.google_suite)
+    app.state.google_suite.start()
     app.state.tool_service = ToolExecutionService(registry, AuthorizationService(), database, roots)
     app.state.mutation_registry = ToolRegistry(read_only_only=False)
     mutation_contracts = [
@@ -460,9 +472,11 @@ async def lifespan(app: FastAPI):
         tasks=TaskService(database),
         memory=app.state.memory_service,
         personal_profile=app.state.personal_profile,
+        google_suite=app.state.google_suite,
     )
     integration_pipeline._unified_orchestrator = app.state.unified_orchestrator
     integration_pipeline._proactive_partner = app.state.proactive_partner
+    integration_pipeline._google_suite = app.state.google_suite
     app.state.omnis_agent = OmnisAgent(
         AgentCoordinator(
             SQLiteRequestRepository(database), integration_pipeline,
@@ -485,6 +499,7 @@ async def lifespan(app: FastAPI):
         app.state.experience, app.state.experience_approvals,
     )
     yield
+    app.state.google_suite.close()
     app.state.project_watcher.close()
     app.state.approval_expiry.close()
     app.state.project_service.close()
