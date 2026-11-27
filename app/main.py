@@ -21,6 +21,7 @@ from app.coding.services import CodingAgent
 from app.coding.verified import VerifiedCodingWorkflow
 from app.cognition import CognitiveArchitecture
 from app.cognition.proactive import PersonalProfileService, ProactiveNudgeService
+from app.cognition.proactive_partner import ProactiveIntelligenceEngine
 from app.cognition.unified_orchestrator import LiveContextInspector, UnifiedWorkspaceOrchestrator
 from app.config import Settings, get_settings
 from app.consciousness import ConsciousnessService
@@ -452,7 +453,16 @@ async def lifespan(app: FastAPI):
         database=database,
         personal_profile=app.state.personal_profile,
     )
+    app.state.proactive_partner = ProactiveIntelligenceEngine(
+        database=database,
+        projects=app.state.project_service,
+        missions=app.state.mission_service,
+        tasks=TaskService(database),
+        memory=app.state.memory_service,
+        personal_profile=app.state.personal_profile,
+    )
     integration_pipeline._unified_orchestrator = app.state.unified_orchestrator
+    integration_pipeline._proactive_partner = app.state.proactive_partner
     app.state.omnis_agent = OmnisAgent(
         AgentCoordinator(
             SQLiteRequestRepository(database), integration_pipeline,

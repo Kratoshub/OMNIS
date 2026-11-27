@@ -296,6 +296,10 @@ export interface ApiClient {
   watcherScan(projectId?: string): Promise<Json>;
   nudges(): Promise<Json[]>;
   dismissNudge(id: string): Promise<Json>;
+  dailyBriefing(): Promise<Json>;
+  sessionContinuity(): Promise<Json>;
+  attentionSignals(): Promise<Json>;
+  simulateProactiveActivity(payload: Json): Promise<Json>;
   hybridStatus(): Promise<Json>;
   configureHybrid(payload: Json): Promise<Json>;
   previewHybridRedaction(prompt: string): Promise<Json>;
@@ -627,6 +631,12 @@ export const api: ApiClient = {
   }),
   nudges: () => get<Json[]>(`/system/nudges?user_id=${encodeURIComponent(userId())}`),
   dismissNudge: (id) => post<Json>(`/system/nudges/${encodeURIComponent(id)}/dismiss`, { user_id: userId() }),
+  dailyBriefing: () => get<Json>(`/system/briefing?user_id=${encodeURIComponent(userId())}`),
+  sessionContinuity: () => get<Json>(`/system/continuity?user_id=${encodeURIComponent(userId())}`),
+  attentionSignals: () => get<Json>(`/system/attention?user_id=${encodeURIComponent(userId())}`),
+  simulateProactiveActivity: (payload) => post<Json>("/system/proactive/simulate-activity", {
+    user_id: userId(), ...payload,
+  }),
   hybridStatus: () => get<Json>("/system/hybrid"),
   configureHybrid: (payload) => request<Json>("/system/hybrid", {
     method: "PUT", headers: { "Content-Type": "application/json" },

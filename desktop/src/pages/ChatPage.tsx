@@ -292,6 +292,7 @@ export function ChatPage() {
             <h2>How can I help you today?</h2>
             <p>Ask OMNIS to explain your project, create a plan, or continue previous work.</p>
             <div className="suggestions">
+              <button onClick={() => setInput("Give me my morning briefing")}>Morning briefing</button>
               <button onClick={() => setInput("Help me build my startup")}>Help me build my startup</button>
               <button onClick={() => setInput("Build a SaaS product")}>Build a SaaS product</button>
               <button onClick={() => setInput("Explain my project")}>Explain my project</button>

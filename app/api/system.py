@@ -219,14 +219,42 @@ def forget_personal_profile_entry(
 
 @router.get("/nudges")
 def list_proactive_nudges(request: Request, user_id: str = "desktop-user") -> list[dict]:
-    return request.app.state.proactive_nudges.list_nudges(user_id)
+    return request.app.state.proactive_partner.list_intelligent_nudges(user_id)
 
 
 @router.post("/nudges/{nudge_id}/dismiss")
 def dismiss_proactive_nudge(request: Request, nudge_id: str, payload: dict | None = None) -> dict:
     user_id = str((payload or {}).get("user_id", "desktop-user"))
+    request.app.state.proactive_partner.dismiss_nudge(user_id, nudge_id)
     request.app.state.proactive_nudges.dismiss(user_id, nudge_id)
     return {"dismissed": nudge_id}
+
+
+@router.get("/briefing")
+def get_daily_briefing(request: Request, user_id: str = "desktop-user") -> dict:
+    return request.app.state.proactive_partner.daily_briefing(user_id)
+
+
+@router.get("/continuity")
+def get_session_continuity(request: Request, user_id: str = "desktop-user") -> dict:
+    return request.app.state.proactive_partner.session_continuity(user_id)
+
+
+@router.get("/attention")
+def get_attention_signals(request: Request, user_id: str = "desktop-user") -> dict:
+    return request.app.state.proactive_partner.detect_attention_signals(user_id)
+
+
+@router.post("/proactive/simulate-activity")
+def simulate_multi_day_activity(request: Request, payload: dict) -> dict:
+    user_id = str(payload.get("user_id", "desktop-user"))
+    return request.app.state.proactive_partner.record_activity_timestamps(
+        user_id,
+        project_days_ago=payload.get("project_days_ago"),
+        approval_hours_ago=payload.get("approval_hours_ago"),
+        task_days_ago=payload.get("task_days_ago"),
+        repeated_failures=payload.get("repeated_failures"),
+    )
 
 
 @router.get("/hybrid")

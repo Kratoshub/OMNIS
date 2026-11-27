@@ -142,7 +142,7 @@ class PersonalProfileService:
             ("interest", "focus_interest", re.compile(r"\bi(?:'m|\s+am)\s+(?:deeply\s+)?interested\s+in\s+([^.!?\n]+)", re.I), "Extracted from your stated interest in conversation"),
             ("recurring_project", "active_project_focus", re.compile(r"\bi(?:'m|\s+am)\s+working\s+on\s+([^.!?\n]+)", re.I), "Extracted from your recurring project focus in conversation"),
             ("communication_preference", "communication_style", re.compile(r"\bi\s+prefer\s+([^.!?\n]+)", re.I), "Extracted from your communication preference in conversation"),
-            ("habit", "recurring_habit", re.compile(r"\b(?:every\s+(?:morning|day|week|evening)|my\s+habit\s+is)\s+([^.!?\n]+)", re.I), "Extracted from your stated habit in conversation"),
+            ("habit", "recurring_habit", re.compile(r"\b(?:every\s+(?:morning|day|week|evening|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|my\s+habit\s+is)\s+(?:i\s+)?([^.!?\n]+)", re.I), "Extracted from your stated habit in conversation"),
             ("workflow", "working_workflow", re.compile(r"\b(?:i\s+usually|my\s+workflow\s+is)\s+([^.!?\n]+)", re.I), "Extracted from your stated workflow in conversation"),
         )
         extracted: list[dict[str, Any]] = []

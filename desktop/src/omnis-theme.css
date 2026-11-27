@@ -184,3 +184,28 @@ code{background:#0a1626;border:1px solid var(--line);border-radius:4px;padding:1
   .context-engine-panel{flex:0 0 auto;width:100%;max-height:none}
   .onboarding-persona-grid{grid-template-columns:1fr}
 }
+
+/* Phases 1-5: Proactive Partner Hub (Continuity, Morning Briefing, Attention Engine) */
+.proactive-partner-hub{display:grid;gap:16px;margin-bottom:18px}
+.proactive-partner-hub h2{margin:0;font-size:19px;color:#edf3fc}
+.continuity-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.continuity-card{display:grid;gap:4px;padding:14px 16px;border:1px solid #2b4a6f;border-radius:10px;background:#0f2036;color:#e8eef8;text-decoration:none;transition:border-color .15s,background .15s}
+.continuity-card:hover{border-color:var(--cyan);background:#142a46}
+.continuity-card strong{font-size:13px;color:#edf3fc;overflow-wrap:anywhere}
+.continuity-card small{font-size:11px;color:#b8cae0;overflow-wrap:anywhere}
+.briefing-headline{margin:6px 0 0;font-size:13px;color:#c8d8ec}
+.briefing-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.briefing-column{padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:#0b1626}
+.briefing-column h3{margin:0 0 10px;font-size:13px;color:#e8eef8}
+.briefing-list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.briefing-list li{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;font-size:12px;color:#d6e3f3;padding-top:7px;border-top:1px solid #182b43}
+.briefing-list li:first-child{border-top:0;padding-top:0}
+.briefing-list a,.attention-card a{color:#9ab6ff;font-size:11px;text-decoration:none;white-space:nowrap}
+.briefing-list a:hover,.attention-card a:hover{text-decoration:underline}
+.attention-signals-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.attention-card{display:grid;gap:8px;padding:14px 16px;border:1px solid var(--line);border-radius:10px;background:#0b1626}
+.attention-card.critical{border-color:#70532c;background:#171824}
+.attention-card.high{border-color:#683a47}
+.attention-card strong{font-size:12px;line-height:1.45;color:#e8eef8}
+@media(max-width:1100px){.continuity-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.briefing-grid,.attention-signals-grid{grid-template-columns:1fr}}
+@media(max-width:620px){.continuity-grid{grid-template-columns:1fr}}

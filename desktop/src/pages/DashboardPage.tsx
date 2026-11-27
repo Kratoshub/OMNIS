@@ -5,6 +5,7 @@ import { api, type Json } from "../api/client";
 import { motion } from "framer-motion";
 import { StrategicContextPanel } from "../components/StrategicContextPanel";
 import { OnboardingTour } from "../components/OnboardingTour";
+import { ProactivePartnerHub } from "../components/ProactivePartnerHub";
 
 export function DashboardPage() {
   const { projects, memories, plans = [], tasks = [], missions, approvals = [], connected } = useAppStore();
@@ -20,16 +21,21 @@ export function DashboardPage() {
   }, [currentMission?.id]);
   useEffect(() => {
     void api.nudges?.()?.then((list) => setNudges(Array.isArray(list) ? list : [])).catch(() => setNudges([]));
-  }, [approvals.length, missions?.length, plans.length]);
+  }, [approvals.length, missions?.length, plans.length, projects.length, tasks.length]);
   const dismissNudge = async (id: string) => {
     setNudges((current) => current.filter((item) => String(item.id) !== id));
-    try { await api.dismissNudge?.(id); } catch { /* ignore */ }
+    try {
+      await api.dismissNudge?.(id);
+      const refreshed = await api.nudges?.();
+      if (Array.isArray(refreshed)) setNudges(refreshed);
+    } catch { /* ignore */ }
   };
   const pending = plans.filter((plan) => ["AWAITING_APPROVAL", "DRAFT"].includes(String(plan.status))).length;
   const completedTasks = tasks.filter((task) => String(task.status) === "completed").length;
   return <motion.div className="page" initial="hidden" animate="show" variants={{ hidden: {}, show: { transition: { staggerChildren: 0.06 } } }}>
     <PageHeader eyebrow="MISSION CENTER" title={greeting()} action={<Link className="primary-button" to="/chat">Talk to OMNIS <span>→</span></Link>} />
     <OnboardingTour />
+    <ProactivePartnerHub />
     {nudges.length > 0 && <section className="nudge-strip" aria-label="Proactive nudges">
       {nudges.map((nudge) => {
         const id = String(nudge.id);

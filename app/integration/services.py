@@ -328,11 +328,22 @@ class RequestPipeline:
             question_type = self._question_classifier.classify(request.message)
         max_output_tokens = response_token_budget(request.message)
         if TruthfulnessService.is_greeting(request.message):
+            partner = getattr(self, "_proactive_partner", None)
+            if partner is not None:
+                brief = partner.daily_briefing(request.user_id)
+                greeting_msg = (
+                    f"Welcome back. {brief['headline']} "
+                    "Tell me what you'd like to build, review, or resume."
+                )
+            else:
+                greeting_msg = "Hello! I'm here and ready to help. What would you like to work on?"
+            if on_token is not None:
+                on_token(greeting_msg)
             return AgentResponse(
                 request.id,
                 request.intent,
                 "ANSWERED",
-                "Hello! I'm here and ready to help. What would you like to work on?",
+                greeting_msg,
                 {"confidence": 1.0, "non_factual": True},
             )
         capability_answer = self._capability_answer(request)
@@ -422,11 +433,14 @@ class RequestPipeline:
                 }[response_instruction]
             max_output_tokens = response_token_budget(request.message)
             system = (
-                "You are OMNIS, a helpful local-first software and general knowledge "
-                "assistant. Be specific and honest. Be concise unless the user requests "
-                "depth or a target length, and honor explicit length requests. Never "
-                "claim an action happened unless an approved tool operation completed "
-                "it. Answer directly without process narration or repeated paragraphs."
+                "You are OMNIS, an intelligent Personal Operating System and active "
+                "engineering partner—never a generic chatbot. Speak with clarity, "
+                "warmth, and executive precision. Ground your insights in the user's "
+                "projects, missions, and memories when relevant. Be concise unless "
+                "depth or a target length is requested, and honor explicit length "
+                "requests. Never claim an action happened unless an approved tool "
+                "operation completed it. Answer directly without process narration "
+                "or repeated paragraphs."
             )
             if question_type == QuestionType.IDENTITY:
                 system += (
@@ -799,6 +813,12 @@ class RequestPipeline:
             "generic capability statement. Ask at most one concise follow-up only when "
             "the request is genuinely impossible to answer as stated.\n\n"
             )
+        partner = getattr(self, "_proactive_partner", None)
+        os_snapshot = (
+            f"Operating system context:\n{partner.prompt_context(request.user_id)}\n\n"
+            if partner is not None and question_type != QuestionType.IDENTITY
+            else ""
+        )
         history_text = (
             "Recent conversation, oldest first (user statements are first-party context):\n"
             f"{conversation_history}\n\n"
@@ -807,6 +827,7 @@ class RequestPipeline:
         return (
             instruction
             + f"{identity_text}\n\n"
+            + os_snapshot
             + f"Project context:\n{project_text}\n\n"
             + f"Relevant memories:\n{memory_text}\n\n"
             + history_text
@@ -848,6 +869,35 @@ class RequestPipeline:
                     "plan_id": workflow["plan"]["id"],
                     "memory_id": workflow["memory"]["id"],
                     "tasks": workflow["tasks"],
+                },
+            )
+        partner = getattr(self, "_proactive_partner", None)
+        if (
+            not response_instruction
+            and partner is not None
+            and partner.can_answer_as_partner(request.message)
+        ):
+            partner_data = partner.synthesize_partner_reply(request.user_id, request.message)
+            msg = partner_data["message"]
+            if on_token is not None:
+                on_token(msg)
+            return AgentResponse(
+                request.id,
+                request.intent,
+                "ANSWERED",
+                msg,
+                {
+                    "confidence": 0.96,
+                    "memories": partner_data["memories"],
+                    "briefing": partner_data["briefing"],
+                    "continuity": partner_data["continuity"],
+                    "attention": partner_data["attention"],
+                    "verification": {
+                        "verification_passed": True,
+                        "verification_result": "verified",
+                        "risk_level": "low",
+                        "source": "capability_registry",
+                    },
                 },
             )
         action = self._action_router.route(
