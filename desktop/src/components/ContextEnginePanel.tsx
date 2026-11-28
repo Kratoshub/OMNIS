@@ -31,7 +31,9 @@ export function ContextEnginePanel({
   const storeTasks = useAppStore((s) => s.tasks) ?? [];
 
   const [snapshot, setSnapshot] = useState<Rec | null>(null);
-  const [tab, setTab] = useState<"context" | "personal">("context");
+  const [osState, setOsState] = useState<Rec | null>(null);
+  const [routingHistory, setRoutingHistory] = useState<Rec[]>([]);
+  const [tab, setTab] = useState<"context" | "personal" | "brain">("context");
   const [traitCategory, setTraitCategory] = useState("goal");
   const [traitKey, setTraitKey] = useState("");
   const [traitValue, setTraitValue] = useState("");
@@ -44,6 +46,19 @@ export function ContextEnginePanel({
       if (res && typeof res === "object") setSnapshot(asRec(res));
     } catch {
       /* fallback to store values when mocked */
+    }
+    try {
+      const stateRes = await api.omnisStateModel?.(activeProjectId ?? undefined, conversationId ?? undefined);
+      if (stateRes && typeof stateRes === "object") setOsState(asRec(stateRes));
+      const routeRes = await api.conversationRoutingLogs?.(8);
+      if (Array.isArray(routeRes)) {
+        setRoutingHistory(routeRes.map(asRec));
+      } else if (routeRes && typeof routeRes === "object") {
+        const items = asRec(routeRes).routing_decisions;
+        if (Array.isArray(items)) setRoutingHistory(items.map(asRec));
+      }
+    } catch {
+      /* fallback when mocked */
     }
   };
 
@@ -145,6 +160,15 @@ export function ContextEnginePanel({
           >
             Personal ({personalTraits.length})
           </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "brain"}
+            className={tab === "brain" ? "active" : ""}
+            onClick={() => setTab("brain")}
+          >
+            OS Brain
+          </button>
         </div>
       </div>
 
@@ -224,7 +248,7 @@ export function ContextEnginePanel({
             )}
           </section>
         </div>
-      ) : (
+      ) : tab === "personal" ? (
         <div className="context-sections" aria-label="Personal Intelligence Memory">
           <form className="personal-trait-form" onSubmit={(e) => void addPersonalTrait(e)}>
             <select
@@ -282,6 +306,71 @@ export function ContextEnginePanel({
               })}
             </ul>
           )}
+        </div>
+      ) : (
+        <div className="context-sections" aria-label="OMNIS OS Brain State">
+          <section className="context-block" aria-label="Running Executions">
+            <header>
+              <span>Running Executions</span>
+              <b>{Array.isArray(osState?.running_executions) ? osState.running_executions.length : 0}</b>
+            </header>
+            {Array.isArray(osState?.running_executions) && osState.running_executions.length > 0 ? (
+              <ul className="context-mini-list">
+                {(osState.running_executions as Json[]).slice(0, 4).map((ex, i) => {
+                  const rec = asRec(ex);
+                  return <li key={`${String(rec.id ?? i)}`}><span>{String(rec.title ?? rec.id)} ({String(rec.state)})</span></li>;
+                })}
+              </ul>
+            ) : <small>No active background executions.</small>}
+          </section>
+
+          <section className="context-block" aria-label="Recent Files">
+            <header>
+              <span>Recent Files</span>
+              <b>{Array.isArray(osState?.recent_files) ? osState.recent_files.length : 0}</b>
+            </header>
+            {Array.isArray(osState?.recent_files) && osState.recent_files.length > 0 ? (
+              <ul className="context-mini-list">
+                {(osState.recent_files as Json[]).slice(0, 5).map((f, i) => {
+                  const rec = asRec(f);
+                  return <li key={`${String(rec.path ?? i)}`}><span>{String(rec.path)}</span></li>;
+                })}
+              </ul>
+            ) : <small>No recent repository files indexed yet.</small>}
+          </section>
+
+          <section className="context-block" aria-label="Recent Events">
+            <header>
+              <span>Recent Events</span>
+              <b>{Array.isArray(osState?.recent_events) ? osState.recent_events.length : 0}</b>
+            </header>
+            {Array.isArray(osState?.recent_events) && osState.recent_events.length > 0 ? (
+              <ul className="context-mini-list">
+                {(osState.recent_events as Json[]).slice(0, 4).map((ev, i) => {
+                  const rec = asRec(ev);
+                  return <li key={`${String(rec.id ?? i)}`}><span>{String(rec.event_type ?? "event")}</span></li>;
+                })}
+              </ul>
+            ) : <small>No recent runtime events.</small>}
+          </section>
+
+          <section className="context-block" aria-label="Recent Routing Decisions">
+            <header>
+              <span>Intent & Source Router</span>
+              <b>{routingHistory.length}</b>
+            </header>
+            {routingHistory.length > 0 ? (
+              <ul className="context-mini-list">
+                {routingHistory.slice(0, 5).map((r, i) => (
+                  <li key={`${String(r.id ?? i)}`}>
+                    <span>
+                      <b>{String(r.question_type)}</b>: {Array.isArray(r.queried_sources) ? (r.queried_sources as unknown[]).slice(0, 3).map(String).join(", ") : ""}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : <small>Send a prompt in Converse to inspect routing telemetry.</small>}
+          </section>
         </div>
       )}
     </aside>

@@ -717,3 +717,50 @@ def run_google_automation_now(
 ) -> dict:
     user_id = str((payload or {}).get("user_id", "desktop-user"))
     return request.app.state.google_suite.run_automation_rule(user_id, rule_id)
+
+
+# --- Unified Conversation Brain (Phases 1–6) ---
+@router.get("/conversation/state")
+def get_omnis_state_model(
+    request: Request,
+    user_id: str = "desktop-user",
+    project_id: str | None = None,
+    conversation_id: str | None = None,
+) -> dict:
+    return request.app.state.conversation_brain.build_state_model(
+        user_id, project_id=project_id, conversation_id=conversation_id,
+    )
+
+
+@router.get("/conversation/routing")
+def list_conversation_routing_decisions(
+    request: Request, user_id: str = "desktop-user", limit: int = 30,
+) -> list[dict]:
+    return request.app.state.database.list_conversation_routing_logs(user_id, limit=limit)
+
+
+@router.post("/conversation/classify")
+def classify_and_rank_prompt(request: Request, payload: dict) -> dict:
+    prompt = str(payload.get("message") or payload.get("prompt") or "").strip()
+    cls_res = request.app.state.conversation_brain.intent_router.classify(prompt)
+    rank_res = request.app.state.conversation_brain.context_router.rank(prompt, cls_res)
+    return {**cls_res, **rank_res}
+
+
+@router.get("/conversation/observations")
+def list_proactive_chat_observations(
+    request: Request, user_id: str = "desktop-user",
+) -> list[dict]:
+    return request.app.state.conversation_brain.list_observations(user_id)
+
+
+@router.post("/conversation/observations/{obs_id}/dismiss")
+def dismiss_proactive_chat_observation(
+    request: Request, obs_id: str, payload: dict | None = None,
+) -> dict:
+    body = payload or {}
+    user_id = str(body.get("user_id", "desktop-user"))
+    fp = body.get("state_fingerprint")
+    return request.app.state.conversation_brain.dismiss_observation(
+        user_id, obs_id, state_fingerprint=str(fp) if fp is not None else None,
+    )

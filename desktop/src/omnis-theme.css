@@ -302,3 +302,13 @@ code{background:#0a1626;border:1px solid var(--line);border-radius:4px;padding:1
 .google-item-row{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:12px}
 .google-inline-editor{display:grid;gap:8px;margin-top:8px;padding-top:8px;border-top:1px solid #1e3552}
 .google-inline-editor input,.google-inline-editor textarea{background:#07111f;color:#edf4ff;border:1px solid #355880;border-radius:7px;padding:7px 10px;font-size:12px}
+.chat-observations-strip{display:flex;flex-direction:column;gap:8px;padding:10px 14px;margin-bottom:8px;background:rgba(14,29,48,0.88);border:1px solid rgba(79,156,255,0.28);border-radius:12px}
+.chat-observations-header{display:flex;justify-content:space-between;align-items:center;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:#8ab4f8}
+.chat-observation-pill{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 10px;background:rgba(9,19,34,0.85);border:1px solid rgba(110,168,254,0.2);border-radius:9px;font-size:13px;color:#e6eefc}
+.chat-observation-pill.warn{border-color:rgba(245,158,11,0.45)}
+.chat-observation-actions{display:flex;gap:6px;flex-shrink:0}
+.chat-observation-actions button{font-size:11px;padding:4px 9px}
+.routing-pills-row{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 10px}
+.routing-pill{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:999px;font-size:11px;background:rgba(30,58,95,0.55);border:1px solid rgba(96,165,250,0.3);color:#cfe2ff}
+.routing-intent-pill{background:rgba(37,99,235,0.28);border-color:rgba(96,165,250,0.55);color:#eff6ff}
+.routing-live-pill{background:rgba(16,185,129,0.2);border-color:rgba(52,211,153,0.48);color:#bbf7d0}

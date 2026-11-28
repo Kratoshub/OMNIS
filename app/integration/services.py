@@ -871,10 +871,31 @@ class RequestPipeline:
                     "tasks": workflow["tasks"],
                 },
             )
+        brain = getattr(self, "_conversation_brain", None)
+        gathered_brain = (
+            brain.gather_ranked_context(
+                request.user_id,
+                request.message,
+                request_id=request.id,
+                project_id=request.project_id,
+                staged_attachments=attachments,
+            )
+            if brain is not None and not response_instruction
+            else None
+        )
+
         google_suite = getattr(self, "_google_suite", None)
+        is_google_mutation_or_route = bool(
+            re.search(
+                r"\b(?:schedule|reschedule|cancel|send|draft|create\s+(?:a\s+)?google\s+doc|append|add\s+(?:a\s+)?google\s+task|complete\s+(?:google\s+task)|traffic\s+to|route\s+from|commute\s+to|automate\s+google|sync\s+google|google\s+workspace\s+summary)\b",
+                request.message,
+                re.I,
+            )
+        )
         if (
             not response_instruction
             and google_suite is not None
+            and is_google_mutation_or_route
             and google_suite.can_handle_message(request.message)
         ):
             g_res = google_suite.execute_natural_command(request.user_id, request.message)
@@ -889,6 +910,11 @@ class RequestPipeline:
                 {
                     "confidence": 0.97,
                     "google_suite": g_res,
+                    **({
+                        "conversational_routing": gathered_brain["routing"],
+                        "omnis_state": gathered_brain["state_model"],
+                        "context_sources": gathered_brain["context_sources"],
+                    } if gathered_brain else {}),
                     "memories": [{
                         "id": "google-suite-live-state",
                         "kind": "memory",
@@ -904,6 +930,45 @@ class RequestPipeline:
                     },
                 },
             )
+
+        if (
+            not response_instruction
+            and brain is not None
+            and gathered_brain is not None
+            and brain.should_synthesize_directly(
+                request.message,
+                {
+                    "question_type": gathered_brain["routing"]["question_type"],
+                    "matched_intents": gathered_brain["routing"]["matched_intents"],
+                },
+            )
+        ):
+            brain_data = brain.synthesize_os_response(
+                request.user_id, request.message, gathered_brain,
+            )
+            msg = str(brain_data["message"])
+            if on_token is not None:
+                on_token(msg)
+            return AgentResponse(
+                request.id,
+                request.intent,
+                "ANSWERED",
+                msg,
+                {
+                    "confidence": 0.96,
+                    "memories": brain_data["memories"],
+                    "context_sources": brain_data["context_sources"],
+                    "conversational_routing": brain_data["conversational_routing"],
+                    "omnis_state": brain_data["omnis_state"],
+                    "verification": {
+                        "verification_passed": True,
+                        "verification_result": "verified",
+                        "risk_level": "low",
+                        "source": "capability_registry",
+                    },
+                },
+            )
+
         partner = getattr(self, "_proactive_partner", None)
         if (
             not response_instruction
@@ -925,6 +990,11 @@ class RequestPipeline:
                     "briefing": partner_data["briefing"],
                     "continuity": partner_data["continuity"],
                     "attention": partner_data["attention"],
+                    **({
+                        "conversational_routing": gathered_brain["routing"],
+                        "omnis_state": gathered_brain["state_model"],
+                        "context_sources": gathered_brain["context_sources"],
+                    } if gathered_brain else {}),
                     "verification": {
                         "verification_passed": True,
                         "verification_result": "verified",
@@ -1090,11 +1160,18 @@ class RequestPipeline:
         if request.intent == Intent.QUESTION:
             if capability_answer is not None:
                 capability_answer.data["question_type"] = QuestionType.IDENTITY.value
+                if gathered_brain is not None:
+                    capability_answer.data["conversational_routing"] = gathered_brain["routing"]
+                    capability_answer.data["omnis_state"] = gathered_brain["state_model"]
                 return capability_answer
-            return self._answer_question(
+            ans = self._answer_question(
                 request, context, question_type, on_token, conversation_history,
                 attachments, response_instruction,
             )
+            if gathered_brain is not None:
+                ans.data.setdefault("conversational_routing", gathered_brain["routing"])
+                ans.data.setdefault("omnis_state", gathered_brain["state_model"])
+            return ans
         if request.intent == Intent.CONTINUE_WORK:
             if not request.runtime_id:
                 raise IntegrationRequestError(

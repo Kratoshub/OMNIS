@@ -3,7 +3,7 @@ import {
   FormEvent, type KeyboardEvent, type ReactNode, useEffect, useRef, useState,
 } from "react";
 import { PageHeader } from "../components/Shell";
-import { type ChatAttachment, type ResponseInstruction } from "../api/client";
+import { api, type ChatAttachment, type ResponseInstruction } from "../api/client";
 import { useAppStore } from "../state/app-store";
 import "../chat.css";
 import "../interaction-controls.css";
@@ -24,6 +24,7 @@ export function ChatPage() {
   const [editingMessageId, setEditingMessageId] = useState<string>();
   const [showContextPanel, setShowContextPanel] = useState(true);
   const [contextRefreshKey, setContextRefreshKey] = useState(0);
+  const [observations, setObservations] = useState<Array<Record<string, unknown>>>([]);
   const messagesRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const shouldAutoScrollRef = useRef(true);
@@ -38,6 +39,26 @@ export function ChatPage() {
   useEffect(() => {
     void initializeConversations();
   }, [initializeConversations]);
+  useEffect(() => {
+    let active = true;
+    void api.chatObservations?.()
+      ?.then((items) => {
+        if (active && Array.isArray(items)) {
+          setObservations(items as Array<Record<string, unknown>>);
+        }
+      })
+      ?.catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [messages.length, contextRefreshKey]);
+  const dismissObservation = (obs: Record<string, unknown>) => {
+    const id = String(obs.id ?? "");
+    if (!id) return;
+    const fp = String(obs.state_fingerprint ?? "");
+    setObservations((prev) => prev.filter((item) => String(item.id ?? "") !== id));
+    void api.dismissChatObservation?.(id, fp)?.catch(() => {});
+  };
   useEffect(() => {
     // The command bar hands text over as ?ask=... — prefill only; the user presses Send.
     const ask = new URLSearchParams(window.location.search).get("ask");
@@ -292,13 +313,13 @@ export function ChatPage() {
             <h2>How can I help you today?</h2>
             <p>Ask OMNIS to explain your project, create a plan, or continue previous work.</p>
             <div className="suggestions">
+              <button onClick={() => setInput("What is happening right now?")}>What is happening right now?</button>
+              <button onClick={() => setInput("What should I focus on today?")}>What should I focus on today?</button>
               <button onClick={() => setInput("Give me my morning briefing")}>Morning briefing</button>
               <button onClick={() => setInput("Give me my Google workspace summary")}>Google workspace</button>
               <button onClick={() => setInput("Help me build my startup")}>Help me build my startup</button>
-              <button onClick={() => setInput("Build a SaaS product")}>Build a SaaS product</button>
               <button onClick={() => setInput("Explain my project")}>Explain my project</button>
               <button onClick={() => setInput("Show pending approvals")}>Show pending approvals</button>
-              <button onClick={() => setInput("Create a single HTML landing page")}>Create a single HTML page</button>
             </div>
           </div>}
           <AnimatePresence initial={false}>{messages.map((message) => <motion.div
@@ -341,6 +362,38 @@ export function ChatPage() {
           </motion.div>)}</AnimatePresence>
           {showScrollButton && <button className="scroll-latest" onClick={scrollToLatest} aria-label="Scroll to latest message">↓ Latest</button>}
         </div>
+        {observations.length > 0 && (
+          <section className="chat-observations-strip" aria-label="Proactive observations">
+            <div className="chat-observations-header">
+              <span>OMNIS Live Observations</span>
+              <small>{observations.length} active</small>
+            </div>
+            {observations.map((obs) => {
+              const id = String(obs.id ?? obs.message ?? "obs");
+              const msg = String(obs.message ?? "");
+              const askPrompt = String(obs.ask_prompt ?? msg);
+              const severity = String(obs.severity ?? "info");
+              return (
+                <div key={id} className={`chat-observation-pill ${severity}`}>
+                  <span>{msg}</span>
+                  <div className="chat-observation-actions">
+                    <button
+                      type="button"
+                      className="secondary-button"
+                      onClick={() => setInput(askPrompt)}
+                    >Ask</button>
+                    <button
+                      type="button"
+                      className="secondary-button"
+                      aria-label={`Dismiss observation: ${msg}`}
+                      onClick={() => dismissObservation(obs)}
+                    >Dismiss</button>
+                  </div>
+                </div>
+              );
+            })}
+          </section>
+        )}
         <form className="composer" onSubmit={submit}>
           {editingMessageId && <div className="editing-prompt">
             <span>Editing prompt — later messages will be replaced.</span>
@@ -623,9 +676,33 @@ function ResponseIntelligence({ trace }: { trace: Record<string, unknown> }) {
   const outputBudget = typeof trace.max_output_tokens === "number"
     ? trace.max_output_tokens
     : undefined;
+  const conversationalRouting = asRecord(trace.conversational_routing);
+  const queriedSources = Array.isArray(conversationalRouting?.queried_sources)
+    ? conversationalRouting.queried_sources.map(String)
+    : [];
+  const liveRefreshed = Array.isArray(conversationalRouting?.live_refreshed_sources)
+    ? conversationalRouting.live_refreshed_sources.map(String)
+    : [];
 
   return <section className="response-intelligence">
     <h3>How OMNIS reached this response</h3>
+    {conversationalRouting && (
+      <div className="routing-pills-row" aria-label="Conversational routing">
+        <span className="routing-pill routing-intent-pill">
+          Intent: <b>{String(conversationalRouting.question_type_label ?? conversationalRouting.question_type ?? "Classified")}</b>
+        </span>
+        {queriedSources.slice(0, 6).map((src) => (
+          <span key={src} className="routing-pill routing-source-pill">
+            {contextSourceLabel(src)}
+          </span>
+        ))}
+        {liveRefreshed.length > 0 && (
+          <span className="routing-pill routing-live-pill">
+            Live refreshed: <b>{liveRefreshed.join(", ")}</b>
+          </span>
+        )}
+      </div>
+    )}
     <div className="response-metrics">
       <span>Confidence <b>{confidence}</b></span>
       <span>Verification <b>{verificationLabel}</b></span>
@@ -701,8 +778,13 @@ function ResponseIntelligence({ trace }: { trace: Record<string, unknown> }) {
 function contextSourceLabel(kind: string): string {
   const labels: Record<string, string> = {
     memory: "Memory", attachment: "Attachment", project: "Project",
-    execution: "Execution", approval: "Approval", conversation: "Conversation",
-    repository_file: "Project file", symbol: "Project symbol",
+    current_project: "Current Project", active_mission: "Active Mission",
+    mission: "Mission", execution: "Execution", runtime_state: "Runtime State",
+    approval: "Approval", approvals: "Approvals", conversation: "Conversation",
+    chat_history: "Chat History", repository_file: "Project file", repository: "Repository",
+    symbol: "Project symbol", email: "Email", calendar: "Calendar", tasks: "Tasks",
+    contacts: "Contacts", personal_profile: "Personal Profile",
+    world_awareness: "World Awareness", local_system_state: "OS State", tools: "Tools",
   };
   return labels[kind] ?? kind.replace(/_/g, " ");
 }

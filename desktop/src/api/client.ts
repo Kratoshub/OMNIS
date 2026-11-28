@@ -328,6 +328,11 @@ export interface ApiClient {
   sessionContinuity(): Promise<Json>;
   attentionSignals(): Promise<Json>;
   simulateProactiveActivity(payload: Json): Promise<Json>;
+  omnisStateModel(projectId?: string, conversationId?: string): Promise<Json>;
+  conversationRoutingLogs(limit?: number): Promise<Json[]>;
+  classifyConversationPrompt(message: string, projectId?: string): Promise<Json>;
+  chatObservations(): Promise<Json[]>;
+  dismissChatObservation(obsId: string, stateFingerprint?: string): Promise<Json>;
   hybridStatus(): Promise<Json>;
   configureHybrid(payload: Json): Promise<Json>;
   previewHybridRedaction(prompt: string): Promise<Json>;
@@ -728,6 +733,22 @@ export const api: ApiClient = {
   simulateProactiveActivity: (payload) => post<Json>("/system/proactive/simulate-activity", {
     user_id: userId(), ...payload,
   }),
+  omnisStateModel: (projectId, conversationId) => {
+    const qs = new URLSearchParams({ user_id: userId() });
+    if (projectId) qs.set("project_id", projectId);
+    if (conversationId) qs.set("conversation_id", conversationId);
+    return get<Json>(`/system/conversation/state?${qs.toString()}`);
+  },
+  conversationRoutingLogs: (limit = 20) =>
+    get<Json[]>(`/system/conversation/routing?user_id=${encodeURIComponent(userId())}&limit=${limit}`),
+  classifyConversationPrompt: (message, projectId) => post<Json>("/system/conversation/classify", {
+    user_id: userId(), message, project_id: projectId,
+  }),
+  chatObservations: () => get<Json[]>(`/system/conversation/observations?user_id=${encodeURIComponent(userId())}`),
+  dismissChatObservation: (obsId, stateFingerprint = "") => post<Json>(
+    `/system/conversation/observations/${encodeURIComponent(obsId)}/dismiss`,
+    { user_id: userId(), state_fingerprint: stateFingerprint },
+  ),
   hybridStatus: () => get<Json>("/system/hybrid"),
   configureHybrid: (payload) => request<Json>("/system/hybrid", {
     method: "PUT", headers: { "Content-Type": "application/json" },

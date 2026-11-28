@@ -543,6 +543,20 @@ class SQLiteDatabase:
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS conversation_routing_log (
+                    id TEXT PRIMARY KEY,
+                    request_id TEXT,
+                    user_id TEXT NOT NULL,
+                    prompt TEXT NOT NULL,
+                    question_type TEXT NOT NULL,
+                    matched_intents TEXT NOT NULL DEFAULT '[]',
+                    ranked_sources TEXT NOT NULL DEFAULT '[]',
+                    queried_sources TEXT NOT NULL DEFAULT '[]',
+                    live_refreshed_sources TEXT NOT NULL DEFAULT '[]',
+                    created_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_conversation_routing_user
+                    ON conversation_routing_log(user_id, created_at DESC);
                 CREATE INDEX IF NOT EXISTS idx_knowledge_graph_entities
                     ON knowledge_graph_entities(user_id, entity_type, entity_id);
                 CREATE INDEX IF NOT EXISTS idx_knowledge_graph_edges_source
@@ -4119,6 +4133,70 @@ class SQLiteDatabase:
             account_picture="",
             last_synced_at=None,
         )
+
+    def insert_conversation_routing_log(
+        self,
+        *,
+        routing_id: str,
+        request_id: str | None,
+        user_id: str,
+        prompt: str,
+        question_type: str,
+        matched_intents: list[str],
+        ranked_sources: list[dict],
+        queried_sources: list[str],
+        live_refreshed_sources: list[str],
+    ) -> dict:
+        now_iso = datetime.now(UTC).isoformat(timespec="seconds")
+        with self._lock, self._db():
+            self._db().execute(
+                """INSERT INTO conversation_routing_log(
+                   id, request_id, user_id, prompt, question_type,
+                   matched_intents, ranked_sources, queried_sources,
+                   live_refreshed_sources, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    routing_id,
+                    request_id,
+                    user_id,
+                    prompt[:2000],
+                    question_type,
+                    json.dumps(matched_intents),
+                    json.dumps(ranked_sources),
+                    json.dumps(queried_sources),
+                    json.dumps(live_refreshed_sources),
+                    now_iso,
+                ),
+            )
+        return {
+            "id": routing_id,
+            "request_id": request_id,
+            "user_id": user_id,
+            "prompt": prompt,
+            "question_type": question_type,
+            "matched_intents": matched_intents,
+            "ranked_sources": ranked_sources,
+            "queried_sources": queried_sources,
+            "live_refreshed_sources": live_refreshed_sources,
+            "created_at": now_iso,
+        }
+
+    def list_conversation_routing_logs(self, user_id: str, limit: int = 30) -> list[dict]:
+        rows = self._db().execute(
+            """SELECT * FROM conversation_routing_log
+               WHERE user_id=? ORDER BY created_at DESC, rowid DESC LIMIT ?""",
+            (user_id, max(1, min(limit, 200))),
+        ).fetchall()
+        return [
+            {
+                **dict(r),
+                "matched_intents": json.loads(r["matched_intents"] or "[]"),
+                "ranked_sources": json.loads(r["ranked_sources"] or "[]"),
+                "queried_sources": json.loads(r["queried_sources"] or "[]"),
+                "live_refreshed_sources": json.loads(r["live_refreshed_sources"] or "[]"),
+            }
+            for r in rows
+        ]
 
     def upsert_google_item(
         self,

@@ -20,6 +20,7 @@ from app.coding.repositories import SQLiteCodingRepository
 from app.coding.services import CodingAgent
 from app.coding.verified import VerifiedCodingWorkflow
 from app.cognition import CognitiveArchitecture
+from app.cognition.conversation_brain import ConversationBrain
 from app.cognition.proactive import PersonalProfileService, ProactiveNudgeService
 from app.cognition.proactive_partner import ProactiveIntelligenceEngine
 from app.cognition.unified_orchestrator import LiveContextInspector, UnifiedWorkspaceOrchestrator
@@ -474,9 +475,25 @@ async def lifespan(app: FastAPI):
         personal_profile=app.state.personal_profile,
         google_suite=app.state.google_suite,
     )
+    app.state.conversation_brain = ConversationBrain(
+        database=database,
+        projects=app.state.project_service,
+        missions=app.state.mission_service,
+        tasks=TaskService(database),
+        memory=app.state.memory_service,
+        personal_profile=app.state.personal_profile,
+        proactive_partner=app.state.proactive_partner,
+        google_suite=app.state.google_suite,
+        project_watcher=app.state.project_watcher,
+        mcp_bridge=app.state.mcp_bridge,
+        tool_registry=app.state.tool_registry,
+        world_awareness=app.state.world_awareness,
+        event_bus=app.state.event_bus,
+    )
     integration_pipeline._unified_orchestrator = app.state.unified_orchestrator
     integration_pipeline._proactive_partner = app.state.proactive_partner
     integration_pipeline._google_suite = app.state.google_suite
+    integration_pipeline._conversation_brain = app.state.conversation_brain
     app.state.omnis_agent = OmnisAgent(
         AgentCoordinator(
             SQLiteRequestRepository(database), integration_pipeline,
