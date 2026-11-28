@@ -33,6 +33,7 @@ export function ContextEnginePanel({
   const [snapshot, setSnapshot] = useState<Rec | null>(null);
   const [osState, setOsState] = useState<Rec | null>(null);
   const [routingHistory, setRoutingHistory] = useState<Rec[]>([]);
+  const [entityNodes, setEntityNodes] = useState<Rec[]>([]);
   const [tab, setTab] = useState<"context" | "personal" | "brain">("context");
   const [traitCategory, setTraitCategory] = useState("goal");
   const [traitKey, setTraitKey] = useState("");
@@ -56,6 +57,11 @@ export function ContextEnginePanel({
       } else if (routeRes && typeof routeRes === "object") {
         const items = asRec(routeRes).routing_decisions;
         if (Array.isArray(items)) setRoutingHistory(items.map(asRec));
+      }
+      const entRes = await api.conversationEntities?.();
+      if (entRes && typeof entRes === "object") {
+        const list = asRec(entRes).entities;
+        if (Array.isArray(list)) setEntityNodes(list.map(asRec));
       }
     } catch {
       /* fallback when mocked */
@@ -352,6 +358,24 @@ export function ContextEnginePanel({
                 })}
               </ul>
             ) : <small>No recent runtime events.</small>}
+          </section>
+
+          <section className="context-block" aria-label="Cross-Source Entity Graph">
+            <header>
+              <span>Person & Project Graph</span>
+              <b>{entityNodes.length}</b>
+            </header>
+            {entityNodes.length > 0 ? (
+              <ul className="context-mini-list">
+                {entityNodes.slice(0, 5).map((ent, i) => (
+                  <li key={`${String(ent.id ?? i)}`}>
+                    <span>
+                      <b>{String(ent.name)}</b> ({Number(ent.linked_sources_count ?? 1)} sources linked)
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : <small>Connect Gmail/Calendar to link contacts across docs & missions.</small>}
           </section>
 
           <section className="context-block" aria-label="Recent Routing Decisions">

@@ -36,6 +36,9 @@ def test_phase1_intent_router_and_phase2_16_source_context_router():
         ("What is happening right now?", "os_state", "local_system_state"),
         ("What should I focus on today?", "mixed_query", "active_mission"),
         ("Check my emails and my calendar meetings today", "mixed_query", "email"),
+        ("Have I heard back from anyone yet?", "email", "email"),
+        ("Am I double booked this afternoon?", "calendar", "calendar"),
+        ("What is on my plate this week?", "tasks", "tasks"),
     ]
     for prompt, expected_qtype, expected_queried_source in cases:
         classified = intent_router.classify(prompt)
@@ -47,6 +50,22 @@ def test_phase1_intent_router_and_phase2_16_source_context_router():
         assert expected_queried_source in routed["queried_sources"], (
             f"Expected {expected_queried_source} in {routed['queried_sources']} for {prompt}"
         )
+
+    # Verify Entity-Aware Semantic Disambiguation ("Did Maya get back to me about Friday?")
+    maya_entity = [{"id": "person:maya@sequoia.example", "kind": "person", "name": "Maya", "email": "maya@sequoia.example"}]
+    implicit_cls = intent_router.classify(
+        "Did Maya get back to me about Friday?",
+        entity_matches=maya_entity,
+    )
+    assert implicit_cls["question_type"] == "mixed_query"
+    assert implicit_cls["disambiguation_mode"] == "semantic_entity_hybrid"
+    assert "email" in implicit_cls["matched_intents"]
+    assert "calendar" in implicit_cls["matched_intents"]
+    implicit_ranked = source_router.rank(
+        "Did Maya get back to me about Friday?", implicit_cls, entity_matches=maya_entity,
+    )
+    for src in ("email", "calendar", "contacts"):
+        assert src in implicit_ranked["queried_sources"]
 
 
 def test_phases_3_to_6_live_os_conversation_brain_end_to_end(tmp_path: Path, monkeypatch):
@@ -279,6 +298,56 @@ def test_phases_3_to_6_live_os_conversation_brain_end_to_end(tmp_path: Path, mon
             logged_qtypes = [entry["question_type"] for entry in logs]
             for expected in ("email", "calendar", "approvals", "projects", "os_state", "mixed_query"):
                 assert expected in logged_qtypes
+
+            # Cross-Source Entity Graph & "Prep me for my call with Maya" + "Did Maya get back to me about Friday?"
+            entities = client.get("/system/conversation/entities", params={"user_id": uid}).json()
+            assert any(e["email"] == "maya@sequoia.example" for e in entities["entities"])
+            dossier = client.get(
+                "/system/conversation/entities/dossier",
+                params={"user_id": uid, "query": "Maya"},
+            ).json()
+            assert dossier["found"] is True
+            assert len(dossier["entity"]["emails"]) >= 1
+            assert len(dossier["entity"]["calendar_events"]) >= 1
+            assert len(dossier["entity"]["drive_files"]) >= 1
+            assert len(dossier["entity"]["missions"]) >= 1
+
+            r_maya_friday = client.post(
+                "/experience/requests",
+                json={"user_id": uid, "project_id": proj_core["id"], "message": "Did Maya get back to me about Friday?"},
+            ).json()
+            assert r_maya_friday["data"]["conversational_routing"]["disambiguation_mode"] == "semantic_entity_hybrid"
+            assert "Action Required: Production Rollout Signoff" in r_maya_friday["message"]
+
+            r_prep_maya = client.post(
+                "/experience/requests",
+                json={"user_id": uid, "project_id": proj_core["id"], "message": "Prep me for my call with Maya"},
+            ).json()
+            assert "Cross-Source Briefing: Maya" in r_prep_maya["message"]
+            assert "Live Series A Architecture Review" in r_prep_maya["message"]
+            assert "OMNIS Live Engineering Roadmap" in r_prep_maya["message"]
+            assert "Launch Personal OS v2" in r_prep_maya["message"]
+            action_kinds = {a["action_kind"] for a in r_prep_maya["data"]["conversational_actions"]}
+            assert "gmail_reply" in action_kinds
+            assert "approve_item" in action_kinds
+
+            # Approval-gated Inline Gmail Reply Proposal -> Approve & Send
+            staged_reply = client.post(
+                "/system/google/gmail/reply-proposal",
+                json={
+                    "user_id": uid,
+                    "to": "maya@sequoia.example",
+                    "subject": "Re: Action Required: Production Rollout Signoff",
+                    "body": "Signed off and ready for Friday!",
+                    "thread_id": "th-1",
+                },
+            ).json()
+            assert staged_reply["state"] == "AWAITING_APPROVAL"
+            approved_reply = client.post(
+                f"/system/google/actions/{staged_reply['id']}/approve",
+                json={"user_id": uid},
+            ).json()
+            assert approved_reply["state"] == "EXECUTED"
     finally:
         server.shutdown()
         get_settings.cache_clear()

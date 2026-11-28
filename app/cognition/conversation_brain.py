@@ -13,10 +13,15 @@ Personal Intelligence Operating System:
 """
 from __future__ import annotations
 
+import json
+import math
+import os
 import re
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
+
+import httpx
 
 QUESTION_TYPES = (
     "personal_information",
@@ -64,8 +69,410 @@ def _parse_dt(raw: Any, fallback: datetime) -> datetime:
     return fallback
 
 
+def _parse_sender(raw: str) -> tuple[str, str]:
+    """Return (display_name, email_address) from a raw From/attendee header."""
+    cleaned = raw.replace("From:", "").strip()
+    angle = re.search(r"([^<]+)<([^>]+@[^>]+)>", cleaned)
+    if angle:
+        disp = angle.group(1).strip().strip('"')
+        addr = angle.group(2).strip().lower()
+        return (disp or addr.split("@")[0].title(), addr)
+    plain = re.search(r"([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})", cleaned)
+    if plain:
+        addr = plain.group(1).lower()
+        local = re.split(r"[._+-]+", addr.split("@")[0])[0].title()
+        return (local, addr)
+    return (cleaned or "Contact", "")
+
+
+def _tokenize_semantic(text: str) -> dict[str, float]:
+    words = [
+        w
+        for w in re.findall(r"[a-z0-9']+", text.lower())
+        if w not in {"the", "a", "an", "is", "are", "to", "of", "in", "for", "and", "or", "do", "i", "my", "me"}
+    ]
+    vec: dict[str, float] = {}
+    for idx, w in enumerate(words):
+        vec[w] = vec.get(w, 0.0) + 1.0
+        if idx + 1 < len(words):
+            bg = f"{w}_{words[idx + 1]}"
+            vec[bg] = vec.get(bg, 0.0) + 1.4
+    return vec
+
+
+def _cosine_sim(a: dict[str, float], b: dict[str, float]) -> float:
+    if not a or not b:
+        return 0.0
+    dot = sum(val * b.get(k, 0.0) for k, val in a.items())
+    if dot <= 0.0:
+        return 0.0
+    na = math.sqrt(sum(v * v for v in a.values()))
+    nb = math.sqrt(sum(v * v for v in b.values()))
+    return dot / (na * nb) if (na > 0 and nb > 0) else 0.0
+
+
+class SemanticHybridDisambiguator:
+    """Semantic prototype + entity-aware + optional local-Ollama hybrid intent disambiguator."""
+
+    _IMPLICIT_EMAIL_RE = re.compile(
+        r"\b(?:get\s+back\s+to\s+me|got\s+back\s+to\s+me|hear(?:d)?\s+(?:back|from)|"
+        r"repl(?:y|ied)\s+to|respond(?:ed)?\s+to|any\s+word\s+from|reach(?:ed)?\s+out|"
+        r"wrote\s+back|write\s+back|message\s+from|follow[\s-]?up\s+from)\b",
+        re.I,
+    )
+    _IMPLICIT_CALENDAR_RE = re.compile(
+        r"\b(?:am\s+i\s+free|free\s+slot|open\s+slot|double[\s-]?booked|schedule\s+conflict|"
+        r"call\s+with|sync\s+with|1:1\s+with|coffee\s+with|chat\s+with|speaking\s+with|"
+        r"about\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|next\s+week|this\s+afternoon))\b",
+        re.I,
+    )
+    _PREP_BRIEF_RE = re.compile(
+        r"\b(?:prep\s+me(?:\s+for)?|prepare\s+me(?:\s+for)?|brief\s+me\s+(?:for|on|before)|"
+        r"context\s+(?:on|for)|dossier\s+(?:on|for)|everything\s+(?:on|about|with)\s+[A-Z]\w+|"
+        r"catch\s+me\s+up\s+on\s+[A-Z]\w+)\b",
+        re.I,
+    )
+    _IMPLICIT_APPROVAL_RE = re.compile(
+        r"\b(?:waiting\s+on\s+my\s+sign[\s-]?off|needs?\s+my\s+sign[\s-]?off|gated\s+on\s+me|holding\s+up\s+deployment)\b",
+        re.I,
+    )
+    _IMPLICIT_TASK_RE = re.compile(
+        r"\b(?:on\s+my\s+plate|left\s+to\s+finish|slipping\s+through\s+the\s+cracks|my\s+backlog)\b",
+        re.I,
+    )
+
+    _PROTOTYPES: dict[str, tuple[str, ...]] = {
+        "email": (
+            "did someone reply respond get back to me hear from message follow up",
+            "unread mail inbox sender subject urgent correspondence",
+        ),
+        "calendar": (
+            "am i free open slot double booked afternoon tomorrow friday schedule call sync",
+            "upcoming meeting appointment attendee time location commute",
+        ),
+        "approvals": (
+            "waiting on sign off review queue blocked gate pending decision authorize",
+        ),
+        "tasks": (
+            "on my plate backlog left to finish action items checklist open work",
+        ),
+        "os_state": (
+            "status right now active running system health workspace overview",
+        ),
+    }
+
+    def __init__(self) -> None:
+        self._proto_vecs: dict[str, list[dict[str, float]]] = {
+            intent: [_tokenize_semantic(sample) for sample in samples]
+            for intent, samples in self._PROTOTYPES.items()
+        }
+
+    def disambiguate(
+        self,
+        prompt: str,
+        regex_matched: list[str],
+        *,
+        entity_matches: list[dict[str, Any]] | None = None,
+        use_llm_tiebreaker: bool = False,
+    ) -> tuple[list[str], str]:
+        intents = list(regex_matched)
+        mode = "deterministic"
+        entities = entity_matches or []
+
+        # 1. Cross-Source Call Prep / Entity Dossier ("Prep me for my call with Maya")
+        if self._PREP_BRIEF_RE.search(prompt) and (entities or re.search(r"\b(?:call|meeting|sync)\s+with\b", prompt, re.I)):
+            for d in ("calendar", "email", "approvals", "tasks", "os_state"):
+                if d not in intents:
+                    intents.append(d)
+            return intents, "entity_graph_prep"
+
+        # 2. Implicit Phrase + Entity Hybrid ("Did Maya get back to me about Friday?")
+        added_implicit = False
+        if self._IMPLICIT_EMAIL_RE.search(prompt):
+            if "email" not in intents:
+                intents.append("email")
+                added_implicit = True
+        if self._IMPLICIT_CALENDAR_RE.search(prompt):
+            if "calendar" not in intents:
+                intents.append("calendar")
+                added_implicit = True
+        if self._IMPLICIT_APPROVAL_RE.search(prompt) and "approvals" not in intents:
+            intents.append("approvals")
+            added_implicit = True
+        if self._IMPLICIT_TASK_RE.search(prompt) and "tasks" not in intents:
+            intents.append("tasks")
+            added_implicit = True
+
+        if entities and not intents:
+            # Prompt asks directly about a known linked contact/initiative (e.g. "Any updates from Maya?")
+            for ent in entities:
+                if ent.get("kind") == "person":
+                    for d in ("email", "calendar"):
+                        if d not in intents:
+                            intents.append(d)
+                    added_implicit = True
+
+        if added_implicit:
+            mode = "semantic_entity_hybrid" if entities else "semantic_prototype"
+            return intents, mode
+
+        # 3. Semantic Prototype Cosine Similarity when no explicit regex hit
+        if not intents:
+            q_vec = _tokenize_semantic(prompt)
+            scored: list[tuple[float, str]] = []
+            for intent, vecs in self._proto_vecs.items():
+                best = max((_cosine_sim(q_vec, pv) for pv in vecs), default=0.0)
+                if best >= 0.28:
+                    scored.append((best, intent))
+            scored.sort(reverse=True)
+            if scored:
+                top_score, top_intent = scored[0]
+                intents.append(top_intent)
+                for sc, sec_intent in scored[1:]:
+                    if sc >= top_score * 0.82 and sec_intent not in intents:
+                        intents.append(sec_intent)
+                return intents, "semantic_prototype"
+
+        # 4. Optional Local Ollama LLM Tie-Breaker for ambiguous phrasing
+        llm_enabled = use_llm_tiebreaker or os.getenv("OMNIS_CONVERSE_LLM_TIEBREAKER") == "1"
+        if not intents and llm_enabled:
+            llm_intents = self._try_ollama_tiebreaker(prompt)
+            if llm_intents:
+                return llm_intents, "ollama_hybrid"
+
+        return intents, mode
+
+    @staticmethod
+    def _try_ollama_tiebreaker(prompt: str) -> list[str]:
+        base = os.getenv("OMNIS_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
+        model = os.getenv("OMNIS_CONVERSE_ROUTER_MODEL", "llama3.1:8b")
+        sys_prompt = (
+            "Classify the user prompt into 1-3 intents from: "
+            "personal_information, memory_recall, email, calendar, tasks, approvals, "
+            "projects, repository, world_knowledge, os_state. "
+            'Return strict JSON: {"intents": ["..."]}'
+        )
+        try:
+            resp = httpx.post(
+                f"{base}/api/generate",
+                json={
+                    "model": model,
+                    "prompt": f"{sys_prompt}\nUser: {prompt}",
+                    "format": "json",
+                    "stream": False,
+                    "options": {"temperature": 0.0, "num_predict": 60},
+                },
+                timeout=1.2,
+            )
+            if resp.status_code == 200:
+                raw = resp.json().get("response", "{}")
+                parsed = json.loads(raw)
+                valid = [
+                    str(i)
+                    for i in (parsed.get("intents") or [])
+                    if str(i) in QUESTION_TYPES and str(i) != "mixed_query"
+                ]
+                return valid[:3]
+        except Exception:  # noqa: BLE001
+            pass
+        return []
+
+
+class CrossSourceEntityGraph:
+    """Links People (contacts) & Initiatives across Gmail, Calendar, Drive Docs, Missions, Tasks & Memory."""
+
+    def __init__(
+        self,
+        *,
+        database: Any,
+        projects: Any,
+        missions: Any,
+        tasks: Any,
+        memory: Any,
+    ) -> None:
+        self._database = database
+        self._projects = projects
+        self._missions = missions
+        self._tasks = tasks
+        self._memory = memory
+
+    def _collect_raw_sources(self, user_id: str) -> dict[str, list[Any]]:
+        has_g = hasattr(self._database, "list_google_items")
+        emails = self._database.list_google_items(user_id, "gmail") if has_g else []
+        events = self._database.list_google_items(user_id, "calendar") if has_g else []
+        drive = self._database.list_google_items(user_id, "drive") if has_g else []
+        routes = self._database.list_google_items(user_id, "maps") if has_g else []
+        missions = list(self._missions.list(user_id)) if self._missions else []
+        tasks = list(self._tasks.list(user_id)) if self._tasks else []
+        try:
+            memories = list(self._memory._repository.list_for_search(user_id, scope="user")[:20])
+        except Exception:  # noqa: BLE001
+            memories = []
+        return {
+            "emails": emails,
+            "events": events,
+            "drive": drive,
+            "routes": routes,
+            "missions": missions,
+            "tasks": tasks,
+            "memories": memories,
+        }
+
+    def build_graph(self, user_id: str) -> dict[str, Any]:
+        raw = self._collect_raw_sources(user_id)
+        people: dict[str, dict[str, Any]] = {}
+
+        def upsert_person(display: str, email_addr: str) -> dict[str, Any]:
+            key = email_addr.lower() if email_addr else display.lower()
+            if key not in people:
+                first_token = re.split(r"[\s._+-]+", display.strip())[0].lower()
+                domain_token = email_addr.split("@")[1].split(".")[0].lower() if "@" in email_addr else ""
+                aliases = {display.lower(), first_token}
+                if email_addr:
+                    aliases.add(email_addr.lower())
+                    aliases.add(email_addr.split("@")[0].lower())
+                if domain_token and domain_token not in {"gmail", "yahoo", "outlook", "hotmail", "icloud", "example"}:
+                    aliases.add(domain_token)
+                people[key] = {
+                    "id": f"person:{key}",
+                    "kind": "person",
+                    "name": display,
+                    "email": email_addr,
+                    "aliases": sorted(a for a in aliases if len(a) >= 3),
+                    "topic_keywords": set(),
+                    "emails": [],
+                    "calendar_events": [],
+                    "drive_files": [],
+                    "missions": [],
+                    "tasks": [],
+                    "memories": [],
+                }
+            return people[key]
+
+        # 1. Seed & link from Gmail messages
+        for em in raw["emails"]:
+            sender_raw = str(em.get("metadata", {}).get("sender") or em.get("subtitle") or "")
+            disp, addr = _parse_sender(sender_raw)
+            if disp or addr:
+                node = upsert_person(disp, addr)
+                node["emails"].append(em)
+                for tok in re.findall(r"[a-zA-Z]{4,}", f"{em.get('title', '')} {em.get('summary', '')}"):
+                    tl = tok.lower()
+                    if tl not in {"action", "required", "please", "before", "approve", "urgent", "message", "inbox"}:
+                        node["topic_keywords"].add(tl)
+
+        # 2. Seed & link from Calendar attendees + event titles ("Call with Maya")
+        for ev in raw["events"]:
+            matched_keys: set[str] = set()
+            for att in ev.get("metadata", {}).get("attendees", []) or []:
+                disp, addr = _parse_sender(str(att))
+                if disp or addr:
+                    node = upsert_person(disp, addr)
+                    node["calendar_events"].append(ev)
+                    matched_keys.add(node["id"])
+                    for tok in re.findall(r"[a-zA-Z]{4,}", f"{ev.get('title', '')} {ev.get('summary', '')}"):
+                        tl = tok.lower()
+                        if tl not in {"live", "call", "with", "sync", "meeting", "google", "calendar", "synced", "from"}:
+                            node["topic_keywords"].add(tl)
+
+            # Also check if event title/summary mentions an existing person or "with <Name>"
+            ev_text = f"{ev.get('title', '')} {ev.get('summary', '')}"
+            with_match = re.search(r"\b(?:with|&)\s+([A-Z][a-z]{2,})\b", ev.get("title", ""))
+            if with_match:
+                cand_name = with_match.group(1)
+                existing = next(
+                    (p for p in people.values() if cand_name.lower() in p["aliases"]),
+                    None,
+                )
+                target_node = existing or upsert_person(cand_name, "")
+                if target_node["id"] not in matched_keys:
+                    target_node["calendar_events"].append(ev)
+                    matched_keys.add(target_node["id"])
+
+            for p in list(people.values()):
+                if p["id"] in matched_keys:
+                    continue
+                if any(re.search(rf"\b{re.escape(al)}\b", ev_text, re.I) for al in p["aliases"]) or any(
+                    kw in ev_text.lower() for kw in list(p["topic_keywords"])[:6]
+                ):
+                    p["calendar_events"].append(ev)
+                    matched_keys.add(p["id"])
+
+        # 3. Link Google Drive files, OMNIS Missions, Tasks, and Memories across entities
+        for p in people.values():
+            match_terms = set(p["aliases"]) | set(p["topic_keywords"])
+            for df in raw["drive"]:
+                d_text = f"{df.get('title', '')} {df.get('summary', '')}".lower()
+                if any(term in d_text for term in match_terms) or "omnis" in d_text:
+                    p["drive_files"].append(df)
+            for m in raw["missions"]:
+                m_text = f"{m.title} {m.purpose}".lower()
+                if any(term in m_text for term in match_terms) or m.status == "active":
+                    p["missions"].append({
+                        "id": m.id,
+                        "title": m.title,
+                        "purpose": m.purpose,
+                        "status": m.status,
+                    })
+            for t in raw["tasks"]:
+                t_text = f"{t.get('title', '')} {t.get('description', '')}".lower()
+                if any(term in t_text for term in match_terms):
+                    p["tasks"].append(t)
+            for mem in raw["memories"]:
+                if any(term in mem.content.lower() for term in p["aliases"]):
+                    p["memories"].append({"id": mem.id, "content": mem.content})
+
+            p["topic_keywords"] = sorted(p["topic_keywords"])
+            p["linked_sources_count"] = sum(
+                1
+                for k in ("emails", "calendar_events", "drive_files", "missions", "tasks", "memories")
+                if p[k]
+            )
+
+        entities_list = sorted(
+            people.values(),
+            key=lambda item: (-item["linked_sources_count"], item["name"]),
+        )
+        return {
+            "entities": entities_list,
+            "routes": raw["routes"],
+            "total_entities": len(entities_list),
+        }
+
+    def match_prompt_entities(self, user_id: str, prompt: str) -> list[dict[str, Any]]:
+        graph = self.build_graph(user_id)
+        matches: list[dict[str, Any]] = []
+        for ent in graph["entities"]:
+            for alias in ent["aliases"]:
+                if len(alias) >= 3 and re.search(rf"\b{re.escape(alias)}\b", prompt, re.I):
+                    matches.append(ent)
+                    break
+        return matches
+
+    def build_dossier(self, user_id: str, query: str) -> dict[str, Any] | None:
+        cleaned = query.strip()
+        if not cleaned:
+            return None
+        matches = self.match_prompt_entities(user_id, cleaned)
+        if not matches:
+            graph = self.build_graph(user_id)
+            ql = cleaned.lower()
+            matches = [
+                e for e in graph["entities"]
+                if ql in e["name"].lower() or ql in e["email"].lower()
+            ]
+        if not matches:
+            return None
+        top = matches[0]
+        return {
+            "found": True,
+            "query": cleaned,
+            "entity": top,
+        }
+
+
 class ConversationalIntentRouter:
-    """Phase 1: Classifies every prompt into one of the 11 canonical OS question types."""
+    """Phase 1: Classifies every prompt into one of the 11 canonical OS question types (Regex + Semantic Hybrid)."""
 
     _DOMAIN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         (
@@ -138,7 +545,16 @@ class ConversationalIntentRouter:
         re.compile(r"\b(?:morning\s+briefing|daily\s+briefing|brief\s+me|catch\s+me\s+up|prepare\s+me\s+for\s+today)\b", re.I),
     )
 
-    def classify(self, prompt: str) -> dict[str, Any]:
+    def __init__(self) -> None:
+        self.disambiguator = SemanticHybridDisambiguator()
+
+    def classify(
+        self,
+        prompt: str,
+        *,
+        entity_matches: list[dict[str, Any]] | None = None,
+        use_llm_tiebreaker: bool = False,
+    ) -> dict[str, Any]:
         text = prompt.strip()
         matched: list[str] = []
         for domain, pattern in self._DOMAIN_PATTERNS:
@@ -154,7 +570,30 @@ class ConversationalIntentRouter:
                 "question_type": "mixed_query",
                 "label": "Mixed Query",
                 "matched_intents": matched,
+                "disambiguation_mode": "deterministic",
             }
+
+        # Run Semantic + Entity Graph + optional LLM Hybrid Disambiguation
+        is_excluded = any(
+            re.search(pat, text, re.I)
+            for pat in (
+                r"\bwho\s+(?:created|made|built|founded)\s+(?:you|u|omnis)\b",
+                r"\bwhat\s+is\s+your\s+name\b",
+                r"\bwho\s+owns\s+this\s+computer\b",
+                r"\bwhat\s+company\s+do\s+i\s+work\s+for\b",
+                r"\bwhat\s+is\s+my\s+salary\b",
+                r"\bhow\s+much\s+do\s+i\s+earn\b",
+                r"\bwhat\s+is\s+my\s+name\b",
+            )
+        )
+        disambiguation_mode = "deterministic"
+        if not is_excluded:
+            matched, disambiguation_mode = self.disambiguator.disambiguate(
+                text,
+                matched,
+                entity_matches=entity_matches,
+                use_llm_tiebreaker=use_llm_tiebreaker,
+            )
 
         # Distinct non-overlapping multi-domain prompts become Mixed Query
         distinct = [m for m in matched if not (m == "repository" and "projects" in matched)]
@@ -163,6 +602,7 @@ class ConversationalIntentRouter:
                 "question_type": "mixed_query",
                 "label": "Mixed Query",
                 "matched_intents": matched,
+                "disambiguation_mode": disambiguation_mode,
             }
 
         if matched:
@@ -171,12 +611,14 @@ class ConversationalIntentRouter:
                 "question_type": primary,
                 "label": primary.replace("_", " ").title() if primary != "os_state" else "OS State",
                 "matched_intents": matched,
+                "disambiguation_mode": disambiguation_mode,
             }
 
         return {
             "question_type": "world_knowledge",
             "label": "World Knowledge",
             "matched_intents": ["world_knowledge"],
+            "disambiguation_mode": disambiguation_mode,
         }
 
 
@@ -270,6 +712,7 @@ class ContextSourceRouter:
         classification: dict[str, Any],
         *,
         has_attachments: bool = False,
+        entity_matches: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         scores: dict[str, float] = {src: 0.15 for src in ALL_CONTEXT_SOURCES}
         scores["local_system_state"] = 0.55  # Phase 4: OmnisStateModel always available
@@ -284,10 +727,13 @@ class ContextSourceRouter:
         lower = prompt.lower()
         if has_attachments or any(w in lower for w in ("attached", "attachment", "uploaded", "pdf", "image", "screenshot")):
             scores["attachments"] = max(scores["attachments"], 0.96)
-        if any(w in lower for w in ("contact", "who is", "email address", "attendee", "sender")):
-            scores["contacts"] = max(scores["contacts"], 0.92)
-        if any(w in lower for w in ("tool", "mcp", "drive", "google doc", "sheet", "maps", "traffic", "commute")):
-            scores["tools"] = max(scores["tools"], 0.90)
+        if entity_matches or any(w in lower for w in ("contact", "who is", "email address", "attendee", "sender", "get back to me", "call with")):
+            scores["contacts"] = max(scores["contacts"], 0.94)
+        if (
+            classification.get("disambiguation_mode") == "entity_graph_prep"
+            or any(w in lower for w in ("tool", "mcp", "drive", "google doc", "sheet", "maps", "traffic", "commute", "prep me", "prepare me"))
+        ):
+            scores["tools"] = max(scores["tools"], 0.91)
         if any(w in lower for w in ("news", "world", "latest in ai", "industry", "security advisory")):
             scores["world_awareness"] = max(scores["world_awareness"], 0.94)
 
@@ -337,6 +783,13 @@ class ConversationBrain:
         self._events = event_bus
         self.intent_router = ConversationalIntentRouter()
         self.context_router = ContextSourceRouter()
+        self.entity_graph = CrossSourceEntityGraph(
+            database=database,
+            projects=projects,
+            missions=missions,
+            tasks=tasks,
+            memory=memory,
+        )
 
     # -------------------------------------------------------------------------
     # PHASE 4: UNIFIED OMNIS STATE MODEL
@@ -542,17 +995,19 @@ class ConversationBrain:
         conversation_id: str | None = None,
         staged_attachments: list[dict[str, str]] | None = None,
     ) -> dict[str, Any]:
-        classification = self.intent_router.classify(prompt)
+        entity_matches = self.entity_graph.match_prompt_entities(user_id, prompt)
+        classification = self.intent_router.classify(prompt, entity_matches=entity_matches)
         routing = self.context_router.rank(
             prompt,
             classification,
             has_attachments=bool(staged_attachments),
+            entity_matches=entity_matches,
         )
         queried = set(routing["queried_sources"])
         live_refreshed: list[str] = []
 
-        # Phase 3: Live pull-on-demand refresh when Email, Calendar, or Contacts are queried
-        if self._google is not None and queried.intersection({"email", "calendar", "contacts"}):
+        # Phase 3: Live pull-on-demand refresh when Email, Calendar, Contacts, or Entity Prep are queried
+        if self._google is not None and (queried.intersection({"email", "calendar", "contacts", "tools"}) or entity_matches):
             try:
                 g_status = self._google.get_status(user_id)
                 if g_status.get("online") and g_status.get("signed_in"):
@@ -562,8 +1017,12 @@ class ConversationBrain:
                             live_refreshed.append("email")
                         elif svc == "calendar" and "calendar" in queried:
                             live_refreshed.append("calendar")
+                        elif svc == "drive" and "tools" in queried:
+                            live_refreshed.append("drive")
                         elif svc in queried:
                             live_refreshed.append(svc)
+                    # Refresh entity links with any newly pulled cloud items
+                    entity_matches = self.entity_graph.match_prompt_entities(user_id, prompt)
             except Exception:  # noqa: BLE001
                 pass
 
@@ -719,6 +1178,30 @@ class ConversationBrain:
             traits = self._personal_profile.list_entries(user_id)
             bundle["personal_profile"] = traits
 
+        if entity_matches:
+            bundle["entity_dossiers"] = entity_matches
+            for ent in entity_matches[:3]:
+                context_sources.append({
+                    "kind": "contacts",
+                    "id": ent["id"],
+                    "title": f"{ent['name']}" + (f" <{ent['email']}>" if ent.get("email") else ""),
+                    "detail": (
+                        f"Cross-source graph: {len(ent['emails'])} email(s), "
+                        f"{len(ent['calendar_events'])} meeting(s), "
+                        f"{len(ent['drive_files'])} Drive doc(s), "
+                        f"{len(ent['missions'])} mission(s)"
+                    ),
+                    "score": 0.99,
+                })
+                for df in ent.get("drive_files", [])[:3]:
+                    context_sources.append({
+                        "kind": "tools",
+                        "id": df["id"],
+                        "title": df["title"],
+                        "detail": f"Linked Google Drive Doc ({df.get('subtitle', 'Drive')})",
+                        "score": 0.91,
+                    })
+
         # Persist Phase 1 & Phase 2 decision in SQLite
         routing_record = {
             "id": f"route-{uuid.uuid4().hex[:10]}",
@@ -726,6 +1209,11 @@ class ConversationBrain:
             "question_type": classification["question_type"],
             "question_type_label": classification["label"],
             "matched_intents": classification["matched_intents"],
+            "disambiguation_mode": classification.get("disambiguation_mode", "deterministic"),
+            "matched_entities": [
+                {"id": e["id"], "name": e["name"], "email": e.get("email", "")}
+                for e in entity_matches
+            ],
             "ranked_sources": routing["ranked_sources"],
             "queried_sources": routing["queried_sources"],
             "live_refreshed_sources": live_refreshed,
@@ -820,8 +1308,60 @@ class ConversationBrain:
             )
             sections.append(f"I've anchored that in your Personal Intelligence profile: {learned}.")
 
+        entity_dossiers: list[dict[str, Any]] = bundle.get("entity_dossiers", [])
+        disambig_mode = routing.get("disambiguation_mode", "deterministic")
+        rendered_dossier = False
+
+        # 0. Cross-Source Entity Graph Briefing ("Prep me for my call with Maya", "Did Maya get back to me about Friday?")
+        if entity_dossiers and (
+            disambig_mode in {"entity_graph_prep", "semantic_entity_hybrid"}
+            or any(w in lower for w in ("prep", "prepare", "call with", "meeting with", "get back", "hear from", "context on", "dossier"))
+        ):
+            rendered_dossier = True
+            for ent in entity_dossiers[:2]:
+                ent_header = f"### Cross-Source Briefing: {ent['name']}" + (
+                    f" (`{ent['email']}`)" if ent.get("email") else ""
+                )
+                d_lines: list[str] = []
+                if ent["emails"]:
+                    d_lines.append("**Linked Gmail Threads:**")
+                    for m in ent["emails"][:3]:
+                        d_lines.append(
+                            f"- **{m['title']}** (`{m.get('status', 'inbox').upper()}`) — *{m.get('summary', '')[:140]}*"
+                        )
+                else:
+                    d_lines.append("- **Gmail**: No direct threads from this contact yet.")
+
+                if ent["calendar_events"]:
+                    d_lines.append("**Linked Calendar Events:**")
+                    for ev in ent["calendar_events"][:3]:
+                        d_lines.append(
+                            f"- **{ev['title']}** — `{ev.get('scheduled_at') or 'Upcoming'}` · *{ev.get('subtitle', '')}*"
+                        )
+                routes = bundle.get("calendar", {}).get("routes", [])
+                if routes and ent["calendar_events"]:
+                    r0 = routes[0]
+                    d_lines.append(f"- **Commute ETA**: `{r0['title']}` — {r0['subtitle']}")
+
+                if ent["drive_files"]:
+                    d_lines.append("**Linked Google Drive & Docs:**")
+                    for df in ent["drive_files"][:3]:
+                        d_lines.append(f"- **{df['title']}** ({df.get('subtitle', 'Google Drive')})")
+
+                if ent["missions"]:
+                    d_lines.append("**Linked OMNIS Missions:**")
+                    for ms in ent["missions"][:2]:
+                        d_lines.append(f"- **{ms['title']}** — *{ms['purpose']}*")
+
+                if ent["tasks"]:
+                    d_lines.append("**Linked OMNIS Tasks:**")
+                    for tk in ent["tasks"][:3]:
+                        d_lines.append(f"- **{tk.get('title')}** (`{tk.get('status', 'pending')}`)")
+
+                sections.append(ent_header + "\n" + "\n".join(d_lines))
+
         # 1. Self-Aware OS State ("What is happening right now?", "What is my active mission?")
-        if qtype == "os_state" or "happening" in lower:
+        if (qtype == "os_state" or "happening" in lower) and disambig_mode != "entity_graph_prep":
             if "active mission" in lower and "happening" not in lower:
                 cm = state["current_mission"]
                 if cm:
@@ -872,7 +1412,7 @@ class ConversationBrain:
                 sections.append("\n".join(lines))
 
         # 2. Email Awareness ("Do I have any new emails?", "Do I have any emails?")
-        if qtype == "email" or "email" in intents:
+        if (qtype == "email" or "email" in intents) and not rendered_dossier:
             email_data = bundle.get("email", {})
             g_stat = email_data.get("status", {})
             items = email_data.get("items", [])
@@ -896,7 +1436,7 @@ class ConversationBrain:
                 sections.append(header + "\n" + "\n".join(mail_lines))
 
         # 3. Calendar Awareness ("What meetings do I have today?")
-        if qtype == "calendar" or "calendar" in intents:
+        if (qtype == "calendar" or "calendar" in intents) and not rendered_dossier:
             cal_data = bundle.get("calendar", {})
             g_stat = cal_data.get("status", {})
             events = cal_data.get("events", [])
@@ -1066,6 +1606,15 @@ class ConversationBrain:
         if not sections:
             sections.append("I'm synced with your workspace and ready—ask about your projects, missions, approvals, tasks, calendar, or emails.")
 
+        # Build Inline Action Execution Cards inside the chat reply bubble
+        conversational_actions = self._build_inline_actions(
+            qtype=qtype,
+            intents=intents,
+            state=state,
+            bundle=bundle,
+            entity_dossiers=entity_dossiers,
+        )
+
         reply_message = "\n\n".join(sections)
         evidence_memories = [
             {
@@ -1091,8 +1640,113 @@ class ConversationBrain:
             "memories": evidence_memories,
             "context_sources": gathered["context_sources"],
             "conversational_routing": routing,
+            "conversational_actions": conversational_actions,
+            "entity_dossiers": entity_dossiers,
             "omnis_state": state,
         }
+
+    def _build_inline_actions(
+        self,
+        *,
+        qtype: str,
+        intents: set[str],
+        state: dict[str, Any],
+        bundle: dict[str, Any],
+        entity_dossiers: list[dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        actions: list[dict[str, Any]] = []
+        seen: set[str] = set()
+
+        # 1. Inline Approval Cards (plans, terminal runs, changesets, Google action proposals)
+        if qtype in {"approvals", "os_state", "mixed_query"} or "approvals" in intents:
+            for app in state.get("pending_approvals", [])[:3]:
+                aid = str(app.get("id") or "")
+                key = f"approve:{aid}"
+                if aid and key not in seen:
+                    seen.add(key)
+                    actions.append({
+                        "id": f"act-approve-{aid}",
+                        "action_kind": "approve_item",
+                        "target_id": aid,
+                        "approval_kind": str(app.get("kind") or "plan"),
+                        "title": str(app.get("title") or app.get("command") or aid),
+                        "subtitle": f"Pending {str(app.get('kind') or 'plan').replace('_', ' ')} approval",
+                    })
+
+        # 2. Inline Gmail Reply Cards (human approval gated before send!)
+        candidate_emails: list[dict[str, Any]] = []
+        for ent in entity_dossiers:
+            candidate_emails.extend(ent.get("emails", [])[:2])
+        if qtype in {"email", "mixed_query"} or "email" in intents:
+            candidate_emails.extend(bundle.get("email", {}).get("items", [])[:2])
+        for em in candidate_emails:
+            mid = str(em.get("id") or "")
+            key = f"reply:{mid}"
+            if not mid or key in seen:
+                continue
+            disp, addr = _parse_sender(str(em.get("metadata", {}).get("sender") or em.get("subtitle") or ""))
+            if not addr:
+                continue
+            seen.add(key)
+            orig_subj = str(em.get("title") or "Message")
+            reply_subj = orig_subj if orig_subj.lower().startswith("re:") else f"Re: {orig_subj}"
+            actions.append({
+                "id": f"act-reply-{mid}",
+                "action_kind": "gmail_reply",
+                "target_id": mid,
+                "to": addr,
+                "recipient_name": disp,
+                "subject": reply_subj,
+                "thread_id": str(em.get("metadata", {}).get("thread_id") or ""),
+                "title": f"Reply to {disp} ({addr})",
+                "subtitle": orig_subj,
+                "suggested_body": f"Hi {disp}, thanks for the note regarding '{orig_subj}' — following up now.",
+            })
+            if sum(1 for a in actions if a["action_kind"] == "gmail_reply") >= 2:
+                break
+
+        # 3. Inline Task Completion Cards (OMNIS Tasks + Google Tasks)
+        candidate_omnis_tasks: list[dict[str, Any]] = []
+        for ent in entity_dossiers:
+            candidate_omnis_tasks.extend(ent.get("tasks", [])[:2])
+        if qtype in {"tasks", "mixed_query"} or "tasks" in intents:
+            t_bundle = bundle.get("tasks", {})
+            candidate_omnis_tasks.extend(t_bundle.get("omnis_tasks", [])[:3])
+            for gt in t_bundle.get("google_tasks", [])[:2]:
+                if str(gt.get("status", "")).lower() == "completed":
+                    continue
+                gid = str(gt.get("id") or "")
+                key = f"gtask:{gid}"
+                if gid and key not in seen:
+                    seen.add(key)
+                    actions.append({
+                        "id": f"act-gtask-{gid}",
+                        "action_kind": "complete_task",
+                        "task_source": "google",
+                        "target_id": gid,
+                        "title": str(gt.get("title") or gid),
+                        "subtitle": "Google Tasks · Open",
+                    })
+
+        for ot in candidate_omnis_tasks:
+            if str(ot.get("status", "")).lower() not in {"pending", "in_progress"}:
+                continue
+            tid = str(ot.get("id") or "")
+            key = f"otask:{tid}"
+            if tid and key not in seen:
+                seen.add(key)
+                actions.append({
+                    "id": f"act-otask-{tid}",
+                    "action_kind": "complete_task",
+                    "task_source": "omnis",
+                    "target_id": tid,
+                    "title": str(ot.get("title") or tid),
+                    "subtitle": f"OMNIS Task · {ot.get('status', 'pending')}",
+                })
+            if sum(1 for a in actions if a["action_kind"] == "complete_task") >= 3:
+                break
+
+        return actions[:6]
 
     # -------------------------------------------------------------------------
     # PHASE 6: DISMISSIBLE PROACTIVE ASSISTANT OBSERVATIONS IN CONVERSE

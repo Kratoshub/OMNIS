@@ -27,6 +27,7 @@ class MockGoogleCloudState:
                 "description": "Live synced from Google Calendar API v3",
                 "start": {"dateTime": (now + timedelta(minutes=40)).isoformat(timespec="seconds")},
                 "end": {"dateTime": (now + timedelta(minutes=85)).isoformat(timespec="seconds")},
+                "attendees": [{"email": "maya@sequoia.example"}],
                 "htmlLink": "https://calendar.google.com/calendar/event?eid=ev-live-1",
             }
         }
@@ -187,6 +188,7 @@ def start_mock_google_server() -> tuple[ThreadingHTTPServer, str, MockGoogleClou
                     "description": body.get("description", ""),
                     "start": body.get("start", {}),
                     "end": body.get("end", {}),
+                    "attendees": body.get("attendees", []),
                     "htmlLink": f"https://calendar.google.com/calendar/event?eid={eid}",
                 }
                 state.events[eid] = ev

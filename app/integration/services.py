@@ -959,6 +959,8 @@ class RequestPipeline:
                     "memories": brain_data["memories"],
                     "context_sources": brain_data["context_sources"],
                     "conversational_routing": brain_data["conversational_routing"],
+                    "conversational_actions": brain_data.get("conversational_actions", []),
+                    "entity_dossiers": brain_data.get("entity_dossiers", []),
                     "omnis_state": brain_data["omnis_state"],
                     "verification": {
                         "verification_passed": True,

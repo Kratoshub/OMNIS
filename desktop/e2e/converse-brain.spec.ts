@@ -133,7 +133,11 @@ test("Personal Intelligence Operating System Converse Brain: Phase 1–7 Real-Li
   await expect(obsStrip).toContainText(/changed externally/i);
 
   // Dismiss the pending-approval observation and verify persistence across reload
+  const dismissResp = page.waitForResponse(
+    (res) => res.url().includes("/system/conversation/observations/") && res.url().includes("/dismiss"),
+  );
   await obsStrip.getByRole("button", { name: /Dismiss observation:.*pending approval/i }).click();
+  await dismissResp;
   await expect(obsStrip).not.toContainText(/pending approval/i);
   await page.reload();
   await expect(page.getByRole("region", { name: "Proactive observations" })).not.toContainText(/pending approval/i);
@@ -270,4 +274,142 @@ test("Personal Intelligence Operating System Converse Brain: Phase 1–7 Real-Li
   for (const expected of ["email", "calendar", "tasks", "approvals", "projects", "os_state", "memory_recall", "mixed_query"]) {
     expect(loggedTypes.has(expected)).toBe(true);
   }
+});
+
+test("World-Class Converse Upgrades: Semantic Disambiguation, Cross-Source Entity Prep ('Maya'), and Inline Action Execution Cards inside Chat Bubbles", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const userId = `converse-worldclass-${Date.now()}`;
+
+  await page.addInitScript((id) => {
+    localStorage.setItem("omnis.user_id", id);
+    localStorage.setItem("omnis.onboarding_dismissed", "1");
+  }, userId);
+
+  // 1. Sign into Google OAuth PKCE against local mock Google Cloud server
+  await page.request.put(`${apiBase}/system/google/config`, {
+    data: {
+      user_id: userId,
+      client_secret_json: JSON.stringify({
+        installed: {
+          client_id: "999333-worldclass.apps.googleusercontent.com",
+          client_secret: "GOCSPX-worldclass-secret",
+        },
+      }),
+      maps_api_key: "AIzaSyWorldClassMapsKey",
+      home_address: "Marina District, San Francisco",
+      work_address: "SoMa Tech Center, San Francisco",
+    },
+  });
+  const oauthStart = (await (
+    await page.request.post(`${apiBase}/system/google/oauth/start`, { data: { user_id: userId } })
+  ).json()) as { state: string };
+  await page.request.get(
+    `${apiBase}/system/google/oauth/callback?code=4/0AeanWorldClass&state=${encodeURIComponent(oauthStart.state)}`,
+  );
+
+  // Create a dedicated Calendar call with Maya + a dedicated Google Doc + Project + Mission + Task + Plan Approval
+  const startIso = new Date(Date.now() + 50 * 60_000).toISOString();
+  await page.request.post(`${apiBase}/system/google/calendar/events`, {
+    data: {
+      user_id: userId,
+      title: "Friday Series A Call with Maya",
+      start_iso: startIso,
+      duration_minutes: 45,
+      location: "SoMa Tech Center, San Francisco",
+      attendees: ["maya@sequoia.example"],
+    },
+  });
+  await page.request.post(`${apiBase}/system/google/drive/docs`, {
+    data: {
+      user_id: userId,
+      title: "OMNIS Series A Partner Memo — Maya",
+      content: "Key metrics and rollout milestones for Maya.",
+    },
+  });
+
+  const proj = (await (
+    await page.request.post(`${apiBase}/projects`, { data: { user_id: userId, name: "Omnis Series A" } })
+  ).json()) as { id: string };
+  await page.request.post(`${apiBase}/missions`, {
+    data: {
+      user_id: userId,
+      title: "Close Series A with Maya",
+      purpose: "Deliver production rollout signoff and architecture review",
+    },
+  });
+  await page.request.post(`${apiBase}/tasks`, {
+    data: {
+      user_id: userId,
+      title: "Send updated rollout metrics to Maya",
+      description: "Include latency benchmarks",
+    },
+  });
+  const plan = (await (
+    await page.request.post(`${apiBase}/plans`, {
+      data: {
+        user_id: userId,
+        project_id: proj.id,
+        goal: "Approve Production Rollout Checklist",
+        steps: ["Verify metrics", "Sign off"],
+      },
+    })
+  ).json()) as { id: string };
+  await page.request.post(`${apiBase}/plans/${plan.id}/submit`, { data: { user_id: userId } });
+
+  await page.goto("/chat");
+  const composer = page.getByLabel("Message OMNIS");
+
+  // 2. Subtle Implicit Query (Semantic + Entity Disambiguation): "Did Maya get back to me about Friday?"
+  await composer.fill("Did Maya get back to me about Friday?");
+  await page.getByRole("button", { name: /^Send/ }).click();
+
+  const turn0 = page.locator(".message.assistant").nth(0);
+  await expect(turn0).toContainText("Action Required: Production Rollout Signoff", { timeout: 15_000 });
+  const routing0 = turn0.getByLabel("Conversational routing");
+  await expect(routing0).toContainText("Intent: Mixed Query");
+  await expect(routing0).toContainText("Router: semantic entity hybrid");
+  await expect(routing0).toContainText("Entity Graph: Maya");
+
+  // Execute Inline Approval-Gated Gmail Reply directly inside the chat bubble!
+  const deck0 = turn0.getByLabel("Inline OS actions");
+  await expect(deck0).toBeVisible();
+  await deck0.getByRole("button", { name: "Reply Inline" }).first().click();
+  const replyTextarea = deck0.getByLabel(/Reply body to maya@sequoia\.example/i);
+  await replyTextarea.fill("Hi Maya, production rollout checklist is signed off for our Friday call!");
+  await deck0.getByRole("button", { name: "Stage Reply (Requires Approval)" }).click();
+
+  // Verify strict human approval gate before real Gmail send
+  await expect(deck0).toContainText("Awaiting Approval");
+  await deck0.getByRole("button", { name: "Approve & Send" }).click();
+  await expect(deck0).toContainText("Sent via Gmail", { timeout: 10_000 });
+
+  // 3. Cross-Source Entity Graph Call Prep: "Prep me for my call with Maya"
+  await composer.fill("Prep me for my call with Maya");
+  await page.getByRole("button", { name: /^Send/ }).click();
+
+  const turn1 = page.locator(".message.assistant").nth(1);
+  await expect(turn1).toContainText("Cross-Source Briefing: Maya", { timeout: 15_000 });
+  // Verify all 4+ linked domains pulled automatically: Gmail + Calendar + Drive Docs + OMNIS Missions + Tasks!
+  await expect(turn1).toContainText("Action Required: Production Rollout Signoff");
+  await expect(turn1).toContainText("Friday Series A Call with Maya");
+  await expect(turn1).toContainText("OMNIS Series A Partner Memo — Maya");
+  await expect(turn1).toContainText("Close Series A with Maya");
+  await expect(turn1).toContainText("Send updated rollout metrics to Maya");
+
+  // Execute Inline Plan Approval & Inline Task Completion directly inside Turn 1's chat bubble!
+  const deck1 = turn1.getByLabel("Inline OS actions");
+  await expect(deck1).toBeVisible();
+  await deck1.getByRole("button", { name: "Approve" }).first().click();
+  await expect(deck1).toContainText("Approved", { timeout: 10_000 });
+
+  await deck1.getByRole("button", { name: "Complete Task" }).first().click();
+  await expect(deck1).toContainText("Completed", { timeout: 10_000 });
+
+  // 4. Verify Person & Project Graph in OS Brain Inspector tab
+  await page.getByRole("tab", { name: "OS Brain" }).click();
+  const entityBlock = page.getByLabel("OMNIS OS Brain State").getByLabel("Cross-Source Entity Graph");
+  await expect(entityBlock).toBeVisible();
+  await expect(entityBlock).toContainText("Maya");
 });

@@ -581,6 +581,8 @@ export const useAppStore = create<AppState>((set, get) => ({
                   learning_generated: data.learning_generated,
                   unified_workflow: data.unified_workflow,
                   conversational_routing: data.conversational_routing,
+                  conversational_actions: data.conversational_actions,
+                  entity_dossiers: data.entity_dossiers,
                   omnis_state: data.omnis_state,
                 },
               }

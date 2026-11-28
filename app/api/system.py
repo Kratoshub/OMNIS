@@ -516,6 +516,7 @@ def create_live_calendar_event(request: Request, payload: dict) -> dict:
         duration_minutes=int(payload.get("duration_minutes") or 45),
         location=str(payload.get("location") or ""),
         description=str(payload.get("description") or ""),
+        attendees=payload.get("attendees") if isinstance(payload.get("attendees"), list) else None,
     )
 
 
@@ -581,6 +582,27 @@ def send_live_gmail_message(request: Request, payload: dict) -> dict:
         subject=str(payload.get("subject") or ""),
         body=str(payload.get("body") or ""),
         thread_id=payload.get("thread_id"),
+    )
+
+
+@router.post("/google/gmail/reply-proposal")
+@_handle_google_errors
+def propose_gated_gmail_reply(request: Request, payload: dict) -> dict:
+    user_id = str(payload.get("user_id", "desktop-user"))
+    to_addr = str(payload.get("to") or "").strip()
+    subject = str(payload.get("subject") or "Re: Message").strip()
+    body = str(payload.get("body") or "").strip()
+    thread_id = payload.get("thread_id")
+    if not to_addr or not body:
+        from fastapi import HTTPException
+
+        raise HTTPException(status_code=400, detail="Both recipient ('to') and reply 'body' are required.")
+    return request.app.state.google_suite.propose_action(
+        user_id,
+        service="gmail",
+        action_type="gmail.send_message",
+        title=f"Send Gmail reply to {to_addr}: {subject}",
+        payload={"to": to_addr, "subject": subject, "body": body, "thread_id": thread_id},
     )
 
 
@@ -741,10 +763,31 @@ def list_conversation_routing_decisions(
 
 @router.post("/conversation/classify")
 def classify_and_rank_prompt(request: Request, payload: dict) -> dict:
+    user_id = str(payload.get("user_id", "desktop-user"))
     prompt = str(payload.get("message") or payload.get("prompt") or "").strip()
-    cls_res = request.app.state.conversation_brain.intent_router.classify(prompt)
-    rank_res = request.app.state.conversation_brain.context_router.rank(prompt, cls_res)
-    return {**cls_res, **rank_res}
+    use_llm = bool(payload.get("use_llm", False))
+    brain = request.app.state.conversation_brain
+    entity_matches = brain.entity_graph.match_prompt_entities(user_id, prompt)
+    cls_res = brain.intent_router.classify(
+        prompt, entity_matches=entity_matches, use_llm_tiebreaker=use_llm,
+    )
+    rank_res = brain.context_router.rank(prompt, cls_res, entity_matches=entity_matches)
+    return {**cls_res, **rank_res, "matched_entities": entity_matches}
+
+
+@router.get("/conversation/entities")
+def list_cross_source_entities(
+    request: Request, user_id: str = "desktop-user",
+) -> dict:
+    return request.app.state.conversation_brain.entity_graph.build_graph(user_id)
+
+
+@router.get("/conversation/entities/dossier")
+def get_cross_source_entity_dossier(
+    request: Request, user_id: str = "desktop-user", query: str = "",
+) -> dict:
+    dossier = request.app.state.conversation_brain.entity_graph.build_dossier(user_id, query)
+    return dossier or {"entity": None, "query": query, "found": False}
 
 
 @router.get("/conversation/observations")

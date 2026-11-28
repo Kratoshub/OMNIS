@@ -312,3 +312,22 @@ code{background:#0a1626;border:1px solid var(--line);border-radius:4px;padding:1
 .routing-pill{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:999px;font-size:11px;background:rgba(30,58,95,0.55);border:1px solid rgba(96,165,250,0.3);color:#cfe2ff}
 .routing-intent-pill{background:rgba(37,99,235,0.28);border-color:rgba(96,165,250,0.55);color:#eff6ff}
 .routing-live-pill{background:rgba(16,185,129,0.2);border-color:rgba(52,211,153,0.48);color:#bbf7d0}
+.routing-hybrid-pill{background:rgba(139,92,246,0.24);border-color:rgba(167,139,250,0.55);color:#ede9fe}
+.routing-entity-pill{background:rgba(245,158,11,0.22);border-color:rgba(251,191,36,0.55);color:#fef3c7}
+.inline-action-deck{display:flex;flex-direction:column;gap:8px;margin:12px 0;padding:11px 13px;background:rgba(11,23,41,0.86);border:1px solid rgba(96,165,250,0.3);border-radius:11px}
+.inline-action-deck-header{display:flex;justify-content:space-between;align-items:center;font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:#93c5fd}
+.inline-action-card{display:flex;flex-direction:column;gap:8px;padding:9px 11px;background:rgba(7,15,28,0.88);border:1px solid rgba(110,168,254,0.2);border-radius:9px}
+.inline-action-card.done{border-color:rgba(52,211,153,0.45)}
+.inline-action-card.awaiting_approval{border-color:rgba(251,191,36,0.55)}
+.inline-action-main{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.inline-action-main strong{display:block;font-size:13px;color:#edf4ff}
+.inline-action-main small{display:block;font-size:11px;color:#94a3b8}
+.inline-action-buttons{display:flex;align-items:center;gap:6px;flex-shrink:0}
+.inline-action-buttons button{font-size:11px;padding:5px 10px}
+.inline-reply-box{display:flex;flex-direction:column;gap:7px;padding-top:6px;border-top:1px solid rgba(148,163,184,0.16)}
+.inline-reply-box textarea{width:100%;background:#050e1b;color:#f1f5f9;border:1px solid #355880;border-radius:7px;padding:7px 9px;font-size:12px}
+.inline-status-badge{font-size:11px;font-weight:600;padding:3px 9px;border-radius:999px}
+.inline-status-badge.done{background:rgba(16,185,129,0.22);color:#86efac}
+.inline-status-badge.warn{background:rgba(245,158,11,0.22);color:#fde68a}
+.inline-status-badge.rejected{background:rgba(239,68,68,0.2);color:#fca5a5}
+.inline-action-error{color:#fca5a5;font-size:11px}

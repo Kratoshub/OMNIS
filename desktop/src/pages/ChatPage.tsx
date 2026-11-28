@@ -507,8 +507,237 @@ function AssistantResponse({
         onUpdated={onWorkflowUpdated}
       />
     )}
+    {message.trace && Array.isArray(message.trace.conversational_actions) && message.trace.conversational_actions.length > 0 && (
+      <InlineActionDeck
+        actions={asItems(message.trace.conversational_actions)}
+        onActionCompleted={onWorkflowUpdated}
+      />
+    )}
     {message.trace && <ResponseIntelligence trace={message.trace} />}
   </motion.div>;
+}
+
+function InlineActionDeck({
+  actions,
+  onActionCompleted,
+}: {
+  actions: Array<Record<string, unknown>>;
+  onActionCompleted?: () => void;
+}) {
+  return (
+    <section className="inline-action-deck" aria-label="Inline OS actions">
+      <div className="inline-action-deck-header">
+        <span>Inline Actions</span>
+        <small>{actions.length} executable directly in chat</small>
+      </div>
+      {actions.map((act, idx) => (
+        <InlineActionCard
+          key={String(act.id ?? `act-${idx}`)}
+          action={act}
+          onCompleted={onActionCompleted}
+        />
+      ))}
+    </section>
+  );
+}
+
+function InlineActionCard({
+  action,
+  onCompleted,
+}: {
+  action: Record<string, unknown>;
+  onCompleted?: () => void;
+}) {
+  const kind = String(action.action_kind ?? "");
+  const targetId = String(action.target_id ?? "");
+  const title = String(action.title ?? "Action");
+  const subtitle = String(action.subtitle ?? "");
+
+  const [state, setState] = useState<"ready" | "working" | "awaiting_approval" | "done" | "rejected" | "error">("ready");
+  const [statusText, setStatusText] = useState("");
+  const [replyBody, setReplyBody] = useState(String(action.suggested_body ?? ""));
+  const [replyExpanded, setReplyExpanded] = useState(false);
+  const [stagedGoogleActionId, setStagedGoogleActionId] = useState("");
+
+  const notifyRefresh = async () => {
+    try {
+      await useAppStore.getState().refresh?.();
+    } catch {
+      /* ignore when store mocked */
+    }
+    onCompleted?.();
+  };
+
+  const handleApproveItem = async () => {
+    setState("working");
+    const appKind = String(action.approval_kind ?? "plan");
+    try {
+      if (appKind === "terminal") await api.approveTerminal?.(targetId);
+      else if (appKind === "changeset") await api.approveChangeSet?.(targetId);
+      else if (appKind === "coding") await api.approveCodingAction?.(targetId);
+      else if (appKind === "runtime") await api.approveRuntime?.(targetId);
+      else if (appKind === "mcp_proposal") await api.approveMcpProposal?.(targetId);
+      else if (appKind === "google_action") await api.approveGoogleAction?.(targetId);
+      else await api.approvePlan?.(targetId);
+      setState("done");
+      setStatusText("Approved");
+      await notifyRefresh();
+    } catch (err) {
+      setState("error");
+      setStatusText(err instanceof Error ? err.message : "Approval failed");
+    }
+  };
+
+  const handleRejectItem = async () => {
+    setState("working");
+    const appKind = String(action.approval_kind ?? "plan");
+    try {
+      if (appKind === "google_action") await api.rejectGoogleAction?.(targetId);
+      else if (appKind === "coding") await api.rejectCodingAction?.(targetId);
+      else await api.rejectApproval?.(targetId);
+      setState("rejected");
+      setStatusText("Rejected");
+      await notifyRefresh();
+    } catch (err) {
+      setState("error");
+      setStatusText(err instanceof Error ? err.message : "Reject failed");
+    }
+  };
+
+  const handleCompleteTask = async () => {
+    setState("working");
+    const taskSource = String(action.task_source ?? "omnis");
+    try {
+      if (taskSource === "google") {
+        await api.updateGoogleTask?.(targetId, { completed: true });
+      } else {
+        await api.updateTask?.(targetId, "completed");
+      }
+      setState("done");
+      setStatusText("Completed");
+      await notifyRefresh();
+    } catch (err) {
+      setState("error");
+      setStatusText(err instanceof Error ? err.message : "Unable to complete task");
+    }
+  };
+
+  const handleStageGmailReply = async () => {
+    if (!replyBody.trim()) return;
+    setState("working");
+    try {
+      const res = await api.proposeGmailReply?.({
+        to: String(action.to ?? ""),
+        subject: String(action.subject ?? "Re: Message"),
+        body: replyBody.trim(),
+        thread_id: action.thread_id ? String(action.thread_id) : undefined,
+      });
+      const actId = res && typeof res === "object" ? String((res as Record<string, unknown>).id ?? "") : "";
+      setStagedGoogleActionId(actId);
+      setState("awaiting_approval");
+      setStatusText("Staged — awaiting your explicit approval to send");
+      await notifyRefresh();
+    } catch (err) {
+      setState("error");
+      setStatusText(err instanceof Error ? err.message : "Unable to stage reply");
+    }
+  };
+
+  const handleApproveAndSendGmail = async () => {
+    if (!stagedGoogleActionId) return;
+    setState("working");
+    try {
+      await api.approveGoogleAction?.(stagedGoogleActionId);
+      setState("done");
+      setStatusText("Sent via Gmail");
+      await notifyRefresh();
+    } catch (err) {
+      setState("error");
+      setStatusText(err instanceof Error ? err.message : "Send failed");
+    }
+  };
+
+  const handleCancelStagedGmail = async () => {
+    if (!stagedGoogleActionId) return;
+    setState("working");
+    try {
+      await api.rejectGoogleAction?.(stagedGoogleActionId);
+      setState("rejected");
+      setStatusText("Reply cancelled");
+      await notifyRefresh();
+    } catch {
+      setState("ready");
+    }
+  };
+
+  return (
+    <div className={`inline-action-card ${state}`}>
+      <div className="inline-action-main">
+        <div>
+          <strong>{title}</strong>
+          {subtitle && <small>{subtitle}</small>}
+        </div>
+        <div className="inline-action-buttons">
+          {state === "done" && <span className="inline-status-badge done">{statusText || "Done"}</span>}
+          {state === "rejected" && <span className="inline-status-badge rejected">{statusText || "Cancelled"}</span>}
+          {state === "ready" && kind === "approve_item" && (
+            <>
+              <button type="button" className="primary-button" onClick={() => void handleApproveItem()}>
+                Approve
+              </button>
+              <button type="button" className="secondary-button" onClick={() => void handleRejectItem()}>
+                Reject
+              </button>
+            </>
+          )}
+          {state === "ready" && kind === "complete_task" && (
+            <button type="button" className="secondary-button" onClick={() => void handleCompleteTask()}>
+              Complete Task
+            </button>
+          )}
+          {state === "ready" && kind === "gmail_reply" && (
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={() => setReplyExpanded((v) => !v)}
+            >
+              {replyExpanded ? "Hide Reply" : "Reply Inline"}
+            </button>
+          )}
+          {state === "awaiting_approval" && kind === "gmail_reply" && (
+            <>
+              <span className="inline-status-badge warn">Awaiting Approval</span>
+              <button type="button" className="primary-button" onClick={() => void handleApproveAndSendGmail()}>
+                Approve & Send
+              </button>
+              <button type="button" className="secondary-button" onClick={() => void handleCancelStagedGmail()}>
+                Cancel
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+      {kind === "gmail_reply" && replyExpanded && state === "ready" && (
+        <div className="inline-reply-box">
+          <textarea
+            rows={2}
+            aria-label={`Reply body to ${String(action.to ?? title)}`}
+            value={replyBody}
+            onChange={(e) => setReplyBody(e.target.value)}
+          />
+          <button
+            type="button"
+            className="primary-button"
+            disabled={!replyBody.trim()}
+            onClick={() => void handleStageGmailReply()}
+          >
+            Stage Reply (Requires Approval)
+          </button>
+        </div>
+      )}
+      {state === "error" && <small className="inline-action-error" role="alert">{statusText}</small>}
+    </div>
+  );
 }
 
 async function fileToBase64(file: File): Promise<string> {
@@ -683,6 +912,10 @@ function ResponseIntelligence({ trace }: { trace: Record<string, unknown> }) {
   const liveRefreshed = Array.isArray(conversationalRouting?.live_refreshed_sources)
     ? conversationalRouting.live_refreshed_sources.map(String)
     : [];
+  const disambigMode = typeof conversationalRouting?.disambiguation_mode === "string"
+    ? conversationalRouting.disambiguation_mode
+    : "deterministic";
+  const matchedEntities = asItems(conversationalRouting?.matched_entities);
 
   return <section className="response-intelligence">
     <h3>How OMNIS reached this response</h3>
@@ -691,6 +924,16 @@ function ResponseIntelligence({ trace }: { trace: Record<string, unknown> }) {
         <span className="routing-pill routing-intent-pill">
           Intent: <b>{String(conversationalRouting.question_type_label ?? conversationalRouting.question_type ?? "Classified")}</b>
         </span>
+        {disambigMode !== "deterministic" && (
+          <span className="routing-pill routing-hybrid-pill">
+            Router: <b>{disambigMode.replace(/_/g, " ")}</b>
+          </span>
+        )}
+        {matchedEntities.length > 0 && (
+          <span className="routing-pill routing-entity-pill">
+            Entity Graph: <b>{matchedEntities.map((e) => String(e.name ?? e.id)).join(", ")}</b>
+          </span>
+        )}
         {queriedSources.slice(0, 6).map((src) => (
           <span key={src} className="routing-pill routing-source-pill">
             {contextSourceLabel(src)}

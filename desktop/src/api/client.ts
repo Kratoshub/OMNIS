@@ -333,6 +333,9 @@ export interface ApiClient {
   classifyConversationPrompt(message: string, projectId?: string): Promise<Json>;
   chatObservations(): Promise<Json[]>;
   dismissChatObservation(obsId: string, stateFingerprint?: string): Promise<Json>;
+  proposeGmailReply(payload: { to: string; subject: string; body: string; thread_id?: string }): Promise<Json>;
+  conversationEntities(): Promise<Json>;
+  conversationEntityDossier(query: string): Promise<Json>;
   hybridStatus(): Promise<Json>;
   configureHybrid(payload: Json): Promise<Json>;
   previewHybridRedaction(prompt: string): Promise<Json>;
@@ -748,6 +751,13 @@ export const api: ApiClient = {
   dismissChatObservation: (obsId, stateFingerprint = "") => post<Json>(
     `/system/conversation/observations/${encodeURIComponent(obsId)}/dismiss`,
     { user_id: userId(), state_fingerprint: stateFingerprint },
+  ),
+  proposeGmailReply: (payload) => post<Json>("/system/google/gmail/reply-proposal", {
+    user_id: userId(), ...payload,
+  }),
+  conversationEntities: () => get<Json>(`/system/conversation/entities?user_id=${encodeURIComponent(userId())}`),
+  conversationEntityDossier: (query) => get<Json>(
+    `/system/conversation/entities/dossier?user_id=${encodeURIComponent(userId())}&query=${encodeURIComponent(query)}`,
   ),
   hybridStatus: () => get<Json>("/system/hybrid"),
   configureHybrid: (payload) => request<Json>("/system/hybrid", {

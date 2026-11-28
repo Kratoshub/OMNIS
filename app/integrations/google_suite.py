@@ -738,12 +738,14 @@ class GoogleWorkspaceIntelligenceService:
         duration_minutes: int = 45,
         location: str = "",
         description: str = "",
+        attendees: list[str] | None = None,
     ) -> dict[str, Any]:
         token = self._ensure_valid_token(user_id)
         start_dt = datetime.fromisoformat(start_iso.replace("Z", "+00:00"))
         if start_dt.tzinfo is None:
             start_dt = start_dt.replace(tzinfo=UTC)
         end_dt = start_dt + timedelta(minutes=max(5, int(duration_minutes)))
+        clean_attendees = [str(a).strip() for a in (attendees or []) if str(a).strip()]
         body: dict[str, Any] = {
             "summary": title.strip(),
             "location": location.strip(),
@@ -751,6 +753,8 @@ class GoogleWorkspaceIntelligenceService:
             "start": {"dateTime": start_dt.isoformat()},
             "end": {"dateTime": end_dt.isoformat()},
         }
+        if clean_attendees:
+            body["attendees"] = [{"email": em} for em in clean_attendees]
         resp = httpx.post(
             f"{self._api_base()}/calendar/v3/calendars/primary/events",
             headers={"Authorization": f"Bearer {token}"},
@@ -771,7 +775,11 @@ class GoogleWorkspaceIntelligenceService:
             priority="high" if location else "normal",
             scheduled_at=ev.get("start", {}).get("dateTime", start_dt.isoformat()),
             location=str(ev.get("location") or location),
-            metadata={"end_at": ev.get("end", {}).get("dateTime", end_dt.isoformat()), "html_link": ev.get("htmlLink", "")},
+            metadata={
+                "end_at": ev.get("end", {}).get("dateTime", end_dt.isoformat()),
+                "html_link": ev.get("htmlLink", ""),
+                "attendees": [a.get("email") for a in ev.get("attendees", []) if a.get("email")] or clean_attendees,
+            },
         )
         cfg = self._database.get_google_config(user_id)
         if location and cfg["maps_api_key"].strip() and cfg["home_address"].strip():
