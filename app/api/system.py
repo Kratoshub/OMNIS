@@ -807,3 +807,175 @@ def dismiss_proactive_chat_observation(
     return request.app.state.conversation_brain.dismiss_observation(
         user_id, obs_id, state_fingerprint=str(fp) if fp is not None else None,
     )
+
+
+# --- Autonomous Software Execution Engine & Workflow Progress Center ---
+@router.get("/workflows")
+def list_autonomous_workflows(
+    request: Request, user_id: str = "desktop-user", limit: int = 20,
+) -> list[dict]:
+    return request.app.state.autonomous_engine.list_workflows(user_id, limit=limit)
+
+
+@router.post("/workflows/start")
+def start_autonomous_workflow(request: Request, payload: dict) -> dict:
+    from fastapi import HTTPException
+
+    user_id = str(payload.get("user_id", "desktop-user"))
+    objective = str(payload.get("objective") or payload.get("message") or "").strip()
+    if not objective:
+        raise HTTPException(status_code=400, detail="objective is required")
+    return request.app.state.autonomous_engine.execute_objective(
+        user_id,
+        objective,
+        project_id=payload.get("project_id"),
+        inject_self_healing_demo=bool(payload.get("inject_self_healing_demo", True)),
+        run_async=bool(payload.get("run_async", False)),
+    )
+
+
+@router.get("/workflows/{workflow_id}")
+def get_autonomous_workflow_snapshot(
+    request: Request, workflow_id: str, user_id: str = "desktop-user",
+) -> dict:
+    from fastapi import HTTPException
+
+    try:
+        return request.app.state.autonomous_engine.get_workflow(workflow_id, user_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/workflows/{workflow_id}/pause")
+def pause_autonomous_workflow(
+    request: Request, workflow_id: str, payload: dict | None = None,
+) -> dict:
+    from fastapi import HTTPException
+
+    user_id = str((payload or {}).get("user_id", "desktop-user"))
+    try:
+        return request.app.state.autonomous_engine.pause_workflow(workflow_id, user_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/workflows/{workflow_id}/resume")
+def resume_autonomous_workflow(
+    request: Request, workflow_id: str, payload: dict | None = None,
+) -> dict:
+    from fastapi import HTTPException
+
+    user_id = str((payload or {}).get("user_id", "desktop-user"))
+    try:
+        return request.app.state.autonomous_engine.resume_workflow(workflow_id, user_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/workflows/{workflow_id}/cancel")
+def cancel_autonomous_workflow(
+    request: Request, workflow_id: str, payload: dict | None = None,
+) -> dict:
+    from fastapi import HTTPException
+
+    user_id = str((payload or {}).get("user_id", "desktop-user"))
+    try:
+        return request.app.state.autonomous_engine.cancel_workflow(workflow_id, user_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/workflows/{workflow_id}/check-breach")
+def check_workflow_deadline_breach(
+    request: Request, workflow_id: str, payload: dict | None = None,
+) -> dict:
+    from fastapi import HTTPException
+
+    body = payload or {}
+    user_id = str(body.get("user_id", "desktop-user"))
+    sim_elapsed = body.get("simulated_elapsed_seconds")
+    blocker = body.get("blocker")
+    try:
+        return request.app.state.autonomous_engine.check_deadline_breach(
+            workflow_id,
+            user_id,
+            simulated_elapsed_seconds=float(sim_elapsed) if sim_elapsed is not None else None,
+            blocker=str(blocker) if blocker else None,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+# --- Phase 8: OMNIS Unified 8-Category Notification Center ---
+@router.get("/notifications")
+def get_notification_hub(
+    request: Request,
+    user_id: str = "desktop-user",
+    category: str | None = None,
+    sync_ambient: bool = True,
+) -> dict:
+    return request.app.state.notification_service.list_hub(
+        user_id, category=category, sync_ambient=sync_ambient,
+    )
+
+
+@router.post("/notifications/create")
+def create_custom_notification(request: Request, payload: dict) -> dict:
+    user_id = str(payload.get("user_id", "desktop-user"))
+    return request.app.state.notification_service.notify(
+        user_id,
+        category=str(payload.get("category") or "execution"),
+        title=str(payload.get("title") or "OMNIS Notification"),
+        message=str(payload.get("message") or ""),
+        severity=str(payload.get("severity") or "info"),
+        related_url=str(payload.get("related_url") or "/"),
+        related_label=str(payload.get("related_label") or "Open"),
+        related_id=payload.get("related_id"),
+    )
+
+
+@router.post("/notifications/read-all")
+def mark_all_notifications_read(request: Request, payload: dict | None = None) -> dict:
+    user_id = str((payload or {}).get("user_id", "desktop-user"))
+    return request.app.state.notification_service.mark_all_read(user_id)
+
+
+@router.post("/notifications/{notif_id}/read")
+def mark_single_notification_read(
+    request: Request, notif_id: str, payload: dict | None = None,
+) -> dict:
+    from fastapi import HTTPException
+
+    user_id = str((payload or {}).get("user_id", "desktop-user"))
+    try:
+        return request.app.state.notification_service.mark_read(user_id, notif_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/notifications/{notif_id}/dismiss")
+def dismiss_single_notification(
+    request: Request, notif_id: str, payload: dict | None = None,
+) -> dict:
+    from fastapi import HTTPException
+
+    user_id = str((payload or {}).get("user_id", "desktop-user"))
+    try:
+        return request.app.state.notification_service.dismiss(user_id, notif_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/notifications/{notif_id}/snooze")
+def snooze_single_notification(
+    request: Request, notif_id: str, payload: dict | None = None,
+) -> dict:
+    from fastapi import HTTPException
+
+    body = payload or {}
+    user_id = str(body.get("user_id", "desktop-user"))
+    minutes = int(body.get("minutes", 60))
+    try:
+        return request.app.state.notification_service.snooze(user_id, notif_id, minutes=minutes)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc

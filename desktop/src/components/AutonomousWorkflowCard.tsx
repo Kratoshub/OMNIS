@@ -1,0 +1,225 @@
+import { useState } from "react";
+import { api, type Json } from "../api/client";
+import { useAppStore } from "../state/app-store";
+
+type Rec = Record<string, unknown>;
+const asRec = (v: unknown): Rec => (v && typeof v === "object" && !Array.isArray(v) ? (v as Rec) : {});
+const asArr = (v: unknown): Rec[] => (Array.isArray(v) ? v.map(asRec) : []);
+
+export function AutonomousWorkflowCard({
+  workflow: initialWorkflow,
+  onUpdated,
+}: {
+  workflow: Rec;
+  onUpdated?: (wf: Rec) => void;
+}) {
+  const [wf, setWf] = useState<Rec>(initialWorkflow);
+  const [busyAction, setBusyAction] = useState("");
+  const [actionError, setActionError] = useState("");
+
+  const wfId = String(wf.id ?? "");
+  const objective = String(wf.objective ?? "Autonomous Objective");
+  const state = String(wf.state ?? "RUNNING");
+  const currentStage = String(wf.current_stage ?? "Planning");
+  const currentSubtask = String(wf.current_subtask ?? "");
+  const progress = Number(wf.progress_percent ?? 0);
+  const recommendedModel = String(wf.recommended_model ?? "qwen2.5-coder:14b");
+  const activeModel = String(wf.active_model ?? recommendedModel);
+  const tasksComplete = Number(wf.tasks_complete ?? 0);
+  const tasksRemaining = Number(wf.tasks_remaining ?? 0);
+  const successRate = Number(wf.success_rate ?? 100);
+  const errorsDetected = Number(wf.errors_detected ?? 0);
+  const errorsFixed = Number(wf.errors_fixed ?? 0);
+  const startedDisplay = String(wf.started_display ?? wf.started_at ?? "");
+  const etaDisplay = String(wf.eta_display ?? wf.eta_at ?? "");
+  const timeRemainingDisplay = String(wf.time_remaining_display ?? "Calculating…");
+  const deadlineBreached = Boolean(wf.deadline_breached);
+  const blockerReason = wf.blocker_reason ? String(wf.blocker_reason) : "";
+
+  const stages = asArr(wf.stages);
+  const modelDecisions = asArr(wf.model_decisions);
+  const validationRuns = asArr(wf.validation_runs);
+  const repairHistory = asArr(wf.repair_history);
+  const proactiveUpdates = asArr(wf.proactive_updates);
+  const artifacts = Array.isArray(wf.artifacts) ? (wf.artifacts as Json[]).map(String) : [];
+
+  const latestValidation = validationRuns.at(-1);
+  const latestGates = latestValidation ? asRec(latestValidation.gates) : {};
+
+  const runControl = async (op: "pause" | "resume" | "cancel") => {
+    if (!wfId) return;
+    setBusyAction(op);
+    setActionError("");
+    try {
+      let next: Json | undefined;
+      if (op === "pause") next = await api.pauseAutonomousWorkflow?.(wfId);
+      else if (op === "resume") next = await api.resumeAutonomousWorkflow?.(wfId);
+      else next = await api.cancelAutonomousWorkflow?.(wfId);
+      if (next && typeof next === "object") {
+        const updated = asRec(next);
+        setWf(updated);
+        onUpdated?.(updated);
+      }
+      await useAppStore.getState().refresh?.();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Workflow control failed");
+    } finally {
+      setBusyAction("");
+    }
+  };
+
+  return (
+    <section className="awf-card" aria-label="Workflow Progress Center">
+      <div className="awf-header">
+        <div>
+          <span className="eyebrow">AUTONOMOUS EXECUTION ENGINE</span>
+          <h3>{objective}</h3>
+        </div>
+        <div className="awf-header-right">
+          <span className={`awf-state-badge ${state.toLowerCase()}`}>{state.replace(/_/g, " ")}</span>
+          <strong className="awf-percent">{progress}%</strong>
+        </div>
+      </div>
+
+      <div
+        className="awf-progress-track"
+        role="progressbar"
+        aria-label="Workflow completion percentage"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={progress}
+      >
+        <div className="awf-progress-fill" style={{ width: `${Math.min(100, Math.max(0, progress))}%` }} />
+      </div>
+
+      {stages.length > 0 && (
+        <div className="awf-stage-rail" aria-label="Execution stages">
+          {stages.map((st) => {
+            const stName = String(st.name ?? "");
+            const stPct = Number(st.target_percent ?? 0);
+            const stStatus = String(st.status ?? "pending");
+            return (
+              <div key={stName} className={`awf-stage-step ${stStatus}`}>
+                <b>{stName}</b>
+                <small>{stPct}% · {String(st.recommended_model ?? "")}</small>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {deadlineBreached && (
+        <div className="awf-breach-banner" role="alert">
+          <strong>Workflow exceeded estimated completion time.</strong>
+          <span>
+            Current status: {currentStage} ({progress}%) · Blocker: {blockerReason || "Extended verification"} · New ETA: {etaDisplay} ({timeRemainingDisplay})
+          </span>
+        </div>
+      )}
+
+      <div className="awf-metrics-grid">
+        <div className="awf-metric">
+          <span>Current Stage</span>
+          <strong>{currentStage}</strong>
+          <small>{currentSubtask}</small>
+        </div>
+        <div className="awf-metric">
+          <span>Model Being Used</span>
+          <strong>{recommendedModel}</strong>
+          <small>{activeModel}</small>
+        </div>
+        <div className="awf-metric">
+          <span>Task Progress</span>
+          <strong>{tasksComplete} complete · {tasksRemaining} remaining</strong>
+          <small>{artifacts.length} workspace file(s) generated</small>
+        </div>
+        <div className="awf-metric">
+          <span>Self-Healing & Quality</span>
+          <strong>{successRate}% success rate</strong>
+          <small>Errors detected: {errorsDetected} · Errors fixed: {errorsFixed}</small>
+        </div>
+      </div>
+
+      <div className="awf-eta-strip" aria-label="ETA telemetry">
+        <span>Started: <b>{startedDisplay}</b></span>
+        <span>ETA: <b>{etaDisplay}</b></span>
+        <span>Time Remaining: <b>{timeRemainingDisplay}</b></span>
+        <div className="awf-controls">
+          {state === "RUNNING" && (
+            <button type="button" className="secondary-button" disabled={!!busyAction} onClick={() => void runControl("pause")}>
+              Pause
+            </button>
+          )}
+          {(state === "PAUSED" || state === "AWAITING_APPROVAL") && (
+            <button type="button" className="primary-button" disabled={!!busyAction} onClick={() => void runControl("resume")}>
+              {state === "AWAITING_APPROVAL" ? "Approve & Continue" : "Resume"}
+            </button>
+          )}
+          {state !== "COMPLETED" && state !== "CANCELLED" && (
+            <button type="button" className="secondary-button" disabled={!!busyAction} onClick={() => void runControl("cancel")}>
+              Cancel
+            </button>
+          )}
+        </div>
+      </div>
+
+      {Object.keys(latestGates).length > 0 && (
+        <div className="awf-gates-row" aria-label="Validation gates">
+          {Object.entries(latestGates).map(([gateKey, gateVal]) => {
+            const g = asRec(gateVal);
+            const gStatus = String(g.status ?? "PASS");
+            return (
+              <span key={gateKey} className={`awf-gate-pill ${gStatus.toLowerCase()}`}>
+                {gateKey.replace(/_/g, " ")}: <b>{gStatus}</b>
+              </span>
+            );
+          })}
+        </div>
+      )}
+
+      {repairHistory.length > 0 && (
+        <div className="awf-subpanel" aria-label="Self-healing repair log">
+          <strong>Self-Healing Repair History</strong>
+          <ul>
+            {repairHistory.map((rep, idx) => (
+              <li key={`rep-${idx}`}>
+                <span>{String(rep.patch_summary)}</span>
+                <b className="awf-gate-pill pass">{String(rep.outcome)}</b>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {modelDecisions.length > 0 && (
+        <details className="awf-details">
+          <summary>Multi-Model Routing Decisions ({modelDecisions.length} stage assignments)</summary>
+          <ul className="awf-mini-list">
+            {modelDecisions.map((md, idx) => (
+              <li key={`md-${idx}`}>
+                <b>{String(md.stage)}</b> → <code>{String(md.recommended_model)}</code>
+                <small>{String(md.rationale ?? "")}</small>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+
+      {proactiveUpdates.length > 0 && (
+        <div className="awf-subpanel" aria-label="Proactive status updates">
+          <strong>Proactive Status Stream</strong>
+          <ul className="awf-mini-list">
+            {proactiveUpdates.map((up, idx) => (
+              <li key={String(up.id ?? idx)}>
+                <span>{String(up.message)}</span>
+                <small>{Number(up.progress_percent ?? 0)}%</small>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {actionError && <p className="inline-action-error" role="alert">{actionError}</p>}
+    </section>
+  );
+}

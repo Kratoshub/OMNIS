@@ -557,6 +557,67 @@ class SQLiteDatabase:
                 );
                 CREATE INDEX IF NOT EXISTS idx_conversation_routing_user
                     ON conversation_routing_log(user_id, created_at DESC);
+                CREATE TABLE IF NOT EXISTS autonomous_workflows (
+                    id TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL,
+                    project_id TEXT,
+                    mission_id TEXT,
+                    objective TEXT NOT NULL,
+                    risk_tier TEXT NOT NULL DEFAULT 'workspace_safe',
+                    state TEXT NOT NULL,
+                    current_stage TEXT NOT NULL,
+                    current_subtask TEXT NOT NULL,
+                    progress_percent INTEGER NOT NULL DEFAULT 0,
+                    recommended_model TEXT NOT NULL,
+                    active_model TEXT NOT NULL,
+                    tasks_complete INTEGER NOT NULL DEFAULT 0,
+                    tasks_remaining INTEGER NOT NULL DEFAULT 0,
+                    success_rate REAL NOT NULL DEFAULT 100.0,
+                    errors_detected INTEGER NOT NULL DEFAULT 0,
+                    errors_fixed INTEGER NOT NULL DEFAULT 0,
+                    started_at TEXT NOT NULL,
+                    eta_at TEXT NOT NULL,
+                    initial_eta_seconds REAL NOT NULL DEFAULT 60.0,
+                    remaining_seconds REAL NOT NULL DEFAULT 60.0,
+                    deadline_breached INTEGER NOT NULL DEFAULT 0,
+                    blocker_reason TEXT,
+                    stages_json TEXT NOT NULL DEFAULT '[]',
+                    subtasks_json TEXT NOT NULL DEFAULT '[]',
+                    model_decisions_json TEXT NOT NULL DEFAULT '[]',
+                    validation_runs_json TEXT NOT NULL DEFAULT '[]',
+                    repair_history_json TEXT NOT NULL DEFAULT '[]',
+                    proactive_updates_json TEXT NOT NULL DEFAULT '[]',
+                    artifacts_json TEXT NOT NULL DEFAULT '[]',
+                    updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_autonomous_workflows_user
+                    ON autonomous_workflows(user_id, updated_at DESC);
+                CREATE TABLE IF NOT EXISTS workflow_stage_velocity (
+                    stage_name TEXT PRIMARY KEY,
+                    ema_duration_seconds REAL NOT NULL,
+                    sample_count INTEGER NOT NULL DEFAULT 1,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS omnis_notifications (
+                    id TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL,
+                    category TEXT NOT NULL,
+                    severity TEXT NOT NULL DEFAULT 'info',
+                    title TEXT NOT NULL,
+                    message TEXT NOT NULL,
+                    related_url TEXT NOT NULL DEFAULT '/',
+                    related_label TEXT NOT NULL DEFAULT 'Open',
+                    related_id TEXT,
+                    dedupe_key TEXT,
+                    is_read INTEGER NOT NULL DEFAULT 0,
+                    is_dismissed INTEGER NOT NULL DEFAULT 0,
+                    snoozed_until TEXT,
+                    metadata_json TEXT NOT NULL DEFAULT '{}',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_omnis_notifications_user
+                    ON omnis_notifications(user_id, category, created_at DESC);
                 CREATE INDEX IF NOT EXISTS idx_knowledge_graph_entities
                     ON knowledge_graph_entities(user_id, entity_type, entity_id);
                 CREATE INDEX IF NOT EXISTS idx_knowledge_graph_edges_source
@@ -4401,6 +4462,310 @@ class SQLiteDatabase:
             raise LookupError(action_id)
         rows = self.list_google_pending_actions(user_id)
         return next(item for item in rows if item["id"] == action_id)
+
+    # -------------------------------------------------------------------------
+    # AUTONOMOUS WORKFLOWS, STAGE VELOCITY ETA & UNIFIED NOTIFICATIONS
+    # -------------------------------------------------------------------------
+    def upsert_autonomous_workflow(self, record: dict) -> dict:
+        now_iso = datetime.now(UTC).isoformat(timespec="seconds")
+        updated = str(record.get("updated_at") or now_iso)
+        with self._lock, self._db():
+            self._db().execute(
+                """INSERT INTO autonomous_workflows(
+                       id, user_id, project_id, mission_id, objective, risk_tier, state,
+                       current_stage, current_subtask, progress_percent, recommended_model,
+                       active_model, tasks_complete, tasks_remaining, success_rate,
+                       errors_detected, errors_fixed, started_at, eta_at,
+                       initial_eta_seconds, remaining_seconds, deadline_breached,
+                       blocker_reason, stages_json, subtasks_json, model_decisions_json,
+                       validation_runs_json, repair_history_json, proactive_updates_json,
+                       artifacts_json, updated_at
+                   ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                   ON CONFLICT(id) DO UPDATE SET
+                       project_id=excluded.project_id,
+                       mission_id=excluded.mission_id,
+                       risk_tier=excluded.risk_tier,
+                       state=excluded.state,
+                       current_stage=excluded.current_stage,
+                       current_subtask=excluded.current_subtask,
+                       progress_percent=excluded.progress_percent,
+                       recommended_model=excluded.recommended_model,
+                       active_model=excluded.active_model,
+                       tasks_complete=excluded.tasks_complete,
+                       tasks_remaining=excluded.tasks_remaining,
+                       success_rate=excluded.success_rate,
+                       errors_detected=excluded.errors_detected,
+                       errors_fixed=excluded.errors_fixed,
+                       eta_at=excluded.eta_at,
+                       initial_eta_seconds=excluded.initial_eta_seconds,
+                       remaining_seconds=excluded.remaining_seconds,
+                       deadline_breached=excluded.deadline_breached,
+                       blocker_reason=excluded.blocker_reason,
+                       stages_json=excluded.stages_json,
+                       subtasks_json=excluded.subtasks_json,
+                       model_decisions_json=excluded.model_decisions_json,
+                       validation_runs_json=excluded.validation_runs_json,
+                       repair_history_json=excluded.repair_history_json,
+                       proactive_updates_json=excluded.proactive_updates_json,
+                       artifacts_json=excluded.artifacts_json,
+                       updated_at=excluded.updated_at""",
+                (
+                    str(record["id"]),
+                    str(record["user_id"]),
+                    record.get("project_id"),
+                    record.get("mission_id"),
+                    str(record["objective"]),
+                    str(record.get("risk_tier") or "workspace_safe"),
+                    str(record["state"]),
+                    str(record["current_stage"]),
+                    str(record["current_subtask"]),
+                    int(record.get("progress_percent", 0)),
+                    str(record.get("recommended_model") or "qwen2.5-coder:14b"),
+                    str(record.get("active_model") or "qwen2.5-coder:14b"),
+                    int(record.get("tasks_complete", 0)),
+                    int(record.get("tasks_remaining", 0)),
+                    float(record.get("success_rate", 100.0)),
+                    int(record.get("errors_detected", 0)),
+                    int(record.get("errors_fixed", 0)),
+                    str(record.get("started_at") or now_iso),
+                    str(record.get("eta_at") or now_iso),
+                    float(record.get("initial_eta_seconds", 60.0)),
+                    float(record.get("remaining_seconds", 0.0)),
+                    1 if record.get("deadline_breached") else 0,
+                    record.get("blocker_reason"),
+                    json.dumps(record.get("stages", [])),
+                    json.dumps(record.get("subtasks", [])),
+                    json.dumps(record.get("model_decisions", [])),
+                    json.dumps(record.get("validation_runs", [])),
+                    json.dumps(record.get("repair_history", [])),
+                    json.dumps(record.get("proactive_updates", [])),
+                    json.dumps(record.get("artifacts", [])),
+                    updated,
+                ),
+            )
+        return self.get_autonomous_workflow(str(record["id"]), str(record["user_id"])) or record
+
+    @staticmethod
+    def _hydrate_workflow_row(r: sqlite3.Row) -> dict:
+        d = dict(r)
+        return {
+            "id": d["id"],
+            "user_id": d["user_id"],
+            "project_id": d["project_id"],
+            "mission_id": d["mission_id"],
+            "objective": d["objective"],
+            "risk_tier": d["risk_tier"],
+            "state": d["state"],
+            "current_stage": d["current_stage"],
+            "current_subtask": d["current_subtask"],
+            "progress_percent": int(d["progress_percent"]),
+            "recommended_model": d["recommended_model"],
+            "active_model": d["active_model"],
+            "tasks_complete": int(d["tasks_complete"]),
+            "tasks_remaining": int(d["tasks_remaining"]),
+            "success_rate": float(d["success_rate"]),
+            "errors_detected": int(d["errors_detected"]),
+            "errors_fixed": int(d["errors_fixed"]),
+            "started_at": d["started_at"],
+            "eta_at": d["eta_at"],
+            "initial_eta_seconds": float(d["initial_eta_seconds"]),
+            "remaining_seconds": float(d["remaining_seconds"]),
+            "deadline_breached": bool(d["deadline_breached"]),
+            "blocker_reason": d["blocker_reason"],
+            "stages": json.loads(d["stages_json"] or "[]"),
+            "subtasks": json.loads(d["subtasks_json"] or "[]"),
+            "model_decisions": json.loads(d["model_decisions_json"] or "[]"),
+            "validation_runs": json.loads(d["validation_runs_json"] or "[]"),
+            "repair_history": json.loads(d["repair_history_json"] or "[]"),
+            "proactive_updates": json.loads(d["proactive_updates_json"] or "[]"),
+            "artifacts": json.loads(d["artifacts_json"] or "[]"),
+            "updated_at": d["updated_at"],
+        }
+
+    def get_autonomous_workflow(self, workflow_id: str, user_id: str | None = None) -> dict | None:
+        if user_id:
+            row = self._db().execute(
+                "SELECT * FROM autonomous_workflows WHERE id=? AND user_id=?",
+                (workflow_id, user_id),
+            ).fetchone()
+        else:
+            row = self._db().execute(
+                "SELECT * FROM autonomous_workflows WHERE id=?",
+                (workflow_id,),
+            ).fetchone()
+        return self._hydrate_workflow_row(row) if row else None
+
+    def list_autonomous_workflows(self, user_id: str, limit: int = 25) -> list[dict]:
+        rows = self._db().execute(
+            "SELECT * FROM autonomous_workflows WHERE user_id=? ORDER BY updated_at DESC LIMIT ?",
+            (user_id, max(1, int(limit))),
+        ).fetchall()
+        return [self._hydrate_workflow_row(r) for r in rows]
+
+    def record_stage_velocity(self, stage_name: str, duration_seconds: float) -> None:
+        now_iso = datetime.now(UTC).isoformat(timespec="seconds")
+        dur = max(0.05, float(duration_seconds))
+        with self._lock, self._db():
+            existing = self._db().execute(
+                "SELECT ema_duration_seconds, sample_count FROM workflow_stage_velocity WHERE stage_name=?",
+                (stage_name,),
+            ).fetchone()
+            if existing:
+                ema = 0.7 * float(existing["ema_duration_seconds"]) + 0.3 * dur
+                cnt = int(existing["sample_count"]) + 1
+                self._db().execute(
+                    "UPDATE workflow_stage_velocity SET ema_duration_seconds=?, sample_count=?, updated_at=? WHERE stage_name=?",
+                    (ema, cnt, now_iso, stage_name),
+                )
+            else:
+                self._db().execute(
+                    "INSERT INTO workflow_stage_velocity(stage_name, ema_duration_seconds, sample_count, updated_at) VALUES (?,?,?,?)",
+                    (stage_name, dur, 1, now_iso),
+                )
+
+    def get_stage_velocities(self) -> dict[str, float]:
+        rows = self._db().execute("SELECT stage_name, ema_duration_seconds FROM workflow_stage_velocity").fetchall()
+        return {str(r["stage_name"]): float(r["ema_duration_seconds"]) for r in rows}
+
+    def create_notification(
+        self,
+        *,
+        notif_id: str,
+        user_id: str,
+        category: str,
+        title: str,
+        message: str,
+        severity: str = "info",
+        related_url: str = "/",
+        related_label: str = "Open",
+        related_id: str | None = None,
+        dedupe_key: str | None = None,
+        metadata: dict | None = None,
+    ) -> dict:
+        now_iso = datetime.now(UTC).isoformat(timespec="seconds")
+        with self._lock, self._db():
+            if dedupe_key:
+                existing = self._db().execute(
+                    "SELECT * FROM omnis_notifications WHERE user_id=? AND dedupe_key=? AND is_dismissed=0",
+                    (user_id, dedupe_key),
+                ).fetchone()
+                if existing:
+                    return self._hydrate_notification_row(existing)
+            self._db().execute(
+                """INSERT OR REPLACE INTO omnis_notifications(
+                       id, user_id, category, severity, title, message,
+                       related_url, related_label, related_id, dedupe_key,
+                       is_read, is_dismissed, snoozed_until, metadata_json,
+                       created_at, updated_at
+                   ) VALUES (?,?,?,?,?,?,?,?,?,?,0,0,NULL,?,?,?)""",
+                (
+                    notif_id,
+                    user_id,
+                    category,
+                    severity,
+                    title,
+                    message,
+                    related_url,
+                    related_label,
+                    related_id,
+                    dedupe_key,
+                    json.dumps(metadata or {}),
+                    now_iso,
+                    now_iso,
+                ),
+            )
+            row = self._db().execute(
+                "SELECT * FROM omnis_notifications WHERE id=?", (notif_id,)
+            ).fetchone()
+        return self._hydrate_notification_row(row) if row else {"id": notif_id}
+
+    @staticmethod
+    def _hydrate_notification_row(r: sqlite3.Row) -> dict:
+        d = dict(r)
+        return {
+            "id": d["id"],
+            "user_id": d["user_id"],
+            "category": d["category"],
+            "severity": d["severity"],
+            "title": d["title"],
+            "message": d["message"],
+            "related_url": d["related_url"],
+            "related_label": d["related_label"],
+            "related_id": d["related_id"],
+            "dedupe_key": d["dedupe_key"],
+            "is_read": bool(d["is_read"]),
+            "is_dismissed": bool(d["is_dismissed"]),
+            "snoozed_until": d["snoozed_until"],
+            "metadata": json.loads(d["metadata_json"] or "{}"),
+            "created_at": d["created_at"],
+            "updated_at": d["updated_at"],
+        }
+
+    def list_notifications(
+        self,
+        user_id: str,
+        *,
+        category: str | None = None,
+        include_dismissed: bool = False,
+        now_iso: str | None = None,
+        limit: int = 80,
+    ) -> list[dict]:
+        clauses = ["user_id=?"]
+        params: list[object] = [user_id]
+        if not include_dismissed:
+            clauses.append("is_dismissed=0")
+        if category and category != "all":
+            clauses.append("category=?")
+            params.append(category)
+        if now_iso:
+            clauses.append("(snoozed_until IS NULL OR snoozed_until <= ?)")
+            params.append(now_iso)
+        params.append(max(1, int(limit)))
+        sql = f"SELECT * FROM omnis_notifications WHERE {' AND '.join(clauses)} ORDER BY created_at DESC LIMIT ?"
+        rows = self._db().execute(sql, tuple(params)).fetchall()
+        return [self._hydrate_notification_row(r) for r in rows]
+
+    def update_notification_state(
+        self,
+        notif_id: str,
+        user_id: str,
+        *,
+        is_read: bool | None = None,
+        is_dismissed: bool | None = None,
+        snoozed_until: str | None = None,
+        clear_snooze: bool = False,
+    ) -> dict | None:
+        now_iso = datetime.now(UTC).isoformat(timespec="seconds")
+        with self._lock, self._db():
+            existing = self._db().execute(
+                "SELECT * FROM omnis_notifications WHERE id=? AND user_id=?",
+                (notif_id, user_id),
+            ).fetchone()
+            if not existing:
+                return None
+            new_read = int(existing["is_read"]) if is_read is None else (1 if is_read else 0)
+            new_dismissed = int(existing["is_dismissed"]) if is_dismissed is None else (1 if is_dismissed else 0)
+            new_snooze = None if clear_snooze else (snoozed_until if snoozed_until is not None else existing["snoozed_until"])
+            self._db().execute(
+                """UPDATE omnis_notifications
+                   SET is_read=?, is_dismissed=?, snoozed_until=?, updated_at=?
+                   WHERE id=? AND user_id=?""",
+                (new_read, new_dismissed, new_snooze, now_iso, notif_id, user_id),
+            )
+            row = self._db().execute(
+                "SELECT * FROM omnis_notifications WHERE id=? AND user_id=?",
+                (notif_id, user_id),
+            ).fetchone()
+        return self._hydrate_notification_row(row) if row else None
+
+    def mark_all_notifications_read(self, user_id: str) -> int:
+        now_iso = datetime.now(UTC).isoformat(timespec="seconds")
+        with self._lock, self._db():
+            cur = self._db().execute(
+                "UPDATE omnis_notifications SET is_read=1, updated_at=? WHERE user_id=? AND is_read=0",
+                (now_iso, user_id),
+            )
+        return int(cur.rowcount)
 
     def close(self) -> None:
         if self._connection is not None:

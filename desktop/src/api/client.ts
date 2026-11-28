@@ -336,6 +336,18 @@ export interface ApiClient {
   proposeGmailReply(payload: { to: string; subject: string; body: string; thread_id?: string }): Promise<Json>;
   conversationEntities(): Promise<Json>;
   conversationEntityDossier(query: string): Promise<Json>;
+  autonomousWorkflows(limit?: number): Promise<Json[]>;
+  startAutonomousWorkflow(objective: string, options?: { project_id?: string; run_async?: boolean }): Promise<Json>;
+  getAutonomousWorkflow(workflowId: string): Promise<Json>;
+  pauseAutonomousWorkflow(workflowId: string): Promise<Json>;
+  resumeAutonomousWorkflow(workflowId: string): Promise<Json>;
+  cancelAutonomousWorkflow(workflowId: string): Promise<Json>;
+  checkWorkflowDeadlineBreach(workflowId: string, payload?: { simulated_elapsed_seconds?: number; blocker?: string }): Promise<Json>;
+  notificationHub(category?: string): Promise<Json>;
+  markNotificationRead(notifId: string): Promise<Json>;
+  markAllNotificationsRead(): Promise<Json>;
+  dismissNotification(notifId: string): Promise<Json>;
+  snoozeNotification(notifId: string, minutes?: number): Promise<Json>;
   hybridStatus(): Promise<Json>;
   configureHybrid(payload: Json): Promise<Json>;
   previewHybridRedaction(prompt: string): Promise<Json>;
@@ -758,6 +770,49 @@ export const api: ApiClient = {
   conversationEntities: () => get<Json>(`/system/conversation/entities?user_id=${encodeURIComponent(userId())}`),
   conversationEntityDossier: (query) => get<Json>(
     `/system/conversation/entities/dossier?user_id=${encodeURIComponent(userId())}&query=${encodeURIComponent(query)}`,
+  ),
+  autonomousWorkflows: (limit = 20) => get<Json[]>(
+    `/system/workflows?user_id=${encodeURIComponent(userId())}&limit=${limit}`,
+  ),
+  startAutonomousWorkflow: (objective, options = {}) => post<Json>("/system/workflows/start", {
+    user_id: userId(), objective, ...options,
+  }),
+  getAutonomousWorkflow: (workflowId) => get<Json>(
+    `/system/workflows/${encodeURIComponent(workflowId)}?user_id=${encodeURIComponent(userId())}`,
+  ),
+  pauseAutonomousWorkflow: (workflowId) => post<Json>(
+    `/system/workflows/${encodeURIComponent(workflowId)}/pause`,
+    { user_id: userId() },
+  ),
+  resumeAutonomousWorkflow: (workflowId) => post<Json>(
+    `/system/workflows/${encodeURIComponent(workflowId)}/resume`,
+    { user_id: userId() },
+  ),
+  cancelAutonomousWorkflow: (workflowId) => post<Json>(
+    `/system/workflows/${encodeURIComponent(workflowId)}/cancel`,
+    { user_id: userId() },
+  ),
+  checkWorkflowDeadlineBreach: (workflowId, payload = {}) => post<Json>(
+    `/system/workflows/${encodeURIComponent(workflowId)}/check-breach`,
+    { user_id: userId(), ...payload },
+  ),
+  notificationHub: (category) => {
+    const qs = new URLSearchParams({ user_id: userId() });
+    if (category && category !== "all") qs.set("category", category);
+    return get<Json>(`/system/notifications?${qs.toString()}`);
+  },
+  markNotificationRead: (notifId) => post<Json>(
+    `/system/notifications/${encodeURIComponent(notifId)}/read`,
+    { user_id: userId() },
+  ),
+  markAllNotificationsRead: () => post<Json>("/system/notifications/read-all", { user_id: userId() }),
+  dismissNotification: (notifId) => post<Json>(
+    `/system/notifications/${encodeURIComponent(notifId)}/dismiss`,
+    { user_id: userId() },
+  ),
+  snoozeNotification: (notifId, minutes = 60) => post<Json>(
+    `/system/notifications/${encodeURIComponent(notifId)}/snooze`,
+    { user_id: userId(), minutes },
   ),
   hybridStatus: () => get<Json>("/system/hybrid"),
   configureHybrid: (payload) => request<Json>("/system/hybrid", {

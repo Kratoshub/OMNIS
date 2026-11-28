@@ -9,6 +9,7 @@ import "../chat.css";
 import "../interaction-controls.css";
 import { cardVariants, motionTransition } from "../motion";
 import { ContextEnginePanel, UnifiedWorkflowCard } from "../components/ContextEnginePanel";
+import { AutonomousWorkflowCard } from "../components/AutonomousWorkflowCard";
 
 export function ChatPage() {
   const [input, setInput] = useState("");
@@ -315,6 +316,7 @@ export function ChatPage() {
             <div className="suggestions">
               <button onClick={() => setInput("What is happening right now?")}>What is happening right now?</button>
               <button onClick={() => setInput("What should I focus on today?")}>What should I focus on today?</button>
+              <button onClick={() => setInput("Build a SaaS landing page.")}>Build a SaaS landing page</button>
               <button onClick={() => setInput("Give me my morning briefing")}>Morning briefing</button>
               <button onClick={() => setInput("Give me my Google workspace summary")}>Google workspace</button>
               <button onClick={() => setInput("Help me build my startup")}>Help me build my startup</button>
@@ -501,6 +503,12 @@ function AssistantResponse({
       <button type="button" className="secondary-button" onClick={() => onResponseAction("longer")}>Longer</button>
       <button type="button" className="secondary-button" onClick={() => onResponseAction("shorter")}>Shorter</button>
     </div>}
+    {message.trace && typeof message.trace.autonomous_workflow === "object" && message.trace.autonomous_workflow !== null && (
+      <AutonomousWorkflowCard
+        workflow={message.trace.autonomous_workflow as Record<string, unknown>}
+        onUpdated={() => onWorkflowUpdated?.()}
+      />
+    )}
     {message.trace && typeof message.trace.unified_workflow === "object" && message.trace.unified_workflow !== null && (
       <UnifiedWorkflowCard
         workflow={message.trace.unified_workflow as Record<string, unknown>}

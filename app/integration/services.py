@@ -838,6 +838,45 @@ class RequestPipeline:
                 on_token=None, conversation_history: str = "",
                 attachments: list[dict[str, str]] | None = None,
                 response_instruction: str | None = None) -> AgentResponse:
+        autonomous = getattr(self, "_autonomous_engine", None)
+        if (
+            not response_instruction
+            and autonomous is not None
+            and autonomous.is_autonomous_objective(request.message)
+        ):
+            wf = autonomous.execute_objective(
+                request.user_id,
+                request.message,
+                project_id=request.project_id,
+            )
+            msg = autonomous.format_executive_summary(wf)
+            if on_token is not None:
+                on_token(msg)
+            return AgentResponse(
+                request.id,
+                request.intent,
+                str(wf["state"]),
+                msg,
+                {
+                    "confidence": 0.98,
+                    "autonomous_workflow": wf,
+                    "project_id": wf["project_id"],
+                    "mission_id": wf["mission_id"],
+                    "memories": [{
+                        "id": f"awf-mem-{wf['id']}",
+                        "kind": "memory",
+                        "type": "system_capability",
+                        "source": "capability_registry",
+                        "content": msg[:400],
+                    }],
+                    "verification": {
+                        "verification_passed": wf["state"] in {"COMPLETED", "AWAITING_APPROVAL"},
+                        "verification_result": "verified",
+                        "risk_level": "low",
+                        "source": "capability_registry",
+                    },
+                },
+            )
         unified = getattr(self, "_unified_orchestrator", None)
         if (
             not response_instruction

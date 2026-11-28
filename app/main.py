@@ -20,7 +20,9 @@ from app.coding.repositories import SQLiteCodingRepository
 from app.coding.services import CodingAgent
 from app.coding.verified import VerifiedCodingWorkflow
 from app.cognition import CognitiveArchitecture
+from app.cognition.autonomous_engine import AutonomousExecutionEngine
 from app.cognition.conversation_brain import ConversationBrain
+from app.cognition.notifications import OmnisNotificationService
 from app.cognition.proactive import PersonalProfileService, ProactiveNudgeService
 from app.cognition.proactive_partner import ProactiveIntelligenceEngine
 from app.cognition.unified_orchestrator import LiveContextInspector, UnifiedWorkspaceOrchestrator
@@ -490,10 +492,33 @@ async def lifespan(app: FastAPI):
         world_awareness=app.state.world_awareness,
         event_bus=app.state.event_bus,
     )
+    app.state.notification_service = OmnisNotificationService(
+        database=database,
+        event_bus=app.state.event_bus,
+        projects=app.state.project_service,
+        missions=app.state.mission_service,
+        tasks=TaskService(database),
+        memory=app.state.memory_service,
+        watcher=app.state.project_watcher,
+        model_registry=model_registry,
+    )
+    app.state.autonomous_engine = AutonomousExecutionEngine(
+        database=database,
+        projects=app.state.project_service,
+        missions=app.state.mission_service,
+        tasks=TaskService(database),
+        memory=app.state.memory_service,
+        planning=app.state.planning_service,
+        notifications=app.state.notification_service,
+        projects_root=settings.projects_root,
+        model_registry=model_registry,
+        event_bus=app.state.event_bus,
+    )
     integration_pipeline._unified_orchestrator = app.state.unified_orchestrator
     integration_pipeline._proactive_partner = app.state.proactive_partner
     integration_pipeline._google_suite = app.state.google_suite
     integration_pipeline._conversation_brain = app.state.conversation_brain
+    integration_pipeline._autonomous_engine = app.state.autonomous_engine
     app.state.omnis_agent = OmnisAgent(
         AgentCoordinator(
             SQLiteRequestRepository(database), integration_pipeline,

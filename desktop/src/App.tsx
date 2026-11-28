@@ -21,6 +21,8 @@ import { RepairsPage } from "./pages/RepairsPage";
 import { ToolsPage } from "./pages/ToolsPage";
 import { SetupPage } from "./pages/SetupPage";
 import { GoogleSuitePage } from "./pages/GoogleSuitePage";
+import { WorkflowCenterPage } from "./pages/WorkflowCenterPage";
+import { NotificationsPage } from "./pages/NotificationsPage";
 import { motionTransition, pageVariants } from "./motion";
 
 export default function App() {
@@ -99,6 +101,8 @@ export default function App() {
   </div>}<AnimatePresence mode="wait" initial={false}><motion.div key={location.pathname} variants={pageVariants} initial="initial" animate="animate" exit="exit"><Routes location={location}>
     <Route path="/" element={<DashboardPage />} />
     <Route path="/chat" element={<ChatPage />} />
+    <Route path="/workflows" element={<WorkflowCenterPage />} />
+    <Route path="/notifications" element={<NotificationsPage />} />
     <Route path="/missions" element={<MissionCenterPage />} />
     <Route path="/projects" element={<ProjectsPage />} />
     <Route path="/memory" element={<MemoryPage />} />

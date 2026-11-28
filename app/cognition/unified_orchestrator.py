@@ -16,7 +16,7 @@ _UNIFIED_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"\bhelp\s+me\s+(?:build|launch|create|start|plan|organize|study|master|research)\s+(.+)", re.I),
     re.compile(
         r"^(?:please\s+)?(?:build|launch|bootstrap|architect)\s+"
-        r"(?:a\s+saas(?:\s+product|\s+platform|\s+app)?|my\s+startup|an?\s+startup|a\s+company|a\s+research\s+project)(.*)$",
+        r"(?:my\s+startup|an?\s+startup|a\s+company|a\s+research\s+project)(.*)$",
         re.I,
     ),
     re.compile(r"^(?:please\s+)?bootstrap\s+(.+)", re.I),

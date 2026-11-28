@@ -1,6 +1,7 @@
 ﻿import { NavLink } from "react-router-dom";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { motion } from "framer-motion";
+import { api } from "../api/client";
 import { useAppStore } from "../state/app-store";
 import { cardVariants, motionTransition } from "../motion";
 import { CommandBar } from "./CommandBar";
@@ -31,6 +32,27 @@ export function PillarStrip() {
 export function Shell({ children }: { children: ReactNode }) {
   const connected = useAppStore((state) => state.connected);
   const error = useAppStore((state) => state.error);
+  const [unreadNotifications, setUnreadNotifications] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    const syncUnread = () => {
+      void api.notificationHub?.()
+        ?.then((hub) => {
+          if (active && hub && typeof hub === "object" && "unread_count" in hub) {
+            setUnreadNotifications(Number((hub as Record<string, unknown>).unread_count ?? 0));
+          }
+        })
+        ?.catch(() => {});
+    };
+    syncUnread();
+    const timer = window.setInterval(syncUnread, 6000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, []);
+
   return (
     <div className="app-shell">
       <a className="skip-link" href="#main-content">Skip to content</a>
@@ -43,7 +65,13 @@ export function Shell({ children }: { children: ReactNode }) {
           </motion.div>)}
         </div>)}</nav>
         <div className="sidebar-footer"><span className={`status-dot ${connected ? "online" : ""}`} />{connected ? "Backend connected" : "Backend offline"}
-          <div className="sidebar-tools"><NavLink to="/setup">⚙ System setup</NavLink><kbd title="Open the command bar">Ctrl K</kbd></div></div>
+          <div className="sidebar-tools">
+            <NavLink to="/notifications" aria-label={`Alerts ${unreadNotifications > 0 ? `${unreadNotifications} ` : ""}— Open Notification Center`}>
+              🔔 Alerts {unreadNotifications > 0 && <b className="shell-notif-badge">{unreadNotifications}</b>}
+            </NavLink>
+            <NavLink to="/setup">⚙ System setup</NavLink>
+            <kbd title="Open the command bar">Ctrl K</kbd>
+          </div></div>
       </aside>
       <CommandBar />
       <main className="main-content" id="main-content" tabIndex={-1}>
