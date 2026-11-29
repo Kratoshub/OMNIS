@@ -3,8 +3,11 @@
 
 /* Layout: sticky, scrollable sidebar so long nav never clips */
 .app-shell{align-items:flex-start}
-.sidebar{position:sticky;top:0;height:100vh;overflow-y:auto;flex:0 0 auto;scrollbar-width:thin;scrollbar-color:#24385a transparent}
-.sidebar-footer{position:sticky;bottom:0;background:#091423}
+.sidebar{position:sticky;top:0;height:100vh;overflow-y:auto;flex:0 0 auto;padding:18px 14px 14px;scrollbar-width:thin;scrollbar-color:#24385a transparent}
+.sidebar .brand{padding:0 10px 18px}
+.sidebar .nav-group{margin-bottom:12px;gap:2px}
+.sidebar .nav-group a{padding:6px 11px}
+.sidebar-footer{position:sticky;bottom:0;background:#091423;padding:10px 10px 6px}
 .main-content{min-width:0;max-width:100%}
 .page,.panel,.stat-card{min-width:0}
 .panel pre,.detail-panel pre{overflow-wrap:anywhere}

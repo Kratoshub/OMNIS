@@ -61,7 +61,11 @@ export function Shell({ children }: { children: ReactNode }) {
         <nav aria-label="Primary">{pillars.map((group) => <div className="nav-group" key={group.sanskrit}>
           <p title={group.meaning}><b className="pillar-letter">{group.letter}</b>{group.sanskrit} <span lang="te">{group.telugu}</span></p>
           {group.links.map(([to, icon, label]) => <motion.div key={to} whileHover={{ x: 2 }} transition={motionTransition}>
-            <NavLink to={to} end={to === "/"}><span aria-hidden="true">{icon}</span>{label}</NavLink>
+            <NavLink to={to} end={to === "/"}>
+              <span aria-hidden="true">{icon}</span>
+              {label}
+              {to === "/notifications" && unreadNotifications > 0 && <b className="shell-notif-badge">{unreadNotifications}</b>}
+            </NavLink>
           </motion.div>)}
         </div>)}</nav>
         <div className="sidebar-footer"><span className={`status-dot ${connected ? "online" : ""}`} />{connected ? "Backend connected" : "Backend offline"}
