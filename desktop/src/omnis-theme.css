@@ -377,3 +377,25 @@ code{background:#0a1626;border:1px solid var(--line);border-radius:4px;padding:1
 .notif-unread-dot{color:#38bdf8;font-weight:800;font-size:10px}
 .notif-card-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
 .notif-open-link{text-decoration:none;font-size:12px;padding:6px 11px}
+.plugin-hub-section{margin-bottom:18px}
+.plugin-hub-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;margin-top:12px}
+.plugin-card{display:flex;flex-direction:column;gap:9px;padding:14px;border-radius:12px;background:rgba(8,18,33,0.92);border:1px solid rgba(56,189,248,0.28)}
+.plugin-card.disabled{opacity:.65;border-color:rgba(148,163,184,0.2)}
+.plugin-card-top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.plugin-card-top h4{margin:4px 0 0;font-size:15px;color:#f1f5f9}
+.plugin-card-top h4 small{font-size:11px;color:#94a3b8;font-weight:400}
+.plugin-organ-pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;background:rgba(56,189,248,0.18);color:#7dd3fc}
+.plugin-card-controls{display:flex;align-items:center;gap:6px}
+.plugin-health-pill{padding:2px 8px;border-radius:999px;font-size:10px;font-weight:700;background:rgba(16,185,129,0.2);color:#86efac}
+.plugin-health-pill.warn{background:rgba(245,158,11,0.2);color:#fde68a}
+.plugin-purpose{font-size:12px;color:#cbd5e1;margin:0}
+.plugin-perms-row,.plugin-cap-actions{display:flex;flex-wrap:wrap;gap:6px}
+.plugin-cap-actions button{font-size:11px;padding:5px 9px}
+.plugin-scope-pill{padding:2px 7px;border-radius:999px;font-size:10px;background:rgba(30,58,95,0.6);border:1px solid rgba(96,165,250,0.3);color:#bae6fd}
+.plugin-evidence-box{padding:8px 10px;border-radius:8px;background:rgba(4,10,20,0.9);border:1px solid rgba(52,211,153,0.35);font-size:11px}
+.plugin-evidence-box pre{margin:5px 0 0;max-height:110px;overflow:auto;font-size:10px;color:#bbf7d0}
+.plugin-approval-gate{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;color:#fde68a}
+.plugin-spec-details summary{cursor:pointer;font-size:11px;color:#93c5fd}
+.plugin-spec-body{margin-top:7px;display:flex;flex-direction:column;gap:4px;font-size:11px;color:#cbd5e1}
+.plugin-spec-body p{margin:0}
+.plugin-audit-strip{margin-top:14px;padding-top:12px;border-top:1px solid rgba(148,163,184,0.18)}

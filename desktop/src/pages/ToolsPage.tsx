@@ -16,6 +16,10 @@ export function ToolsPage() {
 
   // MCP Automation & Code Execution state
   const [mcpServers, setMcpServers] = useState<Json[]>([]);
+  const [plugins, setPlugins] = useState<Json[]>([]);
+  const [pluginExecs, setPluginExecs] = useState<Json[]>([]);
+  const [pluginActionResult, setPluginActionResult] = useState<Record<string, Json>>({});
+  const [pluginBusyId, setPluginBusyId] = useState("");
   const [selectedMcpTool, setSelectedMcpTool] = useState("code.verify_syntax");
   const [codePayload, setCodePayload] = useState("def greet(name: str) -> str:\n    return f'Hello, {name}!'");
   const [mcpResult, setMcpResult] = useState<Json | null>(null);
@@ -51,6 +55,14 @@ export function ToolsPage() {
     try {
       const list = await api.mcpServers?.();
       if (Array.isArray(list)) setMcpServers(list);
+    } catch {
+      /* optional in unit test mocks */
+    }
+    try {
+      const pList = await api.plugins?.(true);
+      if (Array.isArray(pList)) setPlugins(pList);
+      const eList = await api.pluginExecutions?.({ limit: 15 });
+      if (Array.isArray(eList)) setPluginExecs(eList);
     } catch {
       /* optional in unit test mocks */
     }
@@ -136,6 +148,52 @@ export function ToolsPage() {
     }
   };
 
+  const togglePluginEnabled = async (pluginId: string, enabled: boolean) => {
+    setPlugins((prev) => prev.map((p) => (p.id === pluginId ? { ...p, enabled } : p)));
+    try {
+      await api.configurePlugin?.(pluginId, { enabled });
+      await loadMcp();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not update plugin");
+    }
+  };
+
+  const runPluginCapability = async (pluginId: string, actionName: string, args: Json = {}) => {
+    setPluginBusyId(`${pluginId}:${actionName}`);
+    try {
+      const res = await api.invokePlugin?.(pluginId, actionName, args);
+      if (res && typeof res === "object") {
+        setPluginActionResult((prev) => ({ ...prev, [pluginId]: res }));
+      }
+      await loadMcp();
+    } catch (cause) {
+      setPluginActionResult((prev) => ({
+        ...prev,
+        [pluginId]: { status: "FAILED", error: cause instanceof Error ? cause.message : "Plugin call failed" },
+      }));
+    } finally {
+      setPluginBusyId("");
+    }
+  };
+
+  const approvePluginCapability = async (pluginId: string, proposalId: string) => {
+    setPluginBusyId(`${pluginId}:approve`);
+    try {
+      const res = await api.approvePluginProposal?.(proposalId);
+      if (res && typeof res === "object") {
+        setPluginActionResult((prev) => ({ ...prev, [pluginId]: res }));
+      }
+      await loadMcp();
+    } catch (cause) {
+      setPluginActionResult((prev) => ({
+        ...prev,
+        [pluginId]: { status: "FAILED", error: cause instanceof Error ? cause.message : "Approval failed" },
+      }));
+    } finally {
+      setPluginBusyId("");
+    }
+  };
+
   const innerResult = mcpResult && typeof mcpResult.result === "object" && mcpResult.result
     ? (mcpResult.result as Json)
     : null;
@@ -164,6 +222,155 @@ export function ToolsPage() {
         <article><span>Read-only</span><strong>{readOnlyCount}</strong></article>
         <article><span>Elevated access</span><strong>{elevatedAccessCount}</strong></article>
       </section>}
+
+      {plugins.length > 0 && (
+        <section className="panel plugin-hub-section" aria-label="OMNIS Plugin Hub">
+          <div className="panel-heading">
+            <div>
+              <p className="eyebrow">EYES · HANDS · MEMORY · VERIFICATION</p>
+              <h3>OMNIS Operating System Plugins ({plugins.filter((p) => p.enabled).length} of {plugins.length} active)</h3>
+            </div>
+            <span className="live-chip"><i /> Verified Local-First Plugin Runtime</span>
+          </div>
+          <div className="plugin-hub-grid">
+            {plugins.map((plugin) => {
+              const pid = String(plugin.id);
+              const name = String(plugin.name);
+              const organRole = String(plugin.organ_role ?? "Hands");
+              const enabled = Boolean(plugin.enabled);
+              const health = (plugin.health as Json | undefined) ?? {};
+              const spec = (plugin.spec as Json | undefined) ?? {};
+              const capabilities = Array.isArray(spec.capabilities) ? (spec.capabilities as Json[]) : [];
+              const perms = Array.isArray(plugin.granted_permissions)
+                ? (plugin.granted_permissions as unknown[]).map(String)
+                : [];
+              const safetyList = Array.isArray(spec.safety_considerations)
+                ? (spec.safety_considerations as unknown[]).map(String)
+                : [];
+              const installList = Array.isArray(spec.installation_instructions)
+                ? (spec.installation_instructions as unknown[]).map(String)
+                : [];
+              const integrationPoints = Array.isArray(spec.omnis_integration_points)
+                ? (spec.omnis_integration_points as unknown[]).map(String)
+                : [];
+              const lastRes = pluginActionResult[pid];
+              const lastProposalId = lastRes
+                && lastRes.status === "AWAITING_APPROVAL"
+                && typeof lastRes.evidence === "object"
+                && lastRes.evidence !== null
+                ? String((lastRes.evidence as Json).proposal_id ?? "")
+                : "";
+
+              return (
+                <article key={pid} className={`plugin-card ${enabled ? "enabled" : "disabled"}`} aria-label={`Plugin: ${name}`}>
+                  <div className="plugin-card-top">
+                    <div>
+                      <span className="plugin-organ-pill">{organRole}</span>
+                      <h4>{name} <small>v{String(plugin.version ?? "1.0.0")}</small></h4>
+                    </div>
+                    <div className="plugin-card-controls">
+                      <span className={`plugin-health-pill ${health.healthy ? "ok" : "warn"}`}>
+                        {String(health.mode ?? "live")}
+                      </span>
+                      <button
+                        type="button"
+                        className="secondary-button"
+                        onClick={() => void togglePluginEnabled(pid, !enabled)}
+                      >
+                        {enabled ? "Disable" : "Enable"}
+                      </button>
+                    </div>
+                  </div>
+                  <p className="plugin-purpose">{String(spec.purpose ?? "")}</p>
+
+                  <div className="plugin-perms-row" aria-label="Granted permissions">
+                    {perms.map((sc) => (
+                      <span key={sc} className="plugin-scope-pill">{sc}</span>
+                    ))}
+                  </div>
+
+                  <div className="plugin-cap-actions">
+                    {capabilities.map((cap) => {
+                      const cName = String(cap.name);
+                      const cRisk = String(cap.risk_tier ?? "read_only");
+                      const defaultArgs: Json = cRisk === "high_risk" && cName === "drop_table"
+                        ? { table_name: "temp_staging" }
+                        : cRisk === "high_risk" && cName === "delete_workspace_path"
+                          ? { workspace: "plugin-sandbox", relative_path: "scratch.tmp" }
+                          : cRisk === "high_risk" && cName === "stage_outbound_email"
+                            ? { to: "ops@company.io", subject: "Build Ready", body: "Verified by OMNIS." }
+                            : { workspace: "plugin-sandbox" };
+                      return (
+                        <button
+                          key={cName}
+                          type="button"
+                          className="secondary-button"
+                          disabled={!enabled || pluginBusyId === `${pid}:${cName}`}
+                          onClick={() => void runPluginCapability(pid, cName, defaultArgs)}
+                        >
+                          Run {cName} ({cRisk.replace(/_/g, " ")})
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {lastRes && (
+                    <div className="plugin-evidence-box" aria-label={`Execution result for ${name}`}>
+                      {lastProposalId ? (
+                        <div className="plugin-approval-gate">
+                          <span>High-risk action gated (`AWAITING_APPROVAL` · {lastProposalId}).</span>
+                          <button
+                            type="button"
+                            className="primary-button"
+                            disabled={pluginBusyId === `${pid}:approve`}
+                            onClick={() => void approvePluginCapability(pid, lastProposalId)}
+                          >
+                            Approve & Execute Plugin Action
+                          </button>
+                        </div>
+                      ) : (
+                        <>
+                          <strong>Status: {String(lastRes.status)}</strong>
+                          {typeof lastRes.evidence === "object" && lastRes.evidence !== null && (
+                            <pre>{JSON.stringify(lastRes.evidence, null, 2)}</pre>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  )}
+
+                  <details className="plugin-spec-details">
+                    <summary>10-Point Plugin Specification & Verification Contract</summary>
+                    <div className="plugin-spec-body">
+                      <p><b>Verification Strategy:</b> {String(spec.verification_strategy ?? "")}</p>
+                      <p><b>API Endpoint:</b> <code>{String((spec.api_specification as Json | undefined)?.rest_invoke ?? "")}</code></p>
+                      <p><b>Installation:</b> {installList.join(" ")}</p>
+                      <p><b>Safety Guarantees:</b> {safetyList.join(" ")}</p>
+                      <p><b>OMNIS Integration Points:</b> {integrationPoints.join(", ")}</p>
+                    </div>
+                  </details>
+                </article>
+              );
+            })}
+          </div>
+
+          {pluginExecs.length > 0 && (
+            <div className="plugin-audit-strip" aria-label="Recent plugin evidence audit">
+              <h4>Recent Verified Plugin Executions</h4>
+              <ul className="awf-mini-list">
+                {pluginExecs.slice(0, 6).map((ex, i) => (
+                  <li key={String(ex.id ?? i)}>
+                    <span>
+                      <b>{String(ex.plugin_id)}.{String(ex.action_name)}</b> — {Number(ex.latency_ms ?? 0)} ms
+                    </span>
+                    <span className="plugin-scope-pill">{String(ex.status)}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </section>
+      )}
 
       {mcpServers.length > 0 && <section className="panel mcp-hub" aria-label="MCP Automation and Code Execution">
         <div className="panel-heading">

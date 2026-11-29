@@ -317,6 +317,7 @@ export function ChatPage() {
               <button onClick={() => setInput("What is happening right now?")}>What is happening right now?</button>
               <button onClick={() => setInput("What should I focus on today?")}>What should I focus on today?</button>
               <button onClick={() => setInput("Build a SaaS landing page.")}>Build a SaaS landing page</button>
+              <button onClick={() => setInput("Build a professional company website.")}>Build a company website</button>
               <button onClick={() => setInput("Give me my morning briefing")}>Morning briefing</button>
               <button onClick={() => setInput("Give me my Google workspace summary")}>Google workspace</button>
               <button onClick={() => setInput("Help me build my startup")}>Help me build my startup</button>
@@ -586,6 +587,7 @@ function InlineActionCard({
       else if (appKind === "runtime") await api.approveRuntime?.(targetId);
       else if (appKind === "mcp_proposal") await api.approveMcpProposal?.(targetId);
       else if (appKind === "google_action") await api.approveGoogleAction?.(targetId);
+      else if (appKind === "plugin_action") await api.approvePluginProposal?.(targetId);
       else await api.approvePlan?.(targetId);
       setState("done");
       setStatusText("Approved");
@@ -601,6 +603,7 @@ function InlineActionCard({
     const appKind = String(action.approval_kind ?? "plan");
     try {
       if (appKind === "google_action") await api.rejectGoogleAction?.(targetId);
+      else if (appKind === "plugin_action") await api.rejectPluginProposal?.(targetId);
       else if (appKind === "coding") await api.rejectCodingAction?.(targetId);
       else await api.rejectApproval?.(targetId);
       setState("rejected");

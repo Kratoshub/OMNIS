@@ -41,6 +41,7 @@ export function AutonomousWorkflowCard({
   const validationRuns = asArr(wf.validation_runs);
   const repairHistory = asArr(wf.repair_history);
   const proactiveUpdates = asArr(wf.proactive_updates);
+  const pluginExecutions = asArr(wf.plugin_executions);
   const artifacts = Array.isArray(wf.artifacts) ? (wf.artifacts as Json[]).map(String) : [];
 
   const latestValidation = validationRuns.at(-1);
@@ -187,6 +188,36 @@ export function AutonomousWorkflowCard({
                 <b className="awf-gate-pill pass">{String(rep.outcome)}</b>
               </li>
             ))}
+          </ul>
+        </div>
+      )}
+
+      {pluginExecutions.length > 0 && (
+        <div className="awf-subpanel" aria-label="Plugin execution chain">
+          <strong>OS Plugin Execution & Verification Proof ({pluginExecutions.length} capabilities run)</strong>
+          <ul className="awf-mini-list">
+            {pluginExecutions.map((pe, idx) => {
+              const ev = asRec(pe.evidence);
+              const proofNote = ev.commit_sha
+                ? `Git SHA: ${String(ev.commit_sha)}`
+                : ev.screenshot_path
+                  ? `Snapshot: ${String(ev.screenshot_path)}`
+                  : ev.tables
+                    ? `DB tables: ${(ev.tables as unknown[]).map(String).join(", ")}`
+                    : ev.dockerfile_sha256
+                      ? `Dockerfile sha256: ${String(ev.dockerfile_sha256)}`
+                      : `Verified (${Number(pe.latency_ms ?? 0)} ms)`;
+              return (
+                <li key={String(pe.id ?? `pe-${idx}`)}>
+                  <span>
+                    <b>{String(pe.plugin_id)}.{String(pe.action_name)}</b> · <small>{proofNote}</small>
+                  </span>
+                  <b className={`awf-gate-pill ${String(pe.status).toLowerCase() === "success" ? "pass" : "fail"}`}>
+                    {String(pe.status)}
+                  </b>
+                </li>
+              );
+            })}
           </ul>
         </div>
       )}

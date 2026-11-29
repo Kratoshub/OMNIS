@@ -765,6 +765,7 @@ class ConversationBrain:
         project_watcher: Any = None,
         mcp_bridge: Any = None,
         tool_registry: Any = None,
+        plugin_registry: Any = None,
         world_awareness: Any = None,
         event_bus: Any = None,
     ) -> None:
@@ -779,6 +780,7 @@ class ConversationBrain:
         self._watcher = project_watcher
         self._mcp = mcp_bridge
         self._tools = tool_registry
+        self._plugins = plugin_registry
         self._world = world_awareness
         self._events = event_bus
         self.intent_router = ConversationalIntentRouter()
@@ -891,7 +893,18 @@ class ConversationBrain:
                 if hasattr(self._database, "list_google_pending_actions") else []
             )
         ]
-        pending_approvals = [*core_approvals, *mcp_approvals, *google_approvals]
+        plugin_approvals = [
+            {
+                "id": str(pa["id"]),
+                "kind": "plugin_action",
+                "title": str(pa["title"]),
+            }
+            for pa in (
+                self._database.list_plugin_pending_approvals(user_id, state="AWAITING_APPROVAL")
+                if hasattr(self._database, "list_plugin_pending_approvals") else []
+            )
+        ]
+        pending_approvals = [*core_approvals, *mcp_approvals, *google_approvals, *plugin_approvals]
 
         # Running & Recent Executions
         running_executions: list[dict[str, Any]] = []
@@ -1270,6 +1283,8 @@ class ConversationBrain:
             return False
 
         qtype = classification["question_type"]
+        if self._plugins is not None and re.search(r"\b(?:plugins?|installed\s+plugins?|os\s+plugins?)\b", lower):
+            return True
         if qtype in {"email", "calendar", "tasks", "approvals", "projects", "os_state", "mixed_query"}:
             return True
         if qtype == "memory_recall" and re.search(
@@ -1307,6 +1322,15 @@ class ConversationBrain:
                 f"**{t['category'].replace('_', ' ')}** (*{t['value']}*)" for t in extracted_traits
             )
             sections.append(f"I've anchored that in your Personal Intelligence profile: {learned}.")
+
+        if self._plugins is not None and re.search(r"\b(?:plugins?|installed\s+plugins?|os\s+plugins?)\b", lower):
+            plist = self._plugins.list_plugins(include_health=True)
+            plines = [
+                f"- **{p['name']}** (`{p['id']}` · *{p['organ_role']}*) — "
+                f"{'Enabled' if p['enabled'] else 'Disabled'} · Health: `{p['health']['mode']}` ({p['health']['detail']})"
+                for p in plist
+            ]
+            sections.append(f"### OMNIS OS Plugins ({len(plist)} Core Capabilities)\n" + "\n".join(plines))
 
         entity_dossiers: list[dict[str, Any]] = bundle.get("entity_dossiers", [])
         disambig_mode = routing.get("disambiguation_mode", "deterministic")

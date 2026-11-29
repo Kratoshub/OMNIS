@@ -348,6 +348,13 @@ export interface ApiClient {
   markAllNotificationsRead(): Promise<Json>;
   dismissNotification(notifId: string): Promise<Json>;
   snoozeNotification(notifId: string, minutes?: number): Promise<Json>;
+  plugins(includeHealth?: boolean): Promise<Json[]>;
+  configurePlugin(pluginId: string, payload: { enabled?: boolean; granted_permissions?: string[] }): Promise<Json>;
+  invokePlugin(pluginId: string, action: string, args?: Json, approvedProposalId?: string): Promise<Json>;
+  pluginExecutions(params?: { workflowId?: string; pluginId?: string; limit?: number }): Promise<Json[]>;
+  pluginApprovals(): Promise<Json[]>;
+  approvePluginProposal(proposalId: string): Promise<Json>;
+  rejectPluginProposal(proposalId: string): Promise<Json>;
   hybridStatus(): Promise<Json>;
   configureHybrid(payload: Json): Promise<Json>;
   previewHybridRedaction(prompt: string): Promise<Json>;
@@ -813,6 +820,41 @@ export const api: ApiClient = {
   snoozeNotification: (notifId, minutes = 60) => post<Json>(
     `/system/notifications/${encodeURIComponent(notifId)}/snooze`,
     { user_id: userId(), minutes },
+  ),
+  plugins: (includeHealth = true) => get<Json[]>(
+    `/system/plugins?include_health=${includeHealth ? "true" : "false"}`,
+  ),
+  configurePlugin: (pluginId, payload) => request<Json>(
+    `/system/plugins/${encodeURIComponent(pluginId)}`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    },
+  ),
+  invokePlugin: (pluginId, action, args = {}, approvedProposalId) => post<Json>(
+    `/system/plugins/${encodeURIComponent(pluginId)}/invoke`,
+    {
+      user_id: userId(),
+      action,
+      arguments: args,
+      approved_proposal_id: approvedProposalId,
+    },
+  ),
+  pluginExecutions: (params = {}) => {
+    const qs = new URLSearchParams({ user_id: userId(), limit: String(params.limit ?? 25) });
+    if (params.workflowId) qs.set("workflow_id", params.workflowId);
+    if (params.pluginId) qs.set("plugin_id", params.pluginId);
+    return get<Json[]>(`/system/plugins/executions?${qs.toString()}`);
+  },
+  pluginApprovals: () => get<Json[]>(`/system/plugins/approvals?user_id=${encodeURIComponent(userId())}`),
+  approvePluginProposal: (proposalId) => post<Json>(
+    `/system/plugins/approvals/${encodeURIComponent(proposalId)}/approve`,
+    { user_id: userId() },
+  ),
+  rejectPluginProposal: (proposalId) => post<Json>(
+    `/system/plugins/approvals/${encodeURIComponent(proposalId)}/reject`,
+    { user_id: userId() },
   ),
   hybridStatus: () => get<Json>("/system/hybrid"),
   configureHybrid: (payload) => request<Json>("/system/hybrid", {

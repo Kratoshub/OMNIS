@@ -23,6 +23,7 @@ from app.cognition import CognitiveArchitecture
 from app.cognition.autonomous_engine import AutonomousExecutionEngine
 from app.cognition.conversation_brain import ConversationBrain
 from app.cognition.notifications import OmnisNotificationService
+from app.plugins import build_core_plugin_registry
 from app.cognition.proactive import PersonalProfileService, ProactiveNudgeService
 from app.cognition.proactive_partner import ProactiveIntelligenceEngine
 from app.cognition.unified_orchestrator import LiveContextInspector, UnifiedWorkspaceOrchestrator
@@ -502,6 +503,15 @@ async def lifespan(app: FastAPI):
         watcher=app.state.project_watcher,
         model_registry=model_registry,
     )
+    app.state.plugin_registry = build_core_plugin_registry(
+        database=database,
+        projects_root=settings.projects_root,
+        mcp_bridge=app.state.mcp_bridge,
+        notifications=app.state.notification_service,
+        google_suite=app.state.google_suite,
+        event_bus=app.state.event_bus,
+    )
+    app.state.conversation_brain._plugins = app.state.plugin_registry
     app.state.autonomous_engine = AutonomousExecutionEngine(
         database=database,
         projects=app.state.project_service,
@@ -512,6 +522,7 @@ async def lifespan(app: FastAPI):
         notifications=app.state.notification_service,
         projects_root=settings.projects_root,
         model_registry=model_registry,
+        plugin_registry=app.state.plugin_registry,
         event_bus=app.state.event_bus,
     )
     integration_pipeline._unified_orchestrator = app.state.unified_orchestrator

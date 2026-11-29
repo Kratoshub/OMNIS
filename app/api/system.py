@@ -979,3 +979,111 @@ def snooze_single_notification(
         return request.app.state.notification_service.snooze(user_id, notif_id, minutes=minutes)
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+# --- OMNIS First-Class Plugin Ecosystem & Evidence Audit ---
+@router.get("/plugins")
+def list_omnis_plugins(request: Request, include_health: bool = True) -> list[dict]:
+    return request.app.state.plugin_registry.list_plugins(include_health=include_health)
+
+
+@router.get("/plugins/executions")
+def list_omnis_plugin_executions(
+    request: Request,
+    user_id: str = "desktop-user",
+    workflow_id: str | None = None,
+    plugin_id: str | None = None,
+    limit: int = 40,
+) -> list[dict]:
+    return request.app.state.plugin_registry.list_executions(
+        user_id, workflow_id=workflow_id, plugin_id=plugin_id, limit=limit,
+    )
+
+
+@router.get("/plugins/approvals")
+def list_omnis_plugin_pending_approvals(
+    request: Request, user_id: str = "desktop-user",
+) -> list[dict]:
+    return request.app.state.plugin_registry.list_pending_approvals(user_id)
+
+
+@router.post("/plugins/approvals/{proposal_id}/approve")
+def approve_omnis_plugin_proposal(
+    request: Request, proposal_id: str, payload: dict | None = None,
+) -> dict:
+    from fastapi import HTTPException
+
+    user_id = str((payload or {}).get("user_id", "desktop-user"))
+    try:
+        return request.app.state.plugin_registry.approve_and_execute_proposal(user_id, proposal_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+
+@router.post("/plugins/approvals/{proposal_id}/reject")
+def reject_omnis_plugin_proposal(
+    request: Request, proposal_id: str, payload: dict | None = None,
+) -> dict:
+    from fastapi import HTTPException
+
+    user_id = str((payload or {}).get("user_id", "desktop-user"))
+    try:
+        return request.app.state.plugin_registry.reject_proposal(user_id, proposal_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/plugins/{plugin_id}")
+def get_single_omnis_plugin(request: Request, plugin_id: str) -> dict:
+    from fastapi import HTTPException
+
+    try:
+        return request.app.state.plugin_registry.get_plugin(plugin_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.patch("/plugins/{plugin_id}")
+def configure_single_omnis_plugin(
+    request: Request, plugin_id: str, payload: dict,
+) -> dict:
+    from fastapi import HTTPException
+
+    try:
+        return request.app.state.plugin_registry.configure_plugin(
+            plugin_id,
+            enabled=payload.get("enabled"),
+            granted_permissions=payload.get("granted_permissions"),
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/plugins/{plugin_id}/invoke")
+def invoke_omnis_plugin_action(
+    request: Request, plugin_id: str, payload: dict,
+) -> dict:
+    from fastapi import HTTPException
+
+    user_id = str(payload.get("user_id", "desktop-user"))
+    action_name = str(payload.get("action") or payload.get("action_name") or "").strip()
+    if not action_name:
+        raise HTTPException(status_code=400, detail="action is required")
+    arguments = payload.get("arguments")
+    if not isinstance(arguments, dict):
+        arguments = {}
+    try:
+        return request.app.state.plugin_registry.invoke(
+            user_id,
+            plugin_id,
+            action_name,
+            arguments,
+            workflow_id=payload.get("workflow_id"),
+            approved_proposal_id=payload.get("approved_proposal_id"),
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc

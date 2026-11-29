@@ -145,6 +145,7 @@ class AutonomousExecutionEngine:
         notifications: Any,
         projects_root: Path,
         model_registry: Any = None,
+        plugin_registry: Any = None,
         event_bus: Any = None,
     ) -> None:
         self._database = database
@@ -155,6 +156,7 @@ class AutonomousExecutionEngine:
         self._planning = planning
         self._notifications = notifications
         self._projects_root = Path(projects_root)
+        self._plugins = plugin_registry
         self._events = event_bus
         self.model_orchestrator = StageModelOrchestrator(model_registry)
         self._control_flags: dict[str, str] = {}  # workflow_id -> "PAUSE" | "CANCEL"
@@ -215,8 +217,14 @@ class AutonomousExecutionEngine:
         except ValueError:
             eta_dt = now + timedelta(seconds=float(wf.get("remaining_seconds", 0)))
 
+        plugin_runs = (
+            self._plugins.list_executions(str(wf["user_id"]), workflow_id=str(wf["id"]), limit=20)
+            if self._plugins is not None
+            else []
+        )
         return {
             **wf,
+            "plugin_executions": plugin_runs,
             "started_display": _fmt_hhmm(started_dt),
             "eta_display": _fmt_hhmm(eta_dt),
             "time_remaining_display": _fmt_remaining(float(wf.get("remaining_seconds", 0.0)), str(wf.get("state", ""))),
@@ -790,6 +798,45 @@ if __name__ == "__main__":
             wf["objective"],
             inject_initial_defect=inject_self_healing_demo,
         )
+        # Invoke Core OS Plugins: filesystem + database + docker_runtime
+        if self._plugins is not None:
+            backend_api_code = (
+                f'"""FastAPI Backend Service for {project.name}."""\n'
+                "import sqlite3\nfrom pathlib import Path\n\n"
+                "DB_PATH = Path(__file__).resolve().parent / 'data' / 'app.db'\n\n"
+                "def health_status() -> dict:\n"
+                f"    return {{'service': {project.name!r}, 'status': 'ok', 'db_configured': DB_PATH.exists()}}\n"
+            )
+            self._plugins.invoke(
+                user_id,
+                "filesystem",
+                "scaffold_project",
+                {
+                    "workspace": str(project.root_path),
+                    "files": {
+                        "backend_api.py": backend_api_code,
+                        "README.md": f"# {project.name}\n\nAutonomously built and verified by OMNIS Plugin Engine.\n",
+                    },
+                },
+                workflow_id=wf["id"],
+            )
+            written_files.extend(["backend_api.py", "README.md"])
+            self._plugins.invoke(
+                user_id,
+                "database",
+                "configure_project_db",
+                {"workspace": str(project.root_path), "project_name": project.name},
+                workflow_id=wf["id"],
+            )
+            written_files.append("data/app.db")
+            self._plugins.invoke(
+                user_id,
+                "docker_runtime",
+                "generate_deployment_bundle",
+                {"workspace": str(project.root_path), "port": 8080},
+                workflow_id=wf["id"],
+            )
+            written_files.extend(["Dockerfile", "docker-compose.yml"])
         wf["artifacts"] = written_files
         wf["progress_percent"] = 62
         self._push_proactive_status(
@@ -886,6 +933,33 @@ if __name__ == "__main__":
         # --- STAGE 6: FINAL VERIFICATION (100%) ---
         t5 = time.perf_counter()
         self._advance_stage(wf, "Verification", 100, 5, completed_stages)
+        if self._plugins is not None:
+            self._plugins.invoke(
+                user_id,
+                "terminal_build",
+                "run_build_and_tests",
+                {"workspace": str(project.root_path)},
+                workflow_id=wf["id"],
+            )
+            self._plugins.invoke(
+                user_id,
+                "browser_verifier",
+                "verify_and_capture",
+                {"workspace": str(project.root_path)},
+                workflow_id=wf["id"],
+            )
+            if "dist/visual-preview.svg" not in wf["artifacts"]:
+                wf["artifacts"].append("dist/visual-preview.svg")
+            self._plugins.invoke(
+                user_id,
+                "git",
+                "init_and_commit",
+                {
+                    "workspace": str(project.root_path),
+                    "message": f"feat: autonomous verified build for {project.name}",
+                },
+                workflow_id=wf["id"],
+            )
         self._complete_subtask(wf, 5, created_task_ids, created_milestones, user_id)
         wf["stages"][5]["status"] = "completed"
         wf["state"] = "COMPLETED"
@@ -1109,6 +1183,26 @@ if __name__ == "__main__":
             f"- **Validation & Self-Healing**: {gate_badges} · Errors detected: **{wf['errors_detected']}**, Auto-repaired: **{wf['errors_fixed']}** (`{wf['success_rate']}%` pass rate)",
             f"- **Tasks & ETA**: **{wf['tasks_complete']}/{wf['tasks_complete'] + wf['tasks_remaining']}** tasks complete · Started `{wf.get('started_display')}` · `{wf.get('time_remaining_display')}`",
         ]
+        plugin_execs = wf.get("plugin_executions") or []
+        if plugin_execs:
+            chain_labels = [f"`{p['plugin_id']}.{p['action_name']}` ({p['status']})" for p in plugin_execs]
+            git_sha = next(
+                (p["evidence"].get("commit_sha") for p in plugin_execs if p["plugin_id"] == "git" and p.get("evidence", {}).get("commit_sha")),
+                None,
+            )
+            snap = next(
+                (p["evidence"].get("screenshot_path") for p in plugin_execs if p["plugin_id"] == "browser_verifier" and p.get("evidence", {}).get("screenshot_path")),
+                None,
+            )
+            extra = []
+            if snap:
+                extra.append(f"Visual proof: `{snap}`")
+            if git_sha:
+                extra.append(f"Git commit: `{git_sha}`")
+            lines.append(
+                f"- **OS Plugin Chain ({len(plugin_execs)} verified runs)**: {' → '.join(chain_labels)}"
+                + (f" · {' · '.join(extra)}" if extra else "")
+            )
         if wf.get("blocker_reason"):
             lines.append(f"- **Approval / Gate Note**: {wf['blocker_reason']}")
         return "\n".join(lines)

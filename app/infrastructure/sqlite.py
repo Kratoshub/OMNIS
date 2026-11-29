@@ -618,6 +618,50 @@ class SQLiteDatabase:
                 );
                 CREATE INDEX IF NOT EXISTS idx_omnis_notifications_user
                     ON omnis_notifications(user_id, category, created_at DESC);
+                CREATE TABLE IF NOT EXISTS omnis_plugins (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    version TEXT NOT NULL,
+                    organ_role TEXT NOT NULL,
+                    enabled INTEGER NOT NULL DEFAULT 1,
+                    granted_permissions_json TEXT NOT NULL DEFAULT '[]',
+                    spec_json TEXT NOT NULL DEFAULT '{}',
+                    updated_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS plugin_execution_log (
+                    id TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL,
+                    workflow_id TEXT,
+                    plugin_id TEXT NOT NULL,
+                    action_name TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    risk_tier TEXT NOT NULL,
+                    latency_ms REAL NOT NULL DEFAULT 0.0,
+                    logs_json TEXT NOT NULL DEFAULT '[]',
+                    outputs_json TEXT NOT NULL DEFAULT '{}',
+                    evidence_json TEXT NOT NULL DEFAULT '{}',
+                    diagnostics_json TEXT NOT NULL DEFAULT '[]',
+                    rollback_json TEXT,
+                    created_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_plugin_execution_user
+                    ON plugin_execution_log(user_id, created_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_plugin_execution_workflow
+                    ON plugin_execution_log(workflow_id, created_at ASC);
+                CREATE TABLE IF NOT EXISTS plugin_pending_approvals (
+                    id TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL,
+                    plugin_id TEXT NOT NULL,
+                    action_name TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    arguments_json TEXT NOT NULL DEFAULT '{}',
+                    state TEXT NOT NULL DEFAULT 'AWAITING_APPROVAL',
+                    result_json TEXT,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_plugin_approvals_user
+                    ON plugin_pending_approvals(user_id, state, created_at DESC);
                 CREATE INDEX IF NOT EXISTS idx_knowledge_graph_entities
                     ON knowledge_graph_entities(user_id, entity_type, entity_id);
                 CREATE INDEX IF NOT EXISTS idx_knowledge_graph_edges_source
@@ -4766,6 +4810,289 @@ class SQLiteDatabase:
                 (now_iso, user_id),
             )
         return int(cur.rowcount)
+
+    # -------------------------------------------------------------------------
+    # OMNIS PLUGIN REGISTRY, EXECUTION EVIDENCE LOG & APPROVAL GATES
+    # -------------------------------------------------------------------------
+    def upsert_plugin_record(
+        self,
+        *,
+        plugin_id: str,
+        name: str,
+        version: str,
+        organ_role: str,
+        enabled: bool,
+        granted_permissions: list[str],
+        spec: dict,
+    ) -> dict:
+        now_iso = datetime.now(UTC).isoformat(timespec="seconds")
+        with self._lock, self._db():
+            existing = self._db().execute(
+                "SELECT enabled, granted_permissions_json FROM omnis_plugins WHERE id=?",
+                (plugin_id,),
+            ).fetchone()
+            eff_enabled = int(existing["enabled"]) if existing is not None else (1 if enabled else 0)
+            eff_perms = (
+                json.loads(existing["granted_permissions_json"])
+                if existing is not None
+                else list(granted_permissions)
+            )
+            self._db().execute(
+                """INSERT INTO omnis_plugins(
+                       id, name, version, organ_role, enabled,
+                       granted_permissions_json, spec_json, updated_at
+                   ) VALUES (?,?,?,?,?,?,?,?)
+                   ON CONFLICT(id) DO UPDATE SET
+                       name=excluded.name,
+                       version=excluded.version,
+                       organ_role=excluded.organ_role,
+                       spec_json=excluded.spec_json,
+                       updated_at=excluded.updated_at""",
+                (
+                    plugin_id,
+                    name,
+                    version,
+                    organ_role,
+                    eff_enabled,
+                    json.dumps(eff_perms),
+                    json.dumps(spec),
+                    now_iso,
+                ),
+            )
+        return self.get_plugin_record(plugin_id) or {}
+
+    def set_plugin_enabled_and_permissions(
+        self,
+        plugin_id: str,
+        *,
+        enabled: bool | None = None,
+        granted_permissions: list[str] | None = None,
+    ) -> dict | None:
+        now_iso = datetime.now(UTC).isoformat(timespec="seconds")
+        with self._lock, self._db():
+            existing = self._db().execute(
+                "SELECT * FROM omnis_plugins WHERE id=?", (plugin_id,)
+            ).fetchone()
+            if not existing:
+                return None
+            new_enabled = int(existing["enabled"]) if enabled is None else (1 if enabled else 0)
+            new_perms = (
+                existing["granted_permissions_json"]
+                if granted_permissions is None
+                else json.dumps(list(granted_permissions))
+            )
+            self._db().execute(
+                "UPDATE omnis_plugins SET enabled=?, granted_permissions_json=?, updated_at=? WHERE id=?",
+                (new_enabled, new_perms, now_iso, plugin_id),
+            )
+        return self.get_plugin_record(plugin_id)
+
+    def get_plugin_record(self, plugin_id: str) -> dict | None:
+        row = self._db().execute(
+            "SELECT * FROM omnis_plugins WHERE id=?", (plugin_id,)
+        ).fetchone()
+        if not row:
+            return None
+        d = dict(row)
+        return {
+            "id": d["id"],
+            "name": d["name"],
+            "version": d["version"],
+            "organ_role": d["organ_role"],
+            "enabled": bool(d["enabled"]),
+            "granted_permissions": json.loads(d["granted_permissions_json"] or "[]"),
+            "spec": json.loads(d["spec_json"] or "{}"),
+            "updated_at": d["updated_at"],
+        }
+
+    def list_plugin_records(self) -> list[dict]:
+        rows = self._db().execute("SELECT * FROM omnis_plugins ORDER BY id ASC").fetchall()
+        return [
+            {
+                "id": r["id"],
+                "name": r["name"],
+                "version": r["version"],
+                "organ_role": r["organ_role"],
+                "enabled": bool(r["enabled"]),
+                "granted_permissions": json.loads(r["granted_permissions_json"] or "[]"),
+                "spec": json.loads(r["spec_json"] or "{}"),
+                "updated_at": r["updated_at"],
+            }
+            for r in rows
+        ]
+
+    def insert_plugin_execution_log(self, entry: dict) -> dict:
+        now_iso = datetime.now(UTC).isoformat(timespec="seconds")
+        created = str(entry.get("created_at") or now_iso)
+        with self._lock, self._db():
+            self._db().execute(
+                """INSERT INTO plugin_execution_log(
+                       id, user_id, workflow_id, plugin_id, action_name, status,
+                       risk_tier, latency_ms, logs_json, outputs_json,
+                       evidence_json, diagnostics_json, rollback_json, created_at
+                   ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (
+                    str(entry["id"]),
+                    str(entry["user_id"]),
+                    entry.get("workflow_id"),
+                    str(entry["plugin_id"]),
+                    str(entry["action_name"]),
+                    str(entry["status"]),
+                    str(entry.get("risk_tier") or "workspace_safe"),
+                    float(entry.get("latency_ms", 0.0)),
+                    json.dumps(entry.get("logs", [])),
+                    json.dumps(entry.get("outputs", {})),
+                    json.dumps(entry.get("evidence", {})),
+                    json.dumps(entry.get("diagnostics", [])),
+                    json.dumps(entry["rollback"]) if entry.get("rollback") is not None else None,
+                    created,
+                ),
+            )
+        return {**entry, "created_at": created}
+
+    def list_plugin_execution_logs(
+        self,
+        user_id: str,
+        *,
+        workflow_id: str | None = None,
+        plugin_id: str | None = None,
+        limit: int = 40,
+    ) -> list[dict]:
+        clauses = ["user_id=?"]
+        params: list[object] = [user_id]
+        if workflow_id:
+            clauses.append("workflow_id=?")
+            params.append(workflow_id)
+        if plugin_id:
+            clauses.append("plugin_id=?")
+            params.append(plugin_id)
+        params.append(max(1, int(limit)))
+        order = "ASC" if workflow_id else "DESC"
+        rows = self._db().execute(
+            f"SELECT * FROM plugin_execution_log WHERE {' AND '.join(clauses)} ORDER BY created_at {order} LIMIT ?",
+            tuple(params),
+        ).fetchall()
+        return [
+            {
+                "id": r["id"],
+                "user_id": r["user_id"],
+                "workflow_id": r["workflow_id"],
+                "plugin_id": r["plugin_id"],
+                "action_name": r["action_name"],
+                "status": r["status"],
+                "risk_tier": r["risk_tier"],
+                "latency_ms": float(r["latency_ms"]),
+                "logs": json.loads(r["logs_json"] or "[]"),
+                "outputs": json.loads(r["outputs_json"] or "{}"),
+                "evidence": json.loads(r["evidence_json"] or "{}"),
+                "diagnostics": json.loads(r["diagnostics_json"] or "[]"),
+                "rollback": json.loads(r["rollback_json"]) if r["rollback_json"] else None,
+                "created_at": r["created_at"],
+            }
+            for r in rows
+        ]
+
+    def create_plugin_pending_approval(
+        self,
+        *,
+        proposal_id: str,
+        user_id: str,
+        plugin_id: str,
+        action_name: str,
+        title: str,
+        arguments: dict,
+    ) -> dict:
+        now_iso = datetime.now(UTC).isoformat(timespec="seconds")
+        with self._lock, self._db():
+            self._db().execute(
+                """INSERT INTO plugin_pending_approvals(
+                       id, user_id, plugin_id, action_name, title,
+                       arguments_json, state, result_json, created_at, updated_at
+                   ) VALUES (?,?,?,?,?,?,'AWAITING_APPROVAL',NULL,?,?)""",
+                (
+                    proposal_id,
+                    user_id,
+                    plugin_id,
+                    action_name,
+                    title,
+                    json.dumps(arguments),
+                    now_iso,
+                    now_iso,
+                ),
+            )
+        return self.get_plugin_pending_approval(proposal_id, user_id) or {}
+
+    def get_plugin_pending_approval(self, proposal_id: str, user_id: str | None = None) -> dict | None:
+        if user_id:
+            row = self._db().execute(
+                "SELECT * FROM plugin_pending_approvals WHERE id=? AND user_id=?",
+                (proposal_id, user_id),
+            ).fetchone()
+        else:
+            row = self._db().execute(
+                "SELECT * FROM plugin_pending_approvals WHERE id=?", (proposal_id,)
+            ).fetchone()
+        if not row:
+            return None
+        d = dict(row)
+        return {
+            "id": d["id"],
+            "user_id": d["user_id"],
+            "plugin_id": d["plugin_id"],
+            "action_name": d["action_name"],
+            "title": d["title"],
+            "arguments": json.loads(d["arguments_json"] or "{}"),
+            "state": d["state"],
+            "result": json.loads(d["result_json"]) if d["result_json"] else None,
+            "created_at": d["created_at"],
+            "updated_at": d["updated_at"],
+        }
+
+    def list_plugin_pending_approvals(self, user_id: str, state: str | None = None) -> list[dict]:
+        if state:
+            rows = self._db().execute(
+                "SELECT * FROM plugin_pending_approvals WHERE user_id=? AND state=? ORDER BY created_at DESC",
+                (user_id, state),
+            ).fetchall()
+        else:
+            rows = self._db().execute(
+                "SELECT * FROM plugin_pending_approvals WHERE user_id=? ORDER BY created_at DESC",
+                (user_id,),
+            ).fetchall()
+        return [
+            {
+                "id": r["id"],
+                "user_id": r["user_id"],
+                "plugin_id": r["plugin_id"],
+                "action_name": r["action_name"],
+                "title": r["title"],
+                "arguments": json.loads(r["arguments_json"] or "{}"),
+                "state": r["state"],
+                "result": json.loads(r["result_json"]) if r["result_json"] else None,
+                "created_at": r["created_at"],
+                "updated_at": r["updated_at"],
+            }
+            for r in rows
+        ]
+
+    def update_plugin_pending_approval(
+        self, proposal_id: str, user_id: str, state: str, result: dict | None = None,
+    ) -> dict | None:
+        now_iso = datetime.now(UTC).isoformat(timespec="seconds")
+        with self._lock, self._db():
+            self._db().execute(
+                """UPDATE plugin_pending_approvals
+                   SET state=?, result_json=?, updated_at=?
+                   WHERE id=? AND user_id=?""",
+                (
+                    state,
+                    json.dumps(result) if result is not None else None,
+                    now_iso,
+                    proposal_id,
+                    user_id,
+                ),
+            )
+        return self.get_plugin_pending_approval(proposal_id, user_id)
 
     def close(self) -> None:
         if self._connection is not None:
