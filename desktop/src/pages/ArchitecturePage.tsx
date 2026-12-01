@@ -34,8 +34,12 @@ export function ArchitecturePage() {
   const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
-    if (!projectId && projects[0]?.id) setProjectId(projects[0].id);
-  }, [projectId, projects]);
+    if (activeProjectId && projects.some((p) => p.id === activeProjectId)) {
+      setProjectId(activeProjectId);
+    } else if (!projectId && projects[0]?.id) {
+      setProjectId(projects[0].id);
+    }
+  }, [activeProjectId, projectId, projects]);
   useEffect(() => {
     if (!projectId) {
       setGraph(null);
@@ -115,10 +119,10 @@ export function ArchitecturePage() {
       </div>
       {error && <div className="notice">{error}</div>}
       <div className="stats-grid graph-stats">
-        <StatCard label="Files" value={Number((graph?.summary as Json | undefined)?.files ?? 0) || "Indexing"} detail="indexed source files" />
-        <StatCard label="Symbols" value={Number((graph?.summary as Json | undefined)?.symbols ?? 0) || "Indexing"} detail="classes, functions, routes" tone="blue" />
-        <StatCard label="Dependencies" value={Number((graph?.summary as Json | undefined)?.dependencies ?? 0) || "Discovering"} detail="packages and modules" tone="green" />
-        <StatCard label="Relationships" value={Number((graph?.summary as Json | undefined)?.relationships ?? 0) || "Connecting"} detail="known connections" tone="amber" />
+        <StatCard label="Files" value={graph ? Number((graph.summary as Json | undefined)?.files ?? 0) : "Indexing"} detail="indexed source files" />
+        <StatCard label="Symbols" value={graph ? Number((graph.summary as Json | undefined)?.symbols ?? 0) : "Indexing"} detail="classes, functions, routes" tone="blue" />
+        <StatCard label="Dependencies" value={graph ? Number((graph.summary as Json | undefined)?.dependencies ?? 0) : "Discovering"} detail="packages and modules" tone="green" />
+        <StatCard label="Relationships" value={graph ? Number((graph.summary as Json | undefined)?.relationships ?? 0) : "Connecting"} detail="known connections" tone="amber" />
       </div>
       <section className="graph-shell">
         <div className="graph-canvas" style={{ minHeight: `${Math.max(620, rows * 105 + 80)}px` }}>

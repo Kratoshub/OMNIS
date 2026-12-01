@@ -6,6 +6,7 @@ import { EmptyState, PageHeader, StatCard, useAppStore } from "../components/She
 export function RepairsPage() {
   const projectId = useAppStore((state) => state.activeProjectId);
   const projects = useAppStore((state) => state.projects);
+  const eventCursor = useAppStore((state) => state.eventCursor);
   const [history, setHistory] = useState<RepairHistory>();
   const [error, setError] = useState("");
 
@@ -24,7 +25,7 @@ export function RepairsPage() {
       if (active) setError(reason instanceof Error ? reason.message : "Repair history could not be loaded.");
     });
     return () => { active = false; };
-  }, [projectId]);
+  }, [projectId, eventCursor]);
 
   const projectName = projects.find((project) => project.id === projectId)?.name ?? "Active project";
   return <div className="page">

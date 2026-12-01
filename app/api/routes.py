@@ -2730,6 +2730,7 @@ def _analysis_response(analysis) -> dict[str, object]:
         "entry_points": analysis.entry_points,
         "configuration_files": analysis.configuration_files,
         "files": [file.__dict__ for file in analysis.files],
+        "symbols": [symbol.__dict__ for symbol in analysis.symbols],
         "dependencies": [dependency.__dict__ for dependency in analysis.dependencies],
     }
 

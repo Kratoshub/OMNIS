@@ -8,17 +8,18 @@ import { OnboardingTour } from "../components/OnboardingTour";
 import { ProactivePartnerHub } from "../components/ProactivePartnerHub";
 
 export function DashboardPage() {
-  const { projects, memories, plans = [], tasks = [], missions, approvals = [], connected } = useAppStore();
+  const { projects, memories, plans = [], tasks = [], missions, approvals = [], connected, eventCursor } = useAppStore();
   const [missionDetail, setMissionDetail] = useState<Record<string, unknown> | null>(null);
   const [nudges, setNudges] = useState<Json[]>([]);
   const currentMission = missions?.find((mission) => mission.status === "active") ?? missions?.[0];
+  const completedTasks = tasks.filter((task) => String(task.status) === "completed").length;
   useEffect(() => {
     if (!currentMission) {
       setMissionDetail(null);
       return;
     }
     void api.mission?.(currentMission.id)?.then(setMissionDetail).catch(() => setMissionDetail(null));
-  }, [currentMission?.id]);
+  }, [currentMission?.id, tasks.length, completedTasks, eventCursor]);
   useEffect(() => {
     void api.nudges?.()?.then((list) => setNudges(Array.isArray(list) ? list : [])).catch(() => setNudges([]));
   }, [approvals.length, missions?.length, plans.length, projects.length, tasks.length]);
@@ -35,7 +36,6 @@ export function DashboardPage() {
     } catch { /* ignore */ }
   };
   const pending = plans.filter((plan) => ["AWAITING_APPROVAL", "DRAFT"].includes(String(plan.status))).length;
-  const completedTasks = tasks.filter((task) => String(task.status) === "completed").length;
   return <motion.div className="page" initial="hidden" animate="show" variants={{ hidden: {}, show: { transition: { staggerChildren: 0.06 } } }}>
     <PageHeader eyebrow="MISSION CENTER" title={greeting()} action={<Link className="primary-button" to="/chat">Talk to OMNIS <span>→</span></Link>} />
     <OnboardingTour />

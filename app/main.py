@@ -524,6 +524,9 @@ async def lifespan(app: FastAPI):
         model_registry=model_registry,
         plugin_registry=app.state.plugin_registry,
         event_bus=app.state.event_bus,
+        repair_engine=app.state.repair_engine,
+        consciousness_service=app.state.consciousness_service,
+        knowledge_graph=app.state.knowledge_graph,
     )
     integration_pipeline._unified_orchestrator = app.state.unified_orchestrator
     integration_pipeline._proactive_partner = app.state.proactive_partner

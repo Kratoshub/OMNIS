@@ -552,6 +552,12 @@ export const useAppStore = create<AppState>((set, get) => ({
           const failedResponse = ["FAILED", "MODEL_UNAVAILABLE", "PREPARATION_FAILED", "REQUEST_FAILED"]
             .includes(responseStatus ?? "");
           if (failedResponse) streamFailure = event.message;
+          const nextProjectId = typeof data.project_id === "string" && data.project_id
+            ? data.project_id
+            : undefined;
+          if (nextProjectId) {
+            saveActiveProjectId(nextProjectId);
+          }
           set((state) => {
             const messages = state.messages.map((item) => item.id === assistantId
               ? {
@@ -589,7 +595,11 @@ export const useAppStore = create<AppState>((set, get) => ({
               }
               : item);
             saveMessages(messages);
-            return { messages, cognitiveProgress: undefined };
+            return {
+              messages,
+              cognitiveProgress: undefined,
+              ...(nextProjectId ? { activeProjectId: nextProjectId } : {}),
+            };
           });
         } else if (event.event_type === "status") {
           responseStatus = event.message;
@@ -649,7 +659,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({ busy: false, cognitiveProgress: undefined });
       await get().refreshConversations(get().conversationSearch);
       await get().refreshMemorySuggestions();
-      if (["SUCCESS", "PARTIAL", "AWAITING_APPROVAL"].includes(responseStatus ?? "")) {
+      if (["SUCCESS", "PARTIAL", "AWAITING_APPROVAL", "COMPLETED", "ANSWERED"].includes(responseStatus ?? "")) {
         await get().refresh();
       }
     } catch (error) {

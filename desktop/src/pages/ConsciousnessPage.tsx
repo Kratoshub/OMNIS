@@ -11,6 +11,7 @@ export function ConsciousnessPage() {
   const memories = useAppStore((state) => state.memories);
   const messages = useAppStore((state) => state.messages);
   const projects = useAppStore((state) => state.projects);
+  const eventCursor = useAppStore((state) => state.eventCursor);
   const [summary, setSummary] = useState<Json | null>(null);
   const [insights, setInsights] = useState<Json[]>([]);
   const [patterns, setPatterns] = useState<Json[]>([]);
@@ -32,7 +33,7 @@ export function ConsciousnessPage() {
     }).catch((error: unknown) => {
       setLoadError(error instanceof Error ? error.message : "Consciousness records could not be loaded.");
     }).finally(() => setLoading(false));
-  }, [memories.length, projects.length]);
+  }, [memories.length, projects.length, eventCursor]);
   return <motion.div className="page" initial="hidden" animate="show" variants={{ hidden: {}, show: { transition: { staggerChildren: 0.06 } } }}>
     <PageHeader eyebrow="CONSCIOUSNESS" title="What OMNIS knows" action={<Link className="primary-button" to="/chat">Ask OMNIS <span>→</span></Link>} />
     <p className="page-intro">Conversations, learned knowledge, and long-term memory in one living context.</p>

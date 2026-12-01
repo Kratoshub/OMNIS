@@ -185,6 +185,7 @@ class ProjectService:
                             item.parent_file, item.kind, item.line)
              for item in analysis.inheritances],
         )
+        self._repository.save_profile(project.id, project.user_id, analysis)
         return analysis
 
     def symbols(self, project_id: str, user_id: str) -> list[dict[str, object]]:

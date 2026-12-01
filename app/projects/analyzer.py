@@ -18,15 +18,18 @@ from app.projects.models import (
 IGNORED = {".git", ".venv", "__pycache__", "node_modules", "dist", "build", ".pytest_cache"}
 LANGUAGE_BY_SUFFIX = {
     ".py": "Python", ".js": "JavaScript", ".jsx": "JavaScript", ".ts": "TypeScript",
-    ".tsx": "TypeScript", ".java": "Java", ".kt": "Kotlin", ".cs": "C#",
-    ".go": "Go", ".rs": "Rust", ".sql": "SQL",
+    ".tsx": "TypeScript", ".html": "HTML", ".css": "CSS", ".java": "Java", ".kt": "Kotlin",
+    ".cs": "C#", ".go": "Go", ".rs": "Rust", ".sql": "SQL",
 }
 CONFIG_NAMES = {
     "pyproject.toml", "requirements.txt", "package.json", "package-lock.json",
     "poetry.lock", ".env.example", "Dockerfile", "docker-compose.yml",
-    "pom.xml", "build.gradle", "settings.gradle",
+    "pom.xml", "build.gradle", "settings.gradle", "architecture.json",
 }
-ENTRY_NAMES = {"main.py", "__main__.py", "main.js", "index.js", "index.ts", "Program.cs", "main.go"}
+ENTRY_NAMES = {
+    "main.py", "__main__.py", "main.js", "index.js", "index.ts", "index.html",
+    "app.js", "game.js", "tracker.js", "domain_engine.py", "Program.cs", "main.go",
+}
 
 
 class FilesystemProjectAnalyzer:
@@ -187,7 +190,13 @@ class FilesystemProjectAnalyzer:
                     ))
             except SyntaxError:
                 pass
-        else:
+        elif path.suffix.lower() == ".html":
+            refs = re.findall(r"""<(?:script[^>]+src|link[^>]+href)=['"]([^'":#?]+)['"]""", text, flags=re.I)
+            for ref in refs:
+                candidate = (path.parent / ref).resolve()
+                if candidate.is_file() and candidate.is_relative_to(root):
+                    edges.append(ProjectDependencyEdge("", relative_path, candidate.relative_to(root).as_posix(), ref))
+        elif path.suffix.lower() in {".js", ".jsx", ".ts", ".tsx", ".java", ".kt", ".cs", ".go", ".rs"}:
             for line_number, line in enumerate(text.splitlines(), 1):
                 for pattern, kind in (
                     (r"\bclass\s+([A-Za-z_$][\w$]*)", "class"),
@@ -275,6 +284,13 @@ class FilesystemProjectAnalyzer:
                 frameworks.add("FastAPI")
         if (root / "package.json").exists():
             frameworks.add("Node.js")
+        if (root / "index.html").exists():
+            html_lower = (root / "index.html").read_text(encoding="utf-8", errors="ignore").lower()
+            frameworks.add("HTML5 Canvas" if "<canvas" in html_lower else "HTML5 / Vanilla ES6")
+        if (root / "domain_engine.py").exists():
+            frameworks.add("Python 3 stdlib")
+        if (root / "data" / "app.db").exists():
+            frameworks.add("SQLite")
         return frameworks
 
     @staticmethod

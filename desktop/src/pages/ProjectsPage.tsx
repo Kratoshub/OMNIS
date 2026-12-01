@@ -80,11 +80,11 @@ export function ProjectsPage() {
         <button className="icon-button" onClick={() => setDetails(null)}>×</button>
       </div>
       <div className="analysis-summary">
-        <div><span>Languages</span><strong>{Array.isArray(analysisSummary.languages) ? analysisSummary.languages.join(", ") || "Awaiting analysis" : "Awaiting analysis"}</strong></div>
-        <div><span>Frameworks</span><strong>{Array.isArray(analysisSummary.frameworks) ? analysisSummary.frameworks.join(", ") || "Awaiting analysis" : "Awaiting analysis"}</strong></div>
-        <div><span>Files</span><strong>{Array.isArray(analysisSummary.files) && analysisSummary.files.length ? analysisSummary.files.length : "Awaiting index"}</strong></div>
-        <div><span>Symbols</span><strong>{Array.isArray(analysisSummary.symbols) && analysisSummary.symbols.length ? analysisSummary.symbols.length : "Awaiting index"}</strong></div>
-        <div><span>Dependencies</span><strong>{Array.isArray(analysisSummary.dependencies) && analysisSummary.dependencies.length ? analysisSummary.dependencies.length : "Awaiting index"}</strong></div>
+        <div><span>Languages</span><strong>{Array.isArray(analysisSummary.languages) ? analysisSummary.languages.join(", ") || "Standard workspace" : "Awaiting analysis"}</strong></div>
+        <div><span>Frameworks</span><strong>{Array.isArray(analysisSummary.frameworks) ? analysisSummary.frameworks.join(", ") || "Standard library" : "Awaiting analysis"}</strong></div>
+        <div><span>Files</span><strong>{Array.isArray(analysisSummary.files) ? (analysisSummary.files.length || "0") : "Awaiting index"}</strong></div>
+        <div><span>Symbols</span><strong>{Array.isArray(analysisSummary.symbols) ? (analysisSummary.symbols.length || "0") : "Awaiting index"}</strong></div>
+        <div><span>Dependencies</span><strong>{Array.isArray(analysisSummary.dependencies) ? (analysisSummary.dependencies.length || "0 (zero-dependency)") : "Awaiting index"}</strong></div>
         <div><span>Entry points</span><strong>{Array.isArray(analysisSummary.entry_points) ? analysisSummary.entry_points.length : "Awaiting index"}</strong></div>
       </div>
       <StrategicContextPanel assessment={analysisSummary.strategic_context as Json | undefined} />

@@ -3534,12 +3534,22 @@ class SQLiteDatabase:
                        SUM(CASE WHEN outcome='SUCCESS' THEN 1 ELSE 0 END) successes
                FROM repair_history WHERE user_id=?""", (user_id,),
         ).fetchone()
-        verification = self._db().execute(
+        verification_term = self._db().execute(
             """SELECT COUNT(*) total,
-                       SUM(CASE WHEN state='COMPLETED' AND exit_code=0 THEN 1 ELSE 0 END) successes
+                      COALESCE(SUM(CASE WHEN state='COMPLETED' AND exit_code=0 THEN 1 ELSE 0 END), 0) successes
                FROM terminal_executions WHERE user_id=? AND state IN ('COMPLETED','FAILED')""",
             (user_id,),
         ).fetchone()
+        verification_awf = self._db().execute(
+            """SELECT COUNT(*) total,
+                      COALESCE(SUM(CASE WHEN state='COMPLETED' THEN 1 ELSE 0 END), 0) successes
+               FROM autonomous_workflows WHERE user_id=? AND state IN ('COMPLETED','FAILED')""",
+            (user_id,),
+        ).fetchone()
+        verification = {
+            "total": int(verification_term["total"] or 0) + int(verification_awf["total"] or 0),
+            "successes": int(verification_term["successes"] or 0) + int(verification_awf["successes"] or 0),
+        }
         repair_success_rate = (
             round(repair["successes"] / repair["total"], 3)
             if repair["total"] else None

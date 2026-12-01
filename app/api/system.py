@@ -43,7 +43,7 @@ async def system_profile(request: Request) -> dict:
     try:
         import asyncio
 
-        installed = await asyncio.wait_for(provider.available_models(), timeout=0.75)
+        installed = await asyncio.wait_for(provider.available_models(), timeout=3.5)
     except (OSError, TimeoutError, RuntimeError, ValueError, httpx.HTTPError):
         ollama_reachable = False
 

@@ -5,6 +5,7 @@ import { EmptyState, PageHeader, StatCard, useAppStore } from "../components/She
 
 export function MissionCenterPage() {
   const missions = useAppStore((state) => state.missions);
+  const eventCursor = useAppStore((state) => state.eventCursor);
   const refresh = useAppStore((state) => state.refresh);
   const [selectedId, setSelectedId] = useState("");
   const [snapshot, setSnapshot] = useState<MissionSnapshot>();
@@ -15,12 +16,16 @@ export function MissionCenterPage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
+  const firstMissionId = missions[0]?.id ?? "";
   useEffect(() => {
-    if (!selectedId && missions[0]) setSelectedId(missions[0].id);
-    if (selectedId && !missions.some((mission) => mission.id === selectedId)) {
-      setSelectedId(missions[0]?.id ?? "");
+    if (firstMissionId && (!selectedId || !missions.some((mission) => mission.id === selectedId))) {
+      setSelectedId(firstMissionId);
     }
-  }, [missions, selectedId]);
+  }, [firstMissionId, missions, selectedId]);
+
+  useEffect(() => {
+    if (firstMissionId) setSelectedId(firstMissionId);
+  }, [firstMissionId]);
 
   useEffect(() => {
     let active = true;
@@ -37,7 +42,7 @@ export function MissionCenterPage() {
       if (active) setError(reason instanceof Error ? reason.message : "Mission details could not be loaded.");
     });
     return () => { active = false; };
-  }, [selectedId, missions]);
+  }, [selectedId, missions, eventCursor]);
 
   const createMission = async (event: FormEvent) => {
     event.preventDefault();

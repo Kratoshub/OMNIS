@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { api, type Json } from "../api/client";
 
 export function IntelligencePage() {
-  const { projects, memories, terminalRuns } = useAppStore();
+  const { projects, memories, terminalRuns, eventCursor } = useAppStore();
   const [metrics, setMetrics] = useState<Json | null>(null);
   const [metricsLoading, setMetricsLoading] = useState(true);
   const [metricsError, setMetricsError] = useState("");
@@ -16,7 +16,7 @@ export function IntelligencePage() {
       .then(setMetrics)
       .catch((error: unknown) => setMetricsError(error instanceof Error ? error.message : "Trust telemetry could not be loaded."))
       .finally(() => setMetricsLoading(false));
-  }, [terminalRuns.length, memories.length]);
+  }, [terminalRuns.length, memories.length, projects.length, eventCursor]);
   const evidence = metrics?.evidence as Json | undefined;
   const reflection = metrics?.reflection as Json | undefined;
   const verification = metrics?.verification as Json | undefined;

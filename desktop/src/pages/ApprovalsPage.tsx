@@ -1,21 +1,50 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { PageHeader, EmptyState } from "../components/Shell";
-import { api } from "../api/client";
+import { api, type Json } from "../api/client";
 import { useAppStore } from "../state/app-store";
 import { cardVariants, motionTransition } from "../motion";
 import { Link } from "react-router-dom";
 
 export function ApprovalsPage() {
   const approvals = useAppStore((state) => state.approvals);
+  const eventCursor = useAppStore((state) => state.eventCursor);
+  const [pluginPending, setPluginPending] = useState<Json[]>([]);
   const [message, setMessage] = useState("");
-  const pending = approvals;
+
+  useEffect(() => {
+    let active = true;
+    void api.pluginApprovals?.()
+      ?.then((list) => {
+        if (active && Array.isArray(list)) setPluginPending(list);
+      })
+      ?.catch(() => {});
+    return () => { active = false; };
+  }, [approvals.length, eventCursor]);
+
+  const pending: Json[] = [
+    ...approvals,
+    ...pluginPending.map((p): Json => ({
+      id: p.id,
+      kind: "plugin_action",
+      title: p.title ?? `${String(p.plugin_id)}.${String(p.action_name)}`,
+      reason: `High-risk plugin capability '${String(p.action_name)}' awaits your explicit approval.`,
+      risk_classification: "high_risk",
+      status: p.state ?? "AWAITING_APPROVAL",
+      created_at: p.created_at,
+      arguments: p.arguments,
+    })),
+  ];
   const [details, setDetails] = useState<Record<string, unknown> | null>(null);
   const approve = async (item: Record<string, unknown>) => {
     const id = String(item.id);
     const kind = String(item.kind);
     try {
-      if (kind === "runtime_execution") await api.executeRuntime(String(item.runtime_id ?? id));
+      if (kind === "plugin_action") {
+        await api.approvePluginProposal?.(id);
+        setPluginPending((prev) => prev.filter((p) => String(p.id) !== id));
+      }
+      else if (kind === "runtime_execution") await api.executeRuntime(String(item.runtime_id ?? id));
       else if (kind === "plan" && item.runtime_id) await api.approveRuntime(String(item.runtime_id));
       else if (item.coding_action_id) await api.approveCodingAction(String(item.coding_action_id));
       else if (kind === "terminal") await api.approveTerminal(id);
@@ -29,7 +58,11 @@ export function ApprovalsPage() {
   };
   const reject = async (item: Record<string, unknown>) => {
     try {
-      if (item.coding_action_id) await api.rejectCodingAction(String(item.coding_action_id));
+      if (item.kind === "plugin_action") {
+        await api.rejectPluginProposal?.(String(item.id));
+        setPluginPending((prev) => prev.filter((p) => String(p.id) !== String(item.id)));
+      }
+      else if (item.coding_action_id) await api.rejectCodingAction(String(item.coding_action_id));
       else await api.rejectApproval(String(item.id));
       setMessage("Proposal rejected.");
       await useAppStore.getState().refresh();
@@ -57,7 +90,7 @@ export function ApprovalsPage() {
       : item.coding_action_id
         ? `Review this proposed ${kind === "terminal" ? "test command" : "file change"} before OMNIS proceeds.`
         : String(item.reason ?? "Review this action before OMNIS can continue.");
-    const canReject = !executing && (kind === "changeset" || kind === "terminal" || Boolean(item.coding_action_id));
+    const canReject = !executing && (kind === "changeset" || kind === "terminal" || kind === "plugin_action" || Boolean(item.coding_action_id));
     return <motion.article layout className="approval-card" key={`${kind}:${String(item.id)}`} initial="initial" animate="animate" exit="exit" variants={cardVariants} transition={{ ...motionTransition, delay: Math.min(index * 0.04, 0.16) }}>
       <div className="approval-icon" aria-hidden="true">!</div>
       <div className="approval-body"><div className="memory-meta"><span className="tag amber">{kind.replace(/_/g, " ").toUpperCase()}</span><span>{String(item.status ?? item.state ?? "PENDING")}</span></div><h3>{title}</h3><p>{description}</p>

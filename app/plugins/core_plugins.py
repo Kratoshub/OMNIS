@@ -458,12 +458,12 @@ def _build_terminal_plugin(projects_root: Path) -> OmnisPlugin:
                     gate_results["js_syntax"] = "PASS"
 
         if (ws / "tests").is_dir():
-            tp = _run_cmd([sys.executable, "-B", "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py"], cwd=ws)
-            tout = (tp.stdout + "\n" + tp.stderr).strip()
+            tp = _run_cmd([sys.executable, "-B", "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py"], cwd=ws, timeout=12)
+            tout = ((tp.stderr or "").strip()[-400:] + "\n" + (tp.stdout or "").strip()[:150]).strip()
             gate_results["tests"] = "PASS" if tp.returncode == 0 else "FAIL"
             logs.append(f"[tests] rc={tp.returncode}: {tout[:180]}")
             if tp.returncode != 0:
-                diagnostics.append(f"tests: {tout[:240]}")
+                diagnostics.append(f"tests: {tout[:400]}")
 
         if not logs:
             logs.append(f"No validate_gates.py or tests/ found in {ws.name}; verified directory exists.")

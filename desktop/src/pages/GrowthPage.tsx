@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { EmptyState, PageHeader, StatCard } from "../components/Shell";
+import { EmptyState, PageHeader, StatCard, useAppStore } from "../components/Shell";
 import { api, type GrowthReport } from "../api/client";
 
 const countLabel = (value: number, empty = "Awaiting records") =>
@@ -103,6 +103,9 @@ function ProgressMetric({
 }
 
 export function GrowthPage() {
+  const projectsCount = useAppStore((s) => s.projects?.length ?? 0);
+  const memoriesCount = useAppStore((s) => s.memories?.length ?? 0);
+  const eventCursor = useAppStore((s) => s.eventCursor);
   const [report, setReport] = useState<GrowthReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -118,7 +121,7 @@ export function GrowthPage() {
       })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, []);
+  }, [projectsCount, memoriesCount, eventCursor]);
 
   if (loading && !report) {
     return <div className="page growth-page" tabIndex={0}><PageHeader eyebrow="GROWTH ENGINE" title="How OMNIS is growing" />
