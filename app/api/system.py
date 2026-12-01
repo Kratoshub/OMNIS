@@ -308,12 +308,17 @@ def get_hybrid_status(request: Request) -> dict:
 
 @router.put("/hybrid")
 def configure_hybrid_online(request: Request, payload: dict) -> dict:
-    return request.app.state.hybrid_online.configure(
-        online_enabled=payload.get("online_enabled"),
-        provider_url=payload.get("provider_url"),
-        model=payload.get("model"),
-        api_key=payload.get("api_key"),
-    )
+    from fastapi import HTTPException
+
+    try:
+        return request.app.state.hybrid_online.configure(
+            online_enabled=payload.get("online_enabled"),
+            provider_url=payload.get("provider_url"),
+            model=payload.get("model"),
+            api_key=payload.get("api_key"),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.post("/hybrid/preview-redaction")
@@ -835,6 +840,27 @@ def start_autonomous_workflow(request: Request, payload: dict) -> dict:
     )
 
 
+_PREVIEW_ALLOWED_SUFFIXES = frozenset({
+    ".html", ".htm", ".css", ".js", ".mjs", ".svg", ".png", ".jpg", ".jpeg",
+    ".webp", ".gif", ".ico", ".woff", ".woff2", ".ttf", ".json", ".txt", ".md",
+})
+_PREVIEW_BLOCKED_DIRS = frozenset({".git", "data", "__pycache__", "scripts", "tests", ".venv"})
+_PREVIEW_CSP = (
+    "default-src 'self'; "
+    "script-src 'self' 'unsafe-inline'; "
+    "style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data: blob:; "
+    "font-src 'self' data:; "
+    "connect-src 'none'; "
+    "form-action 'none'; "
+    "frame-src 'none'; "
+    "child-src 'none'; "
+    "worker-src 'none'; "
+    "object-src 'none'; "
+    "base-uri 'none'"
+)
+
+
 @router.get("/projects/{project_id}/preview/{file_path:path}")
 def serve_synthesized_project_preview(
     request: Request,
@@ -852,7 +878,6 @@ def serve_synthesized_project_preview(
     try:
         proj = request.app.state.project_service.get(project_id, user_id)
     except LookupError:
-        # Allow lookup if opened directly in external browser tab without ?user_id= query param
         row = request.app.state.database._db().execute(
             "SELECT root_path FROM projects WHERE id=?", (project_id,),
         ).fetchone()
@@ -867,15 +892,29 @@ def serve_synthesized_project_preview(
         raise HTTPException(status_code=403, detail="Unsafe preview path")
     if target.is_dir():
         target = (target / "index.html").resolve()
+
+    rel_parts = target.relative_to(root).parts
+    if any(part.startswith(".") or part.lower() in _PREVIEW_BLOCKED_DIRS for part in rel_parts):
+        raise HTTPException(status_code=403, detail="Access to internal workspace path is forbidden")
+    if target.suffix.lower() not in _PREVIEW_ALLOWED_SUFFIXES:
+        raise HTTPException(status_code=403, detail=f"Preview file type not permitted: {target.suffix}")
     if not target.is_file():
         raise HTTPException(status_code=404, detail=f"Preview asset not found: {rel}")
 
     media_type, _ = mimetypes.guess_type(str(target))
-    if target.suffix.lower() == ".js":
+    if target.suffix.lower() in {".js", ".mjs"}:
         media_type = "application/javascript"
     elif target.suffix.lower() == ".svg":
         media_type = "image/svg+xml"
-    return FileResponse(path=str(target), media_type=media_type or "application/octet-stream")
+    return FileResponse(
+        path=str(target),
+        media_type=media_type or "application/octet-stream",
+        headers={
+            "Content-Security-Policy": _PREVIEW_CSP,
+            "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "no-referrer",
+        },
+    )
 
 
 @router.get("/workflows/{workflow_id}")

@@ -560,15 +560,38 @@ async def lifespan(app: FastAPI):
     database.close()
 
 
+class APITokenASGIMiddleware:
+    """Pure, zero-buffering ASGI authentication middleware.
+
+    Avoids Starlette BaseHTTPMiddleware (@app.middleware('http')) which wraps SSE (/events/stream)
+    and NDJSON (/experience/stream) inside anyio memory streams that raise anyio.WouldBlock /
+    asyncio.CancelledError on client disconnect, while using constant-time hmac.compare_digest.
+    """
+
+    _PUBLIC_PATHS = frozenset({"/health", "/system/google/oauth/callback"})
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            settings = get_settings()
+            path = scope.get("path", "")
+            if settings.require_authentication and path not in self._PUBLIC_PATHS:
+                import hmac
+
+                headers = dict(scope.get("headers") or [])
+                supplied_bytes = headers.get(b"x-omnis-token", b"")
+                expected_bytes = (settings.api_token or "").encode("utf-8")
+                if not expected_bytes or not hmac.compare_digest(supplied_bytes, expected_bytes):
+                    response = JSONResponse({"detail": "authentication required"}, status_code=401)
+                    await response(scope, receive, send)
+                    return
+        await self.app(scope, receive, send)
+
+
 def _authentication_middleware(app: FastAPI) -> None:
-    @app.middleware("http")
-    async def require_api_token(request: Request, call_next):
-        settings = get_settings()
-        if settings.require_authentication and request.url.path not in {"/health", "/system/google/oauth/callback"}:
-            supplied = request.headers.get("X-OMNIS-Token")
-            if not settings.api_token or supplied != settings.api_token:
-                return JSONResponse({"detail": "authentication required"}, status_code=401)
-        return await call_next(request)
+    app.add_middleware(APITokenASGIMiddleware)
 
 
 app = FastAPI(title="OMNIS", version="0.1.0", lifespan=lifespan)

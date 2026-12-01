@@ -106,7 +106,18 @@ class HybridOnlineService:
         if online_enabled is not None:
             self.online_enabled = bool(online_enabled)
         if provider_url is not None and provider_url.strip():
-            self.provider_url = provider_url.strip().rstrip("/")
+            from urllib.parse import urlparse
+
+            candidate = provider_url.strip().rstrip("/")
+            parsed = urlparse(candidate)
+            host = (parsed.hostname or "").lower()
+            if parsed.scheme not in {"https", "http"} or not host:
+                raise ValueError("provider_url must be a valid http(s) URL")
+            if host in {"169.254.169.254", "metadata.google.internal"}:
+                raise ValueError("Cloud metadata endpoints are forbidden as provider_url")
+            if parsed.scheme == "http" and host not in {"localhost", "127.0.0.1", "::1"}:
+                raise ValueError("Remote provider_url must use https://")
+            self.provider_url = candidate
         if model is not None and model.strip():
             self.model = model.strip()
         if api_key is not None:

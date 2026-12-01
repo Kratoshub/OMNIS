@@ -347,8 +347,12 @@ class OmnisPluginRegistry:
                 return logged
 
             prop = self._database.get_plugin_pending_approval(approved_proposal_id, user_id)
-            if not prop or prop["state"] not in {"APPROVED", "AWAITING_APPROVAL"}:
+            if not prop or prop["state"] != "APPROVED":
                 raise PermissionError(f"Invalid or unapproved plugin proposal: {approved_proposal_id}")
+            if prop.get("plugin_id") != plugin_id or prop.get("action_name") != action_name:
+                raise PermissionError("Plugin proposal target mismatch.")
+            args = dict(prop.get("arguments") or {})
+            self._database.update_plugin_pending_approval(approved_proposal_id, user_id, "EXECUTED")
 
         started = time.perf_counter()
         try:

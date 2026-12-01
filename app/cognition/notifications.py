@@ -96,7 +96,8 @@ class OmnisNotificationService:
             dedupe_key=dedupe_key,
             metadata=metadata or {},
         )
-        self._publish("notification.created", {"user_id": user_id, "notification": saved})
+        if saved.get("id") == nid:
+            self._publish("notification.created", {"user_id": user_id, "notification": saved})
         return saved
 
     def sync_ambient_signals(self, user_id: str) -> None:

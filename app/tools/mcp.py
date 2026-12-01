@@ -149,6 +149,10 @@ class MCPBridgeService:
             proposal = self._pending_proposals.get(approved_proposal_id)
             if not proposal or proposal.get("status") != "APPROVED":
                 raise PermissionError("MCP tool execution requires an APPROVED proposal")
+            if proposal.get("server_id") != server_id or proposal.get("tool_name") != tool_name:
+                raise PermissionError("MCP proposal target mismatch")
+            arguments = dict(proposal.get("arguments") or {})
+            proposal["status"] = "EXECUTED"
 
         handler = self._handlers.get((server_id, tool_name))
         if handler is None:

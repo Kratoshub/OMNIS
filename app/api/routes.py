@@ -567,18 +567,21 @@ def event_stream(request: Request, since_id: int = 0) -> StreamingResponse:
         event_bus = request.app.state.event_bus
         loop = asyncio.get_running_loop()
         last_heartbeat = loop.time()
-        while not await request.is_disconnected():
-            batch = await asyncio.to_thread(event_bus.wait_since, cursor, 1.0)
-            if await request.is_disconnected():
-                return
-            if not batch:
-                if loop.time() - last_heartbeat >= 15:
-                    yield ": heartbeat\n\n"
-                    last_heartbeat = loop.time()
-                continue
-            for event in batch:
-                cursor = max(cursor, int(event["id"]))
-                yield f"id: {event['id']}\ndata: {json.dumps(event)}\n\n"
+        try:
+            while not await request.is_disconnected():
+                batch = await asyncio.to_thread(event_bus.wait_since, cursor, 1.0)
+                if await request.is_disconnected():
+                    return
+                if not batch:
+                    if loop.time() - last_heartbeat >= 15:
+                        yield ": heartbeat\n\n"
+                        last_heartbeat = loop.time()
+                    continue
+                for event in batch:
+                    cursor = max(cursor, int(event["id"]))
+                    yield f"id: {event['id']}\ndata: {json.dumps(event)}\n\n"
+        except (asyncio.CancelledError, GeneratorExit):
+            return
 
     return StreamingResponse(generate(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

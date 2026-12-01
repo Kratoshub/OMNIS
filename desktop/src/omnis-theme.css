@@ -64,8 +64,8 @@ button:disabled{cursor:not-allowed;opacity:.55}
 .pillar-badge[data-pillar=I] b{color:var(--icchashakti)}.pillar-badge[data-pillar=S] b{color:var(--sarvajna)}
 
 /* Sidebar footer tools */
-.sidebar-tools{display:flex;justify-content:space-between;align-items:center;margin-top:10px}
-.sidebar-tools a{color:var(--muted);text-decoration:none;font-size:11px}.sidebar-tools a:hover,.sidebar-tools a.active{color:#fff}
+.sidebar-tools{display:flex;justify-content:space-between;align-items:center;gap:6px;margin-top:8px;flex-wrap:wrap}
+.sidebar-tools a{display:inline-flex;align-items:center;min-height:26px;padding:4px 6px;color:var(--muted);text-decoration:none;font-size:11px}.sidebar-tools a:hover,.sidebar-tools a.active{color:#fff}
 kbd{border:1px solid var(--line);border-radius:4px;padding:1px 6px;font-size:10px;color:#8da5cd;background:#0d192a;font-family:inherit}
 
 /* Command bar */
