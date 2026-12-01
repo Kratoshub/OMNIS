@@ -26,6 +26,14 @@ from typing import Any
 
 import httpx
 
+from app.omnis_ui import (
+    OMNIS_UI_ASSET_NAMES,
+    OMNIS_UI_PROMPT_CHEATSHEET,
+    OMNIS_UI_SCRIPTS,
+    OMNIS_UI_STYLESHEET,
+    select_theme_for_objective,
+)
+
 SYNTHESIS_SYSTEM_PROMPT = """You are OMNIS Project Synthesis Engine.
 You are NOT a chatbot. You are a principal software architect, senior full-stack/game engineer, QA engineer, and self-healing repair specialist inside OMNIS.
 
@@ -340,7 +348,9 @@ CRITICAL:
             else ["Toggle Annual Billing", "ANNUAL_DISCOUNT", "Request Instant Access"]
         )
 
+        ui_theme = select_theme_for_objective(objective, archetype)
         manifest = {
+            "omnis_ui/": "Bundled Offline Vendor UI Runtime (omnis-ui.css, GSAP, Lucide, Chart.js, 7-Theme Engine)",
             "index.html": f"Interactive {archetype.replace('_', ' ')} HTML5 document for {project_name}",
             entry_css: f"Tailored responsive stylesheet for {project_name}",
             entry_js: f"Complete runnable client-side logic for {objective}",
@@ -359,7 +369,7 @@ CRITICAL:
                     str(x)
                     for x in (
                         s1.get("technology_requirements")
-                        or ["HTML5", "CSS3", "Vanilla ES6 JS", "Python 3", "SQLite"]
+                        or ["HTML5", "OMNIS UI Pack (GSAP + Lucide + Chart.js)", "Vanilla ES6 JS", "Python 3", "SQLite"]
                     )[:6]
                 ],
                 "deployment_targets": [str(x) for x in (s1.get("deployment_targets") or ["Local Preview", "Docker"])[:4]],
@@ -372,13 +382,17 @@ CRITICAL:
                 ],
             },
             "stage_2_architecture": {
-                "framework_choice": str(s2.get("framework_choice") or "Zero-dependency HTML5/CSS3/ES6 + Python 3"),
+                "framework_choice": str(
+                    s2.get("framework_choice") or "OMNIS Offline Vendor UI Pack (GSAP + Lucide + Chart.js) + Python 3"
+                ),
+                "ui_theme": ui_theme,
+                "ui_pack_version": "1.0.0",
                 "entry_js": entry_js,
                 "entry_css": entry_css,
                 "python_module": py_mod_file,
-                "files_required": list(manifest.keys()),
+                "files_required": [k for k in manifest.keys() if not k.endswith("/")],
                 "dependencies": [],
-                "build_strategy": str(s2.get("build_strategy") or "Static bundle + SHA-256 manifest"),
+                "build_strategy": str(s2.get("build_strategy") or "Static bundle + /omnis_ui offline vendor pack + SHA-256 manifest"),
                 "test_strategy": str(
                     s2.get("test_strategy") or "Node JS syntax + Python unittest + Headless Chromium verification"
                 ),
@@ -411,43 +425,48 @@ CRITICAL:
         ic = blueprint["interface_contract"]
         entry_js = s2["entry_js"]
         entry_css = s2["entry_css"]
+        ui_theme = str(s2.get("ui_theme") or "modern-dark")
         dom_ids = ic["required_dom_ids"]
         needs_canvas = ic["needs_canvas"]
         reqs_bullet = "\n".join(f"- {r}" for r in s1["user_requirements"])
 
         # 1. Generate index.html FIRST so JS & CSS lock onto the exact real DOM!
         if on_progress:
-            on_progress(f"Synthesizing index.html with {coder_model}...")
+            on_progress(f"Synthesizing index.html ({ui_theme} theme) with {coder_model}...")
         canvas_rule = (
-            '- Include a visible `<canvas id="game-canvas" width="760" height="460"></canvas>` inside `<main>` (plus any other required IDs).'
+            '- Include a visible `<canvas id="game-canvas" width="760" height="460"></canvas>` inside a `.ui-card` in `<main>` (plus KPI HUD `.ui-stat-grid` and control buttons with `<i data-lucide="..."></i>` icons).'
             if needs_canvas
-            else "- Include interactive semantic controls, inputs, buttons, and dynamic containers inside `<main>`."
+            else "- Compose a polished product layout inside `<main class=\"ui-container\">` using `.ui-stat-grid` KPI cards, `.ui-card` glass panels, `.ui-btn` buttons with `<i data-lucide=\"...\"></i>` icons, and semantic controls."
         )
         html_prompt = f"""Generate ONLY the complete, production-quality `index.html` file for:
 OBJECTIVE: "{objective}"
 PROJECT NAME: "{project_name}"
 APPLICATION TYPE: {s1["application_type"]}
+INITIAL THEME: {ui_theme}
 REQUIREMENTS:
 {reqs_bullet}
 
+{OMNIS_UI_PROMPT_CHEATSHEET}
+
 MANDATORY CONTRACT:
-- Valid `<!DOCTYPE html>` document with `<header>`, `<main>`, and semantic controls.
-- Link stylesheet strictly as `<link rel="stylesheet" href="{entry_css}" />` in `<head>`.
-- Load script strictly as `<script src="{entry_js}"></script>` right before `</body>` (NO `type="module"`, NO external CDNs).
+- Valid `<!DOCTYPE html>` document with `<html lang="en" data-omnis-theme="{ui_theme}">`, sticky `<header class="ui-navbar">`, `<main class="ui-container">`, and `<i data-lucide="..."></i>` icons in headings/buttons.
+- Link `<link rel="stylesheet" href="{entry_css}" />` in `<head>` and `<script src="{entry_js}"></script>` before `</body>` (OMNIS automatically injects `/omnis_ui/` assets; NO `type="module"`, NO external CDNs).
 - MUST include EVERY one of these exact HTML `id` attributes somewhere in the body: {json.dumps(dom_ids)}
 {canvas_rule}
 - FORBIDDEN: Do NOT include SaaS pricing tables, Starter/Pro/Enterprise cards, or annual billing toggles unless explicitly requested.
 - Output ONLY raw HTML code (no markdown explanation)."""
 
         raw_html = _strip_think_and_fences(
-            self._call_ollama(model=coder_model, prompt=html_prompt, max_tokens=1800, temperature=0.15)
+            self._call_ollama(model=coder_model, prompt=html_prompt, max_tokens=1900, temperature=0.15)
         )
-        index_html = self._ensure_html_contract(raw_html, project_name, entry_css, entry_js, dom_ids, needs_canvas)
+        index_html = self._ensure_html_contract(
+            raw_html, project_name, entry_css, entry_js, dom_ids, needs_canvas, ui_theme=ui_theme
+        )
 
         # 2. Generate styles.css matched to index.html
         if on_progress:
             on_progress(f"Synthesizing {entry_css} with {coder_model}...")
-        css_prompt = f"""Generate ONLY the complete, modern, visually polished `{entry_css}` stylesheet for:
+        css_prompt = f"""Generate ONLY the domain-specific `{entry_css}` stylesheet for:
 OBJECTIVE: "{objective}" ({s1["application_type"]})
 
 HERE IS THE EXACT `index.html` YOU ARE STYLING:
@@ -456,8 +475,9 @@ HERE IS THE EXACT `index.html` YOU ARE STYLING:
 ```
 
 REQUIREMENTS:
-- Rich dark or domain-authentic aesthetic with crisp typography, responsive layout, hover/focus states, button styling, HUD/card styling, and visible canvas/container borders.
-- Output ONLY raw valid CSS code."""
+- `omnis_ui/omnis-ui.css` is ALREADY loaded before `{entry_css}` providing `--ui-bg`, `--ui-surface`, `--ui-border`, `--ui-text`, `--ui-muted`, `--ui-accent`, `--ui-accent-2`, `--ui-radius`, and `--ui-shadow` across all 7 themes!
+- Use `var(--ui-*)` CSS variables for colors/surfaces/borders instead of hardcoded backgrounds so light & dark theme switching works seamlessly!
+- Style any custom app classes, HUD layouts, lists, or canvas wrappers cleanly. Output ONLY raw valid CSS code."""
 
         styles_css = _strip_think_and_fences(
             self._call_ollama(model=coder_model, prompt=css_prompt, max_tokens=1600, temperature=0.15)
@@ -495,7 +515,8 @@ HERE IS THE EXACT `index.html` THIS SCRIPT RUNS AGAINST:
 
 CRITICAL ENGINEERING RULES:
 - Use ONLY IDs and selectors that actually exist in `index.html` above (always guard `const el = document.getElementById(...)` against null so zero uncaught TypeErrors ever occur!).
-- Plain browser ES6 JavaScript ONLY: NO `import`/`export` module syntax, NO `require()`, NO external libraries.
+- Plain browser ES6 JavaScript ONLY: NO `import`/`export` module syntax, NO `require()`, NO external CDN imports.
+- `window.OmnisUI`, `window.gsap`, `window.lucide`, and `window.Chart` are pre-loaded offline! Use `if (window.OmnisUI) OmnisUI.toast("...", "success")` for crisp feedback on user actions, and `if (window.OmnisUI) OmnisUI.refreshIcons()` after dynamic DOM updates.
 - Wrap initialization cleanly so it runs safely once the DOM is parsed (`if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();`).
 {game_specific}
 - Output ONLY raw valid JavaScript code."""
@@ -577,16 +598,34 @@ CRITICAL TEST RULES:
         entry_js: str,
         dom_ids: list[str],
         needs_canvas: bool,
+        *,
+        ui_theme: str = "modern-dark",
     ) -> str:
         out = html.strip()
         if "<html" not in out.lower():
             out = (
-                f"<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"UTF-8\" />\n"
-                f"  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" />\n"
-                f"  <title>{project_name}</title>\n  <link rel=\"stylesheet\" href=\"{entry_css}\" />\n</head>\n"
-                f"<body>\n  <header><h1>{project_name}</h1></header>\n  <main>\n{out}\n  </main>\n"
-                f"  <script src=\"{entry_js}\"></script>\n</body>\n</html>"
+                f'<!DOCTYPE html>\n<html lang="en" data-omnis-theme="{ui_theme}">\n<head>\n  <meta charset="UTF-8" />\n'
+                f'  <meta name="viewport" content="width=device-width, initial-scale=1.0" />\n'
+                f'  <title>{project_name}</title>\n  <link rel="stylesheet" href="{OMNIS_UI_STYLESHEET}" />\n'
+                f'  <link rel="stylesheet" href="{entry_css}" />\n</head>\n'
+                f'<body>\n  <header class="ui-navbar"><h1><i data-lucide="sparkles"></i> {project_name}</h1></header>\n'
+                f'  <main class="ui-container">\n{out}\n  </main>\n'
+                f'  <script src="{entry_js}"></script>\n</body>\n</html>'
             )
+        if "data-omnis-theme=" not in out.lower():
+            out = re.sub(
+                r"<html\b([^>]*)>",
+                rf'<html\1 data-omnis-theme="{ui_theme}">',
+                out,
+                count=1,
+                flags=re.I,
+            )
+        if OMNIS_UI_STYLESHEET not in out:
+            ui_css_tag = f'  <link rel="stylesheet" href="{OMNIS_UI_STYLESHEET}" />\n'
+            if f'href="{entry_css}"' in out:
+                out = out.replace(f'<link rel="stylesheet" href="{entry_css}"', f'{ui_css_tag.strip()}\n  <link rel="stylesheet" href="{entry_css}"', 1)
+            elif "</head>" in out:
+                out = out.replace("</head>", f"{ui_css_tag}</head>", 1)
         if entry_css not in out:
             if "</head>" in out:
                 out = out.replace("</head>", f'  <link rel="stylesheet" href="{entry_css}" />\n</head>', 1)
@@ -595,10 +634,18 @@ CRITICAL TEST RULES:
                 out = out.replace("</body>", f'  <script src="{entry_js}"></script>\n</body>', 1)
             else:
                 out += f'\n<script src="{entry_js}"></script>\n'
+        missing_vendor_scripts = [s for s in OMNIS_UI_SCRIPTS if s not in out]
+        if missing_vendor_scripts:
+            vendor_block = "\n".join(f'  <script src="{s}"></script>' for s in missing_vendor_scripts)
+            entry_script_pat = re.compile(rf'(\s*<script[^>]+src=["\']{re.escape(entry_js)}["\'][^>]*></script>)', re.I)
+            if entry_script_pat.search(out):
+                out = entry_script_pat.sub(lambda m: f"\n{vendor_block}{m.group(1)}", out, count=1)
+            elif "</body>" in out:
+                out = out.replace("</body>", f"{vendor_block}\n</body>", 1)
         if "<h1" not in out.lower():
             out = re.sub(
                 r"(<body[^>]*>)",
-                rf"\1\n  <header><h1>{project_name}</h1></header>",
+                rf'\1\n  <header class="ui-navbar"><h1><i data-lucide="sparkles"></i> {project_name}</h1></header>',
                 out,
                 count=1,
                 flags=re.I,
@@ -710,6 +757,16 @@ def run_build() -> int:
         raw = src.read_bytes()
         (dist / name).write_bytes(raw)
         manifest[name] = hashlib.sha256(raw).hexdigest()[:16]
+    ui_dir = ROOT / "omnis_ui"
+    if ui_dir.is_dir():
+        dist_ui = dist / "omnis_ui"
+        dist_ui.mkdir(exist_ok=True)
+        for asset_name in {json.dumps(list(OMNIS_UI_ASSET_NAMES))}:
+            asset_src = ui_dir / asset_name
+            if asset_src.is_file():
+                raw_asset = asset_src.read_bytes()
+                (dist_ui / asset_name).write_bytes(raw_asset)
+                manifest[f"omnis_ui/{{asset_name}}"] = hashlib.sha256(raw_asset).hexdigest()[:16]
     (dist / "bundle-manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     print("BUILD_OK: Production bundle written to dist/bundle-manifest.json.")
     return 0
@@ -853,6 +910,7 @@ INSTRUCTIONS:
                 entry_js,
                 blueprint["interface_contract"]["required_dom_ids"],
                 blueprint["interface_contract"]["needs_canvas"],
+                ui_theme=str(s2.get("ui_theme") or "modern-dark"),
             )
         if repaired_raw.strip():
             target_path.parent.mkdir(parents=True, exist_ok=True)

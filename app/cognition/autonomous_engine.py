@@ -25,8 +25,14 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
 
-from app.cognition.project_synthesis import OmnisProjectSynthesisEngine
+from app.cognition.project_synthesis import OmnisProjectSynthesisEngine, _detect_domain_archetype
 from app.config import get_settings
+from app.omnis_ui import (
+    OMNIS_UI_SCRIPTS,
+    OMNIS_UI_STYLESHEET,
+    provision_omnis_ui,
+    select_theme_for_objective,
+)
 
 STAGE_DEFINITIONS: tuple[tuple[str, int, str, str], ...] = (
     ("Planning", 10, "deepseek-r1:14b", "Strategic Planning & Subtask Decomposition"),
@@ -255,6 +261,7 @@ class AutonomousExecutionEngine:
         synthesis_blueprint: dict[str, Any] | None = None
         live_preview_url: str | None = None
         live_screenshot_url: str | None = None
+        ui_pack_info: dict[str, Any] | None = wf.get("ui_pack") if isinstance(wf.get("ui_pack"), dict) else None
         proj_id = wf.get("project_id")
         if proj_id:
             try:
@@ -265,8 +272,27 @@ class AutonomousExecutionEngine:
                     loaded = json.loads(arch_path.read_text(encoding="utf-8"))
                     if isinstance(loaded, dict) and "stage_1_objective" in loaded:
                         synthesis_blueprint = loaded
-                if (proot / "index.html").exists():
+                index_file = proot / "index.html"
+                if index_file.exists():
                     live_preview_url = f"/system/projects/{proj.id}/preview/index.html"
+                if (proot / "omnis_ui" / "omnis-ui.css").is_file():
+                    theme_val = None
+                    if synthesis_blueprint and isinstance(synthesis_blueprint.get("stage_2_architecture"), dict):
+                        theme_val = synthesis_blueprint["stage_2_architecture"].get("ui_theme")
+                    if not theme_val and index_file.exists():
+                        m = re.search(r'data-omnis-theme=["\']([^"\']+)["\']', index_file.read_text(encoding="utf-8", errors="ignore"))
+                        if m:
+                            theme_val = m.group(1)
+                    if not theme_val:
+                        theme_val = select_theme_for_objective(str(wf.get("objective") or ""), _detect_domain_archetype(str(wf.get("objective") or "")))
+                    ui_files = list((proot / "omnis_ui").glob("*"))
+                    ui_pack_info = {
+                        "version": "1.0.0",
+                        "theme": str(theme_val),
+                        "files_provisioned": len(ui_files),
+                        "total_size_kb": round(sum(f.stat().st_size for f in ui_files if f.is_file()) / 1024.0, 1),
+                        "offline": True,
+                    }
                 if (proot / "dist" / "live-preview.png").exists():
                     live_screenshot_url = f"/system/projects/{proj.id}/preview/dist/live-preview.png"
                 elif (proot / "dist" / "visual-preview.svg").exists():
@@ -278,6 +304,7 @@ class AutonomousExecutionEngine:
             **wf,
             "plugin_executions": plugin_runs,
             "synthesis_blueprint": synthesis_blueprint,
+            "ui_pack": ui_pack_info,
             "live_preview_url": live_preview_url,
             "live_screenshot_url": live_screenshot_url,
             "started_display": _fmt_hhmm(started_dt),
@@ -347,12 +374,15 @@ class AutonomousExecutionEngine:
         }
         (root / "architecture.json").write_text(json.dumps(arch, indent=2), encoding="utf-8")
 
+        ui_theme = select_theme_for_objective(objective, _detect_domain_archetype(objective))
+        vendor_scripts_html = "\n".join(f'  <script src="{s}"></script>' for s in OMNIS_UI_SCRIPTS)
         html = f"""<!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-omnis-theme="{ui_theme}">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{project_name} — Autonomous SaaS Platform</title>
+  <link rel="stylesheet" href="{OMNIS_UI_STYLESHEET}" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -399,6 +429,7 @@ class AutonomousExecutionEngine:
     </section>
   </main>
   <footer><small>&copy; 2026 {project_name}. Verified by OMNIS Autonomous Engine.</small></footer>
+{vendor_scripts_html}
   <script src="app.js"></script>
 </body>
 </html>
@@ -1016,6 +1047,22 @@ if __name__ == "__main__":
                 )
                 written_files.extend(["Dockerfile", "docker-compose.yml"])
 
+        ui_pack_meta = provision_omnis_ui(proot)
+        resolved_theme = (
+            str(blueprint["stage_2_architecture"].get("ui_theme"))
+            if blueprint is not None and blueprint.get("stage_2_architecture")
+            else select_theme_for_objective(wf["objective"], _detect_domain_archetype(wf["objective"]))
+        )
+        wf["ui_pack"] = {
+            "version": ui_pack_meta["version"],
+            "theme": resolved_theme,
+            "files_provisioned": ui_pack_meta["files_provisioned"],
+            "total_size_kb": round(ui_pack_meta["total_bytes"] / 1024.0, 1),
+            "offline": True,
+        }
+        for ui_asset_rel in ui_pack_meta["assets"]:
+            if ui_asset_rel not in written_files:
+                written_files.append(ui_asset_rel)
         wf["artifacts"] = written_files
         wf["progress_percent"] = 62
         self._push_proactive_status(

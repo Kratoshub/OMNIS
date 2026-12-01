@@ -349,6 +349,7 @@ export interface ApiClient {
   dismissNotification(notifId: string): Promise<Json>;
   snoozeNotification(notifId: string, minutes?: number): Promise<Json>;
   plugins(includeHealth?: boolean): Promise<Json[]>;
+  uiPackStatus?(): Promise<Json>;
   configurePlugin(pluginId: string, payload: { enabled?: boolean; granted_permissions?: string[] }): Promise<Json>;
   invokePlugin(pluginId: string, action: string, args?: Json, approvedProposalId?: string): Promise<Json>;
   pluginExecutions(params?: { workflowId?: string; pluginId?: string; limit?: number }): Promise<Json[]>;
@@ -848,6 +849,7 @@ export const api: ApiClient = {
     return get<Json[]>(`/system/plugins/executions?${qs.toString()}`);
   },
   pluginApprovals: () => get<Json[]>(`/system/plugins/approvals?user_id=${encodeURIComponent(userId())}`),
+  uiPackStatus: () => get<Json>("/system/ui-pack"),
   approvePluginProposal: (proposalId) => post<Json>(
     `/system/plugins/approvals/${encodeURIComponent(proposalId)}/approve`,
     { user_id: userId() },

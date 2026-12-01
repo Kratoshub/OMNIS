@@ -1065,6 +1065,13 @@ def snooze_single_notification(
 
 
 # --- OMNIS First-Class Plugin Ecosystem & Evidence Audit ---
+@router.get("/ui-pack")
+def get_omnis_offline_ui_pack() -> dict:
+    from app.omnis_ui import get_ui_pack_status
+
+    return get_ui_pack_status()
+
+
 @router.get("/plugins")
 def list_omnis_plugins(request: Request, include_health: bool = True) -> list[dict]:
     return request.app.state.plugin_registry.list_plugins(include_health=include_health)

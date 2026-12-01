@@ -832,8 +832,14 @@ const server = http.createServer((req, res) => {{
       }}
     }});
     await page.goto(`http://127.0.0.1:${{port}}/index.html`, {{ waitUntil: "domcontentloaded", timeout: 10000 }});
-    await page.waitForTimeout(350);
+    await page.waitForTimeout(380);
     const metrics = await page.evaluate(() => {{
+      if (window.OmnisMotion && typeof window.OmnisMotion.settleAll === "function") {{
+        window.OmnisMotion.settleAll();
+      }}
+      if (window.OmnisUI && typeof window.OmnisUI.refreshIcons === "function") {{
+        window.OmnisUI.refreshIcons();
+      }}
       const c = document.querySelector("canvas");
       const rect = c ? c.getBoundingClientRect() : null;
       return {{
@@ -842,6 +848,14 @@ const server = http.createServer((req, res) => {{
         canvasHeight: rect ? Math.round(rect.height) : 0,
         bodyHeight: Math.round(document.body ? document.body.scrollHeight : 0),
         interactiveCount: document.querySelectorAll("button, input, select, textarea, canvas, a").length,
+        uiPack: {{
+          omnisUI: Boolean(window.OmnisUI),
+          gsap: Boolean(window.gsap),
+          lucide: Boolean(window.lucide),
+          chart: Boolean(window.Chart),
+          activeTheme: document.documentElement.getAttribute("data-omnis-theme") || null,
+          lucideSvgCount: document.querySelectorAll("svg.lucide").length,
+        }},
       }};
     }});
     await page.screenshot({{ path: pngOut, fullPage: false }});
@@ -917,6 +931,14 @@ const server = http.createServer((req, res) => {{
                 metrics = headless_report.get("metrics") or {}
                 if metrics.get("hasCanvas") and (metrics.get("canvasWidth", 0) <= 0 or metrics.get("canvasHeight", 0) <= 0):
                     runtime_errs.append("Canvas element rendered with 0x0 dimensions.")
+                ui_pack_state = metrics.get("uiPack") or {}
+                if (ws / "omnis_ui" / "omnis-components.js").is_file() and not (
+                    ui_pack_state.get("omnisUI")
+                    and ui_pack_state.get("gsap")
+                    and ui_pack_state.get("lucide")
+                    and ui_pack_state.get("chart")
+                ):
+                    runtime_errs.append(f"Offline UI Pack failed to initialize cleanly: {ui_pack_state}")
                 if runtime_errs:
                     return PluginExecutionEnvelope(
                         plugin_id="browser_verifier",

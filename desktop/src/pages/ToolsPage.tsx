@@ -18,6 +18,7 @@ export function ToolsPage() {
   const [mcpServers, setMcpServers] = useState<Json[]>([]);
   const [plugins, setPlugins] = useState<Json[]>([]);
   const [pluginExecs, setPluginExecs] = useState<Json[]>([]);
+  const [uiPack, setUiPack] = useState<Json | null>(null);
   const [pluginActionResult, setPluginActionResult] = useState<Record<string, Json>>({});
   const [pluginBusyId, setPluginBusyId] = useState("");
   const [selectedMcpTool, setSelectedMcpTool] = useState("code.verify_syntax");
@@ -63,6 +64,12 @@ export function ToolsPage() {
       if (Array.isArray(pList)) setPlugins(pList);
       const eList = await api.pluginExecutions?.({ limit: 15 });
       if (Array.isArray(eList)) setPluginExecs(eList);
+    } catch {
+      /* optional in unit test mocks */
+    }
+    try {
+      const pack = await api.uiPackStatus?.();
+      if (pack && typeof pack === "object") setUiPack(pack);
     } catch {
       /* optional in unit test mocks */
     }
@@ -222,6 +229,37 @@ export function ToolsPage() {
         <article><span>Read-only</span><strong>{readOnlyCount}</strong></article>
         <article><span>Elevated access</span><strong>{elevatedAccessCount}</strong></article>
       </section>}
+
+      {uiPack && (
+        <section className="panel" aria-label="OMNIS Offline Vendor UI Pack">
+          <div className="panel-heading">
+            <div>
+              <p className="eyebrow">DESIGN SYSTEM · ANIMATIONS · ICONS · CHARTS</p>
+              <h3>{String(uiPack.name ?? "OMNIS Offline Vendor UI Pack")} v{String(uiPack.version ?? "1.0.0")}</h3>
+            </div>
+            <span className="live-chip">
+              <i /> {uiPack.healthy ? `100% Offline · ${String(uiPack.total_size_kb ?? 646)} KB · Zero CDN` : "Degraded"}
+            </span>
+          </div>
+          <p style={{ marginTop: 4 }}>
+            Automatically provisioned into <code>/omnis_ui</code> for every synthesized application — delivering glassmorphism surfaces, GSAP motion, Lucide SVG icons, Chart.js analytics, and 7 live switchable themes offline.
+          </p>
+          {Array.isArray(uiPack.libraries) && (
+            <div className="awf-gates-row" style={{ marginTop: 8 }}>
+              {(uiPack.libraries as unknown[]).map((lib) => (
+                <span key={String(lib)} className="awf-gate-pill pass">{String(lib)}</span>
+              ))}
+            </div>
+          )}
+          {Array.isArray(uiPack.themes) && (
+            <div className="awf-gates-row" style={{ marginTop: 8 }}>
+              {(uiPack.themes as unknown[]).map((th) => (
+                <span key={String(th)} className="plugin-scope-pill">Theme: {String(th)}</span>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
 
       {plugins.length > 0 && (
         <section className="panel plugin-hub-section" aria-label="OMNIS Plugin Hub">

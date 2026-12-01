@@ -287,6 +287,8 @@ class FilesystemProjectAnalyzer:
         if (root / "index.html").exists():
             html_lower = (root / "index.html").read_text(encoding="utf-8", errors="ignore").lower()
             frameworks.add("HTML5 Canvas" if "<canvas" in html_lower else "HTML5 / Vanilla ES6")
+        if (root / "omnis_ui" / "omnis-ui.css").exists():
+            frameworks.add("OMNIS UI Pack")
         if (root / "domain_engine.py").exists():
             frameworks.add("Python 3 stdlib")
         if (root / "data" / "app.db").exists():

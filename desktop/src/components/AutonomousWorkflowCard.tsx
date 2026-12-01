@@ -51,7 +51,10 @@ export function AutonomousWorkflowCard({
     ? asRec(wf.synthesis_blueprint)
     : null;
   const stage1Obj = synthesisBlueprint ? asRec(synthesisBlueprint.stage_1_objective) : null;
+  const stage2Arch = synthesisBlueprint ? asRec(synthesisBlueprint.stage_2_architecture) : null;
   const interfaceContract = synthesisBlueprint ? asRec(synthesisBlueprint.interface_contract) : null;
+  const uiPack = wf.ui_pack && typeof wf.ui_pack === "object" ? asRec(wf.ui_pack) : null;
+  const activeUiTheme = String(uiPack?.theme ?? stage2Arch?.ui_theme ?? "");
   const livePreviewUrl = typeof wf.live_preview_url === "string" && wf.live_preview_url
     ? `${apiBaseUrl}${wf.live_preview_url}`
     : "";
@@ -200,6 +203,11 @@ export function AutonomousWorkflowCard({
               </span>
             );
           })}
+          {activeUiTheme && (
+            <span className="awf-gate-pill pass">
+              UI Pack: <b>{activeUiTheme}</b>
+            </span>
+          )}
         </div>
       )}
 
