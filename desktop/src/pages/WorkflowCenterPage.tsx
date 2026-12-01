@@ -24,7 +24,12 @@ export function WorkflowCenterPage() {
 
   useEffect(() => {
     void load();
-    if (typeof EventSource === "undefined") return;
+    const pollTimer = window.setInterval(() => {
+      void load();
+    }, 1800);
+    if (typeof EventSource === "undefined") {
+      return () => window.clearInterval(pollTimer);
+    }
     const es = new EventSource(`${apiBaseUrl}/events/stream`);
     es.onmessage = (ev) => {
       try {
@@ -34,7 +39,10 @@ export function WorkflowCenterPage() {
         /* ignore malformed event */
       }
     };
-    return () => es.close();
+    return () => {
+      es.close();
+      window.clearInterval(pollTimer);
+    };
   }, []);
 
   const launchObjective = async (e: FormEvent) => {
@@ -44,7 +52,7 @@ export function WorkflowCenterPage() {
     setLaunching(true);
     setError("");
     try {
-      const created = await api.startAutonomousWorkflow(trimmed);
+      const created = await api.startAutonomousWorkflow(trimmed, { run_async: true });
       setObjective("");
       if (created && typeof created === "object") {
         setWorkflows((prev) => [asRec(created), ...prev.filter((w) => w.id !== asRec(created).id)]);

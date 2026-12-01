@@ -831,7 +831,51 @@ def start_autonomous_workflow(request: Request, payload: dict) -> dict:
         project_id=payload.get("project_id"),
         inject_self_healing_demo=bool(payload.get("inject_self_healing_demo", True)),
         run_async=bool(payload.get("run_async", False)),
+        synthesis_mode=payload.get("synthesis_mode"),
     )
+
+
+@router.get("/projects/{project_id}/preview/{file_path:path}")
+def serve_synthesized_project_preview(
+    request: Request,
+    project_id: str,
+    file_path: str = "index.html",
+    user_id: str = "desktop-user",
+):
+    import mimetypes
+    from pathlib import Path
+    from fastapi import HTTPException
+    from fastapi.responses import FileResponse
+
+    rel = (file_path or "index.html").strip().lstrip("/\\") or "index.html"
+    proj = None
+    try:
+        proj = request.app.state.project_service.get(project_id, user_id)
+    except LookupError:
+        # Allow lookup if opened directly in external browser tab without ?user_id= query param
+        row = request.app.state.database._db().execute(
+            "SELECT root_path FROM projects WHERE id=?", (project_id,),
+        ).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Project not found")
+        root = Path(str(row["root_path"])).resolve()
+    else:
+        root = Path(proj.root_path).resolve()
+
+    target = (root / rel).resolve()
+    if root not in target.parents and target != root:
+        raise HTTPException(status_code=403, detail="Unsafe preview path")
+    if target.is_dir():
+        target = (target / "index.html").resolve()
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail=f"Preview asset not found: {rel}")
+
+    media_type, _ = mimetypes.guess_type(str(target))
+    if target.suffix.lower() == ".js":
+        media_type = "application/javascript"
+    elif target.suffix.lower() == ".svg":
+        media_type = "image/svg+xml"
+    return FileResponse(path=str(target), media_type=media_type or "application/octet-stream")
 
 
 @router.get("/workflows/{workflow_id}")

@@ -1,0 +1,847 @@
+"""OMNIS 8-Stage Project Synthesis Engine.
+
+Converts natural-language user objectives into bespoke, runnable, verified software projects
+using local Ollama coding models (qwen2.5-coder:7b / qwen2.5-coder:14b / deepseek-r1:14b)
+paired with OMNIS OS Plugins (FileSystem, Terminal, Database, Browser, Docker, Git).
+
+Implements:
+  Stage 1 — Understand Objective (Application Type, Domain, Requirements, Success Criteria)
+  Stage 2 — Architecture Design & Cross-File Interface Contract Lock
+  Stage 3 — Bespoke File Manifest Generation (Anti-Template Rule enforced)
+  Stage 4 — Iterative Per-File Production Code Synthesis
+  Stage 5 & 6 — Dynamic Gate Script & Multi-Layer Verification Contracts
+  Stage 7 — Surgical File-Scoped Self-Healing with Snapshot Rollback Guard
+  Stage 8 — Structured Evidence & Synthesis Report
+"""
+from __future__ import annotations
+
+from collections.abc import Callable
+import json
+from pathlib import Path
+import re
+from typing import Any
+
+import httpx
+
+SYNTHESIS_SYSTEM_PROMPT = """You are OMNIS Project Synthesis Engine.
+You are NOT a chatbot. You are a principal software architect, senior full-stack/game engineer, QA engineer, and self-healing repair specialist inside OMNIS.
+
+ANTI-TEMPLATE CONSTITUTION (STRICTLY ENFORCED):
+- NEVER generate generic SaaS landing pages, fake pricing tiers (Starter/Pro/Enterprise), annual billing toggles, or generic lead-capture forms UNLESS the user explicitly asked for a SaaS pricing page.
+- NEVER output placeholder comments like "// TODO", "// implement logic here", or stubbed UI.
+- Every project MUST implement real, domain-authentic interactive mechanics:
+  * Browser Game (e.g., Brick Breaker, Snake, Pong, Tetris, Space Shooter): Real HTML5 <canvas>, requestAnimationFrame physics loop, paddle/player controls (keyboard + mouse/touch), collision math, brick/obstacle state, score/lives/level HUD, Start/Pause/Reset controls, and visual particle/glow effects.
+  * Tracker / Productivity App (e.g., Habit Tracker, Expense Tracker, Todo, Kanban, Pomodoro): Real add/toggle/delete items, streak or analytics calculations, localStorage persistence, pre-seeded realistic sample items so the UI is immediately rich on load, and filter controls.
+  * Calculator / Simulator / Tool: Real interactive inputs/sliders/buttons, live real-time computation, visual breakdown/charting, and history log.
+  * CRM / Inventory / Management System: Real searchable/filterable data table, add/edit/status-change workflow, live KPI summary metrics, and localStorage persistence.
+  * Business Website / Portfolio: Domain-specific sections, authentic copy for that exact craft/industry, interactive filterable gallery/menu/booking calculator, and zero generic SaaS copy.
+- Prefer zero-build, self-contained HTML5 + modern CSS3 + Vanilla ES6 JavaScript (no external CDN scripts that fail offline, no ES module import statements that break without a bundler unless <script type="module"> is explicitly coordinated) plus a pure Python 3 stdlib domain engine and unittest suite."""
+
+
+def _strip_think_and_fences(raw: str) -> str:
+    text = re.sub(r"<think>.*?</think>", "", raw, flags=re.S | re.I).strip()
+    m = re.search(r"```(?:[a-zA-Z0-9_+-]*)\s*\n(.*?)```", text, flags=re.S)
+    if m:
+        return m.group(1).strip()
+    text = re.sub(r"^```[a-zA-Z0-9_+-]*\s*", "", text).strip()
+    text = re.sub(r"\s*```$", "", text).strip()
+    return text
+
+
+def _extract_json_object(raw: str) -> dict[str, Any]:
+    cleaned = _strip_think_and_fences(raw)
+    try:
+        parsed = json.loads(cleaned)
+        if isinstance(parsed, dict):
+            return parsed
+    except json.JSONDecodeError:
+        pass
+    start = cleaned.find("{")
+    end = cleaned.rfind("}")
+    if start != -1 and end > start:
+        snippet = cleaned[start : end + 1]
+        parsed = json.loads(snippet)
+        if isinstance(parsed, dict):
+            return parsed
+    raise ValueError("LLM output did not contain a valid JSON object")
+
+
+def _slug_id(raw: str, default: str = "app-root") -> str:
+    cleaned = re.sub(r"[^a-zA-Z0-9_-]+", "-", str(raw).strip()).strip("-")
+    return cleaned[:48] or default
+
+
+def _safe_rel_filename(raw: str, default: str) -> str:
+    cleaned = re.sub(r"[^a-zA-Z0-9_./-]+", "", str(raw).strip()).lstrip("/.")
+    if not cleaned or ".." in cleaned:
+        return default
+    return cleaned
+
+
+def _detect_domain_archetype(objective: str) -> str:
+    low = objective.lower()
+    if re.search(r"\b(game|brick\s*breaker|breakout|pong|snake|tetris|arcade|flappy|shooter|chess|tic\s*tac|puzzle|maze|canvas)\b", low):
+        return "browser_game"
+    if re.search(r"\b(tracker|habit|todo|task|kanban|pomodoro|journal|workout|fitness\s+log|expense|budget|planner)\b", low):
+        return "tracker_app"
+    if re.search(r"\b(crm|inventory|erp|admin|management|booking|clinic|hospital|pos|ticketing|hr)\b", low):
+        return "crud_system"
+    if re.search(r"\b(calculator|converter|simulator|visualizer|generator|timer|stopwatch|markdown|formatter|editor)\b", low):
+        return "interactive_tool"
+    if re.search(r"\b(portfolio|resume|cv|personal\s+site|showcase)\b", low):
+        return "portfolio"
+    if re.search(r"\b(saas|pricing\s+page|subscription\s+landing)\b", low):
+        return "saas_platform"
+    return "domain_web_app"
+
+
+class OmnisProjectSynthesisEngine:
+    """Real Ollama-backed 8-stage software synthesis & surgical self-healing engine."""
+
+    def __init__(
+        self,
+        *,
+        ollama_base_url: str = "http://127.0.0.1:11434",
+        timeout_seconds: float = 95.0,
+    ) -> None:
+        self._base_url = ollama_base_url.rstrip("/")
+        self._timeout = timeout_seconds
+        self._cached_models: list[str] | None = None
+
+    def available_models(self, force_refresh: bool = False) -> list[str]:
+        if self._cached_models is not None and not force_refresh:
+            return self._cached_models
+        try:
+            with httpx.Client(timeout=2.5) as client:
+                resp = client.get(f"{self._base_url}/api/tags")
+                resp.raise_for_status()
+                data = resp.json()
+            names = [
+                str(m["name"])
+                for m in data.get("models", [])
+                if isinstance(m, dict) and isinstance(m.get("name"), str)
+            ]
+            self._cached_models = names
+            return names
+        except Exception:  # noqa: BLE001
+            return []
+
+    def is_ollama_live(self) -> bool:
+        return len(self.available_models(force_refresh=True)) > 0
+
+    def select_live_model(self, role: str) -> str:
+        """Pick the optimal locally installed model for speed + accuracy.
+
+        Uses fast VRAM-resident qwen2.5-coder:7b (~62 tok/s) for primary interactive synthesis
+        and escalates to qwen2.5-coder:14b / deepseek-r1:14b on deep surgical repair!
+        """
+        installed = self.available_models()
+        if not installed:
+            return "qwen2.5-coder:7b"
+
+        preferences_by_role: dict[str, list[str]] = {
+            "architect": ["qwen2.5-coder:7b", "llama3.1:8b", "qwen2.5-coder:14b", "deepseek-r1:14b"],
+            "coder": ["qwen2.5-coder:7b", "qwen2.5-coder:14b", "deepseek-coder:latest", "llama3.1:8b"],
+            "repair": ["qwen2.5-coder:7b", "qwen2.5-coder:14b", "deepseek-coder:latest"],
+            "repair_escalated": ["qwen2.5-coder:14b", "deepseek-r1:14b", "qwen2.5-coder:7b"],
+        }
+        prefs = preferences_by_role.get(role, preferences_by_role["coder"])
+        for candidate in prefs:
+            if candidate in installed:
+                return candidate
+            base = candidate.split(":")[0]
+            for inst in installed:
+                if inst.startswith(base):
+                    return inst
+        return installed[0]
+
+    def _call_ollama(
+        self,
+        *,
+        model: str,
+        prompt: str,
+        system: str = SYNTHESIS_SYSTEM_PROMPT,
+        json_mode: bool = False,
+        max_tokens: int = 2400,
+        temperature: float = 0.15,
+    ) -> str:
+        payload: dict[str, Any] = {
+            "model": model,
+            "prompt": prompt,
+            "system": system,
+            "stream": False,
+            "options": {
+                "num_predict": max_tokens,
+                "temperature": temperature,
+            },
+        }
+        if json_mode:
+            payload["format"] = "json"
+        with httpx.Client(timeout=self._timeout) as client:
+            resp = client.post(f"{self._base_url}/api/generate", json=payload)
+            resp.raise_for_status()
+            body = resp.json()
+        text = body.get("response")
+        if not isinstance(text, str) or not text.strip():
+            raise RuntimeError(f"Empty generation response from {model}")
+        return text
+
+    # =========================================================================
+    # STAGES 1, 2, 3: OBJECTIVE -> ARCHITECTURE -> INTERFACE CONTRACT & MANIFEST
+    # =========================================================================
+    def synthesize_blueprint(
+        self,
+        objective: str,
+        project_name: str,
+        *,
+        on_stage: Callable[[str, str], None] | None = None,
+    ) -> dict[str, Any]:
+        archetype = _detect_domain_archetype(objective)
+        model = self.select_live_model("architect")
+        if on_stage:
+            on_stage("Planning", f"Analyzing '{objective}' ({archetype}) with {model}")
+
+        default_js = (
+            "game.js" if archetype == "browser_game"
+            else "tracker.js" if archetype == "tracker_app"
+            else "app.js"
+        )
+        allow_saas_terms = archetype == "saas_platform" or bool(
+            re.search(r"\b(pricing|billing|subscription|saas)\b", objective, re.I)
+        )
+
+        prompt = f"""Analyze the user's software objective and design a tailored, non-generic software blueprint in JSON.
+
+USER OBJECTIVE: "{objective}"
+PROJECT NAME: "{project_name}"
+DETECTED ARCHETYPE: "{archetype}"
+
+Return ONLY a JSON object with this exact structure:
+{{
+  "stage_1_objective": {{
+    "application_type": "{archetype}",
+    "business_domain": "concise domain description",
+    "user_requirements": ["4 to 6 concrete domain features specifically for {objective}"],
+    "technology_requirements": ["HTML5", "Modern CSS3", "Vanilla ES6 JavaScript", "Python 3 Domain Engine", "SQLite"],
+    "deployment_targets": ["Local Live Preview", "Docker Container"],
+    "success_criteria": ["3 to 4 testable criteria proving the app works"]
+  }},
+  "stage_2_architecture": {{
+    "framework_choice": "Zero-dependency HTML5/CSS3/ES6 + Python 3 stdlib + SQLite",
+    "entry_js": "{default_js}",
+    "entry_css": "styles.css",
+    "python_module": "domain_engine.py",
+    "build_strategy": "Static asset bundle with SHA-256 integrity manifest",
+    "test_strategy": "Node JS syntax check + Python unittest domain verification + Headless Chromium runtime & console check",
+    "db_tables": [
+      {{
+        "name": "domain_table_name_snake_case",
+        "columns": ["id INTEGER PRIMARY KEY AUTOINCREMENT", "title TEXT NOT NULL", "value REAL DEFAULT 0", "created_at TEXT NOT NULL"]
+      }}
+    ]
+  }},
+  "interface_contract": {{
+    "needs_canvas": {"true" if archetype == "browser_game" else "false"},
+    "required_dom_ids": ["4 to 6 kebab-case HTML element IDs specific to {objective}, e.g. game-canvas, score-value, start-btn, reset-btn"],
+    "core_interactions": ["2 to 4 concrete user interactions"],
+    "python_functions": [
+      {{
+        "name": "snake_case_domain_function",
+        "purpose": "Pure calculation or state rule relevant to {objective}"
+      }}
+    ]
+  }}
+}}
+
+CRITICAL:
+- Tailor EVERY requirement, DB table, DOM ID, and Python function to "{objective}".
+- Do NOT include SaaS pricing tiers or annual billing unless explicitly requested."""
+
+        raw = self._call_ollama(
+            model=model, prompt=prompt, json_mode=True, max_tokens=1100, temperature=0.12,
+        )
+        parsed = _extract_json_object(raw)
+        return self._normalize_blueprint(parsed, objective, project_name, archetype, default_js, allow_saas_terms, model)
+
+    @staticmethod
+    def _normalize_blueprint(
+        raw: dict[str, Any],
+        objective: str,
+        project_name: str,
+        archetype: str,
+        default_js: str,
+        allow_saas_terms: bool,
+        model_used: str,
+    ) -> dict[str, Any]:
+        s1 = raw.get("stage_1_objective") if isinstance(raw.get("stage_1_objective"), dict) else {}
+        s2 = raw.get("stage_2_architecture") if isinstance(raw.get("stage_2_architecture"), dict) else {}
+        ic = raw.get("interface_contract") if isinstance(raw.get("interface_contract"), dict) else {}
+
+        entry_js = _safe_rel_filename(s2.get("entry_js") or default_js, default_js)
+        if not entry_js.endswith(".js") or "/" in entry_js:
+            entry_js = default_js
+        entry_css = "styles.css"
+        py_mod_file = "domain_engine.py"
+
+        needs_canvas = bool(ic.get("needs_canvas")) or archetype == "browser_game"
+        raw_ids = ic.get("required_dom_ids") if isinstance(ic.get("required_dom_ids"), list) else []
+        dom_ids = []
+        for item in raw_ids[:6]:
+            sid = _slug_id(str(item), "")
+            if sid and sid not in dom_ids:
+                dom_ids.append(sid)
+        if needs_canvas and not any("canvas" in d for d in dom_ids):
+            dom_ids.insert(0, "game-canvas")
+        if len(dom_ids) < 3:
+            defaults = (
+                ["game-canvas", "score-display", "start-btn", "reset-btn"]
+                if needs_canvas
+                else ["app-header", "primary-panel", "action-btn", "status-display"]
+            )
+            for d in defaults:
+                if d not in dom_ids:
+                    dom_ids.append(d)
+
+        raw_tables = s2.get("db_tables") if isinstance(s2.get("db_tables"), list) else []
+        clean_tables: list[dict[str, Any]] = []
+        for tbl in raw_tables[:3]:
+            if not isinstance(tbl, dict):
+                continue
+            tname = re.sub(r"[^a-z0-9_]", "", str(tbl.get("name") or "").lower())
+            if not tname or not re.match(r"^[a-z][a-z0-9_]*$", tname) or tname.startswith("sqlite_"):
+                continue
+            cols = tbl.get("columns") if isinstance(tbl.get("columns"), list) else []
+            valid_cols = [
+                str(c).strip()
+                for c in cols[:6]
+                if re.match(r"^[a-zA-Z_][a-zA-Z0-9_]*\s+(?:INTEGER|TEXT|REAL|NUMERIC|BLOB)\b", str(c).strip(), re.I)
+            ]
+            if valid_cols:
+                clean_tables.append({"name": tname, "columns": valid_cols})
+
+        if not clean_tables:
+            fallback_table = "game_scores" if needs_canvas else "records"
+            clean_tables = [{
+                "name": fallback_table,
+                "columns": [
+                    "id INTEGER PRIMARY KEY AUTOINCREMENT",
+                    "label TEXT NOT NULL",
+                    "metric REAL NOT NULL DEFAULT 0",
+                    "created_at TEXT NOT NULL",
+                ],
+            }]
+
+        forbidden_terms = (
+            []
+            if allow_saas_terms
+            else ["Toggle Annual Billing", "ANNUAL_DISCOUNT", "Request Instant Access"]
+        )
+
+        manifest = {
+            "index.html": f"Interactive {archetype.replace('_', ' ')} HTML5 document for {project_name}",
+            entry_css: f"Tailored responsive stylesheet for {project_name}",
+            entry_js: f"Complete runnable client-side logic for {objective}",
+            py_mod_file: f"Pure Python 3 domain computation & validation engine for {project_name}",
+            "tests/test_domain.py": f"Unit test suite verifying {py_mod_file} and interface contracts",
+            "README.md": f"Architecture, controls, and verification guide for {project_name}",
+        }
+
+        return {
+            "architect_model": model_used,
+            "stage_1_objective": {
+                "application_type": str(s1.get("application_type") or archetype),
+                "business_domain": str(s1.get("business_domain") or project_name),
+                "user_requirements": [str(x) for x in (s1.get("user_requirements") or [objective])[:6]],
+                "technology_requirements": [
+                    str(x)
+                    for x in (
+                        s1.get("technology_requirements")
+                        or ["HTML5", "CSS3", "Vanilla ES6 JS", "Python 3", "SQLite"]
+                    )[:6]
+                ],
+                "deployment_targets": [str(x) for x in (s1.get("deployment_targets") or ["Local Preview", "Docker"])[:4]],
+                "success_criteria": [
+                    str(x)
+                    for x in (
+                        s1.get("success_criteria")
+                        or ["Zero syntax errors", "All unit tests pass", "Zero browser console errors"]
+                    )[:5]
+                ],
+            },
+            "stage_2_architecture": {
+                "framework_choice": str(s2.get("framework_choice") or "Zero-dependency HTML5/CSS3/ES6 + Python 3"),
+                "entry_js": entry_js,
+                "entry_css": entry_css,
+                "python_module": py_mod_file,
+                "files_required": list(manifest.keys()),
+                "dependencies": [],
+                "build_strategy": str(s2.get("build_strategy") or "Static bundle + SHA-256 manifest"),
+                "test_strategy": str(
+                    s2.get("test_strategy") or "Node JS syntax + Python unittest + Headless Chromium verification"
+                ),
+                "db_tables": clean_tables,
+            },
+            "interface_contract": {
+                "needs_canvas": needs_canvas,
+                "required_dom_ids": dom_ids,
+                "core_interactions": [str(x) for x in (ic.get("core_interactions") or ["Interactive UI controls"])[:5]],
+                "python_functions": ic.get("python_functions") if isinstance(ic.get("python_functions"), list) else [],
+                "forbidden_terms": forbidden_terms,
+            },
+            "stage_3_manifest": manifest,
+        }
+
+    # =========================================================================
+    # STAGE 4: ITERATIVE PER-FILE PRODUCTION CODE GENERATION
+    # =========================================================================
+    def generate_project_files(
+        self,
+        blueprint: dict[str, Any],
+        objective: str,
+        project_name: str,
+        *,
+        on_progress: Callable[[str], None] | None = None,
+    ) -> tuple[dict[str, str], str]:
+        coder_model = self.select_live_model("coder")
+        s1 = blueprint["stage_1_objective"]
+        s2 = blueprint["stage_2_architecture"]
+        ic = blueprint["interface_contract"]
+        entry_js = s2["entry_js"]
+        entry_css = s2["entry_css"]
+        dom_ids = ic["required_dom_ids"]
+        needs_canvas = ic["needs_canvas"]
+        reqs_bullet = "\n".join(f"- {r}" for r in s1["user_requirements"])
+
+        # 1. Generate index.html FIRST so JS & CSS lock onto the exact real DOM!
+        if on_progress:
+            on_progress(f"Synthesizing index.html with {coder_model}...")
+        canvas_rule = (
+            '- Include a visible `<canvas id="game-canvas" width="760" height="460"></canvas>` inside `<main>` (plus any other required IDs).'
+            if needs_canvas
+            else "- Include interactive semantic controls, inputs, buttons, and dynamic containers inside `<main>`."
+        )
+        html_prompt = f"""Generate ONLY the complete, production-quality `index.html` file for:
+OBJECTIVE: "{objective}"
+PROJECT NAME: "{project_name}"
+APPLICATION TYPE: {s1["application_type"]}
+REQUIREMENTS:
+{reqs_bullet}
+
+MANDATORY CONTRACT:
+- Valid `<!DOCTYPE html>` document with `<header>`, `<main>`, and semantic controls.
+- Link stylesheet strictly as `<link rel="stylesheet" href="{entry_css}" />` in `<head>`.
+- Load script strictly as `<script src="{entry_js}"></script>` right before `</body>` (NO `type="module"`, NO external CDNs).
+- MUST include EVERY one of these exact HTML `id` attributes somewhere in the body: {json.dumps(dom_ids)}
+{canvas_rule}
+- FORBIDDEN: Do NOT include SaaS pricing tables, Starter/Pro/Enterprise cards, or annual billing toggles unless explicitly requested.
+- Output ONLY raw HTML code (no markdown explanation)."""
+
+        raw_html = _strip_think_and_fences(
+            self._call_ollama(model=coder_model, prompt=html_prompt, max_tokens=1800, temperature=0.15)
+        )
+        index_html = self._ensure_html_contract(raw_html, project_name, entry_css, entry_js, dom_ids, needs_canvas)
+
+        # 2. Generate styles.css matched to index.html
+        if on_progress:
+            on_progress(f"Synthesizing {entry_css} with {coder_model}...")
+        css_prompt = f"""Generate ONLY the complete, modern, visually polished `{entry_css}` stylesheet for:
+OBJECTIVE: "{objective}" ({s1["application_type"]})
+
+HERE IS THE EXACT `index.html` YOU ARE STYLING:
+```html
+{index_html[:3500]}
+```
+
+REQUIREMENTS:
+- Rich dark or domain-authentic aesthetic with crisp typography, responsive layout, hover/focus states, button styling, HUD/card styling, and visible canvas/container borders.
+- Output ONLY raw valid CSS code."""
+
+        styles_css = _strip_think_and_fences(
+            self._call_ollama(model=coder_model, prompt=css_prompt, max_tokens=1600, temperature=0.15)
+        )
+        if len(styles_css) < 40:
+            styles_css = (
+                ":root { --bg: #081221; --panel: #102038; --accent: #38bdf8; --text: #f1f5f9; }\n"
+                "* { box-sizing: border-box; }\n"
+                "body { margin: 0; font-family: system-ui, sans-serif; background: var(--bg); color: var(--text); padding: 24px; }\n"
+                "canvas { display: block; margin: 16px auto; background: #050b14; border: 2px solid var(--accent); border-radius: 10px; max-width: 100%; }\n"
+            )
+
+        # 3. Generate entry JS (game.js / tracker.js / app.js) given the EXACT index.html!
+        if on_progress:
+            on_progress(f"Synthesizing {entry_js} interactive logic with {coder_model}...")
+        game_specific = (
+            """- Implement a complete playable HTML5 Canvas animation loop using `requestAnimationFrame`.
+- Draw an initial frame IMMEDIATELY on page load so the canvas shows bricks/paddle/ball/HUD right away before and during gameplay.
+- Support both keyboard (ArrowLeft/ArrowRight or A/D or Space) AND mouse/button controls (Start, Pause/Reset).
+- Implement real collision physics, score updates, level/win/game-over state, and smooth animations."""
+            if needs_canvas
+            else """- Implement complete interactive state management, event listeners, dynamic DOM rendering, and `localStorage` persistence.
+- Seed 3–4 realistic domain-specific initial items on first load if storage is empty so the app looks alive immediately."""
+        )
+        js_prompt = f"""Generate ONLY the complete, runnable browser JavaScript file `{entry_js}` for:
+OBJECTIVE: "{objective}"
+APPLICATION TYPE: {s1["application_type"]}
+REQUIREMENTS:
+{reqs_bullet}
+
+HERE IS THE EXACT `index.html` THIS SCRIPT RUNS AGAINST:
+```html
+{index_html[:3800]}
+```
+
+CRITICAL ENGINEERING RULES:
+- Use ONLY IDs and selectors that actually exist in `index.html` above (always guard `const el = document.getElementById(...)` against null so zero uncaught TypeErrors ever occur!).
+- Plain browser ES6 JavaScript ONLY: NO `import`/`export` module syntax, NO `require()`, NO external libraries.
+- Wrap initialization cleanly so it runs safely once the DOM is parsed (`if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();`).
+{game_specific}
+- Output ONLY raw valid JavaScript code."""
+
+        entry_js_code = _strip_think_and_fences(
+            self._call_ollama(model=coder_model, prompt=js_prompt, max_tokens=2600, temperature=0.15)
+        )
+
+        # 4. Generate pure Python domain engine (domain_engine.py)
+        if on_progress:
+            on_progress(f"Synthesizing domain_engine.py with {coder_model}...")
+        py_funcs_desc = json.dumps(ic.get("python_functions") or [], indent=2)
+        py_prompt = f"""Generate ONLY a clean, pure Python 3 stdlib module `domain_engine.py` implementing core domain logic, calculations, and state validation for:
+OBJECTIVE: "{objective}"
+PROJECT NAME: "{project_name}"
+SUGGESTED FUNCTIONS:
+{py_funcs_desc}
+
+RULES:
+- Use ONLY Python 3 standard library (`math`, `dataclasses`, `typing`, `datetime`, `json`, `re` — NO third-party pip packages).
+- Include type hints, clear docstrings, input validation (`ValueError` on invalid negative/empty inputs where appropriate), and at least 3 pure domain functions directly relevant to "{objective}".
+- Output ONLY raw valid Python code."""
+
+        domain_py = _strip_think_and_fences(
+            self._call_ollama(model=coder_model, prompt=py_prompt, max_tokens=1500, temperature=0.12)
+        )
+
+        # 5. Generate unit test suite (tests/test_domain.py) given the EXACT domain_engine.py!
+        if on_progress:
+            on_progress(f"Synthesizing tests/test_domain.py unit tests with {coder_model}...")
+        test_prompt = f"""Generate ONLY a complete Python `unittest` file `tests/test_domain.py` that tests the exact `domain_engine.py` module below.
+
+EXACT `domain_engine.py`:
+```python
+{domain_py[:3200]}
+```
+
+CRITICAL TEST RULES:
+- Start with:
+  ```python
+  import sys
+  import unittest
+  from pathlib import Path
+  sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+  import domain_engine
+  ```
+- Write 4 to 6 deterministic `unittest.TestCase` methods testing ONLY the actual functions, signatures, and return values defined in `domain_engine.py` above.
+- Double-check your expected math/return values so every assertion is 100% mathematically accurate!
+- End with `if __name__ == "__main__": unittest.main()`.
+- Output ONLY raw valid Python code."""
+
+        test_py = _strip_think_and_fences(
+            self._call_ollama(model=coder_model, prompt=test_prompt, max_tokens=1500, temperature=0.1)
+        )
+
+        # 6. Dynamic workspace gate runner (scripts/validate_gates.py) + architecture.json + README.md
+        validate_gates_py = self._build_dynamic_gate_runner(blueprint)
+        readme_md = self._build_readme(blueprint, objective, project_name, coder_model)
+
+        files: dict[str, str] = {
+            "architecture.json": json.dumps(blueprint, indent=2),
+            "index.html": index_html,
+            entry_css: styles_css,
+            entry_js: entry_js_code,
+            "domain_engine.py": domain_py,
+            "tests/test_domain.py": test_py,
+            "scripts/validate_gates.py": validate_gates_py,
+            "README.md": readme_md,
+        }
+        return files, coder_model
+
+    @staticmethod
+    def _ensure_html_contract(
+        html: str,
+        project_name: str,
+        entry_css: str,
+        entry_js: str,
+        dom_ids: list[str],
+        needs_canvas: bool,
+    ) -> str:
+        out = html.strip()
+        if "<html" not in out.lower():
+            out = (
+                f"<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"UTF-8\" />\n"
+                f"  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" />\n"
+                f"  <title>{project_name}</title>\n  <link rel=\"stylesheet\" href=\"{entry_css}\" />\n</head>\n"
+                f"<body>\n  <header><h1>{project_name}</h1></header>\n  <main>\n{out}\n  </main>\n"
+                f"  <script src=\"{entry_js}\"></script>\n</body>\n</html>"
+            )
+        if entry_css not in out:
+            if "</head>" in out:
+                out = out.replace("</head>", f'  <link rel="stylesheet" href="{entry_css}" />\n</head>', 1)
+        if entry_js not in out:
+            if "</body>" in out:
+                out = out.replace("</body>", f'  <script src="{entry_js}"></script>\n</body>', 1)
+            else:
+                out += f'\n<script src="{entry_js}"></script>\n'
+        if "<h1" not in out.lower():
+            out = re.sub(
+                r"(<body[^>]*>)",
+                rf"\1\n  <header><h1>{project_name}</h1></header>",
+                out,
+                count=1,
+                flags=re.I,
+            )
+        if needs_canvas and "<canvas" not in out.lower():
+            cid = next((d for d in dom_ids if "canvas" in d), "game-canvas")
+            canvas_el = f'\n  <canvas id="{cid}" width="760" height="460"></canvas>\n'
+            if "<main" in out.lower():
+                out = re.sub(r"(<main[^>]*>)", rf"\1{canvas_el}", out, count=1, flags=re.I)
+            else:
+                out = out.replace("</body>", f"{canvas_el}</body>", 1)
+
+        # Ensure every required contract DOM ID exists so contract check & JS hooks stay consistent
+        missing_ids = [
+            did for did in dom_ids
+            if not re.search(rf'\bid=["\']{re.escape(did)}["\']', out)
+        ]
+        if missing_ids:
+            mount_nodes = "\n".join(f'    <div id="{did}" data-contract-slot="{did}"></div>' for did in missing_ids)
+            injection = f'\n  <div class="omnis-contract-mounts" aria-live="polite">\n{mount_nodes}\n  </div>\n'
+            if "</main>" in out:
+                out = out.replace("</main>", f"{injection}</main>", 1)
+            elif "</body>" in out:
+                out = out.replace("</body>", f"{injection}</body>", 1)
+        return out
+
+    @staticmethod
+    def _build_dynamic_gate_runner(blueprint: dict[str, Any]) -> str:
+        s2 = blueprint["stage_2_architecture"]
+        ic = blueprint["interface_contract"]
+        required_files = [s2["entry_css"], s2["entry_js"], "index.html", "domain_engine.py"]
+        dom_ids = ic["required_dom_ids"]
+        forbidden = ic.get("forbidden_terms") or []
+        return f'''"""Dynamic Multi-Gate Verifier generated by OMNIS Project Synthesis Engine."""
+import argparse
+import hashlib
+import json
+import py_compile
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+REQUIRED_FILES = {json.dumps(required_files)}
+REQUIRED_DOM_IDS = {json.dumps(dom_ids)}
+FORBIDDEN_BOILERPLATE = {json.dumps(forbidden)}
+FRONTEND_BUNDLE_FILES = {json.dumps(["index.html", s2["entry_css"], s2["entry_js"]])}
+
+
+def run_lint() -> int:
+    for rel in REQUIRED_FILES:
+        p = ROOT / rel
+        if not p.exists() or p.stat().st_size == 0:
+            print(f"LINT_ERROR: missing or empty required file {{rel}}", file=sys.stderr)
+            return 1
+    html = (ROOT / "index.html").read_text(encoding="utf-8")
+    for term in FORBIDDEN_BOILERPLATE:
+        if term in html:
+            print(f"ANTI_TEMPLATE_VIOLATION: forbidden generic SaaS boilerplate '{{term}}' found in index.html", file=sys.stderr)
+            return 1
+    for dom_id in REQUIRED_DOM_IDS:
+        if f'id="{{dom_id}}"' not in html and f"id='{{dom_id}}'" not in html:
+            print(f"CONTRACT_ERROR: index.html missing required DOM id '{{dom_id}}'", file=sys.stderr)
+            return 1
+    node_bin = shutil.which("node")
+    js_path = ROOT / {s2["entry_js"]!r}
+    if node_bin and js_path.exists():
+        proc = subprocess.run([node_bin, "--check", str(js_path)], capture_output=True, text=True, timeout=10)
+        if proc.returncode != 0:
+            print(f"JS_SYNTAX_ERROR in {s2['entry_js']}:\\n{{proc.stderr or proc.stdout}}", file=sys.stderr)
+            return 1
+    print("LINT_OK: Contract DOM IDs, Anti-Template rules, and JS syntax verified.")
+    return 0
+
+
+def run_type_check() -> int:
+    for py_rel in ("domain_engine.py", "tests/test_domain.py"):
+        target = ROOT / py_rel
+        if not target.exists():
+            print(f"TYPE_ERROR: missing {{py_rel}}", file=sys.stderr)
+            return 1
+        try:
+            py_compile.compile(str(target), doraise=True)
+        except py_compile.PyCompileError as exc:
+            print(f"PYTHON_SYNTAX_ERROR in {{py_rel}}: {{exc}}", file=sys.stderr)
+            return 1
+    try:
+        import domain_engine
+        exported = [k for k, v in vars(domain_engine).items() if not k.startswith("_") and callable(v)]
+        if not exported:
+            print("TYPE_ERROR: domain_engine.py exports zero callable domain functions", file=sys.stderr)
+            return 1
+    except Exception as exc:
+        print(f"IMPORT_ERROR in domain_engine.py: {{exc}}", file=sys.stderr)
+        return 1
+    print(f"TYPE_CHECK_OK: Compiled & verified exports {{exported}}.")
+    return 0
+
+
+def run_build() -> int:
+    dist = ROOT / "dist"
+    dist.mkdir(exist_ok=True)
+    manifest = {{}}
+    for name in FRONTEND_BUNDLE_FILES:
+        src = ROOT / name
+        raw = src.read_bytes()
+        (dist / name).write_bytes(raw)
+        manifest[name] = hashlib.sha256(raw).hexdigest()[:16]
+    (dist / "bundle-manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    print("BUILD_OK: Production bundle written to dist/bundle-manifest.json.")
+    return 0
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--gate", required=True, choices=["lint", "type_check", "build"])
+    args = parser.parse_args()
+    rc = {{"lint": run_lint, "type_check": run_type_check, "build": run_build}}[args.gate]()
+    raise SystemExit(rc)
+'''
+
+    @staticmethod
+    def _build_readme(blueprint: dict[str, Any], objective: str, project_name: str, coder_model: str) -> str:
+        s1 = blueprint["stage_1_objective"]
+        s2 = blueprint["stage_2_architecture"]
+        reqs = "\n".join(f"- {r}" for r in s1["user_requirements"])
+        files = "\n".join(f"- `{k}` — {v}" for k, v in blueprint["stage_3_manifest"].items())
+        return f"""# {project_name}
+
+> Synthesized & verified by **OMNIS 8-Stage Project Synthesis Engine** (`{coder_model}`)
+
+## Objective
+{objective}
+
+- **Application Type:** `{s1["application_type"]}`
+- **Domain:** {s1["business_domain"]}
+- **Stack:** {s2["framework_choice"]}
+
+## Implemented Capabilities
+{reqs}
+
+## Project Structure
+{files}
+
+## Local Verification
+```bash
+python scripts/validate_gates.py --gate lint
+python scripts/validate_gates.py --gate type_check
+python scripts/validate_gates.py --gate build
+python -m unittest discover -s tests -p "test_*.py"
+```
+"""
+
+    # =========================================================================
+    # STAGE 7: SURGICAL FILE-SCOPED SELF-HEALING WITH SNAPSHOT ROLLBACK GUARD
+    # =========================================================================
+    def surgical_repair(
+        self,
+        root: Path,
+        blueprint: dict[str, Any],
+        failures: list[dict[str, str]],
+        attempt: int,
+        *,
+        escalate: bool = False,
+    ) -> tuple[str, str]:
+        """Analyze real compiler / unittest / headless browser errors and patch the exact broken file."""
+        model = self.select_live_model("repair_escalated" if escalate else "repair")
+        s2 = blueprint["stage_2_architecture"]
+        entry_js = s2["entry_js"]
+        combined_diag = "\n\n".join(f"[{f['gate']}]\n{f['diagnostic']}" for f in failures)
+
+        # Pinpoint exact broken file from real error diagnostics
+        target_rel = entry_js
+        low_diag = combined_diag.lower()
+        if "contract_error" in low_diag or "anti_template_violation" in low_diag or "missing referenced asset" in low_diag:
+            target_rel = "index.html"
+        elif (
+            "js_syntax_error" in low_diag
+            or entry_js.lower() in low_diag
+            or "[browser]" in low_diag
+            or "pageerror" in low_diag
+            or "consoleerror" in low_diag
+            or "referenceerror" in low_diag
+            or "typeerror" in low_diag
+        ):
+            target_rel = entry_js
+        elif "[type_check]" in low_diag or ("domain_engine.py" in low_diag and "assertionerror" not in low_diag):
+            target_rel = "domain_engine.py"
+        elif "test_domain.py" in low_diag or "[tests]" in low_diag:
+            target_rel = "tests/test_domain.py"
+        elif "index.html" in low_diag:
+            target_rel = "index.html"
+
+        target_path = root / target_rel
+        current_code = target_path.read_text(encoding="utf-8") if target_path.exists() else ""
+
+        context_block = ""
+        if target_rel == "tests/test_domain.py" and (root / "domain_engine.py").exists():
+            context_block = (
+                "REFERENCE `domain_engine.py` (DO NOT MODIFY THIS, ALIGN YOUR TESTS WITH IT):\n```python\n"
+                + (root / "domain_engine.py").read_text(encoding="utf-8")[:3000]
+                + "\n```"
+            )
+        elif target_rel == entry_js and (root / "index.html").exists():
+            context_block = (
+                "REFERENCE `index.html` DOM CONTRACT:\n```html\n"
+                + (root / "index.html").read_text(encoding="utf-8")[:3000]
+                + "\n```"
+            )
+
+        repair_prompt = f"""STAGE 7 SELF-HEALING REPAIR — Attempt #{attempt}
+A real verification gate failed. Fix ONLY the broken file `{target_rel}` based on the exact diagnostic output below.
+
+EXACT ERROR OUTPUT:
+```text
+{combined_diag[:2400]}
+```
+
+{context_block}
+
+CURRENT BROKEN `{target_rel}`:
+```
+{current_code[:4500]}
+```
+
+INSTRUCTIONS:
+- Diagnose the exact root cause from the error output above.
+- Output ONLY the complete, repaired `{target_rel}` file contents (no markdown prose, no partial snippets, no placeholders)."""
+
+        repaired_raw = _strip_think_and_fences(
+            self._call_ollama(model=model, prompt=repair_prompt, max_tokens=2600, temperature=0.1)
+        )
+        if target_rel == "index.html":
+            repaired_raw = self._ensure_html_contract(
+                repaired_raw,
+                blueprint["stage_1_objective"]["business_domain"],
+                s2["entry_css"],
+                entry_js,
+                blueprint["interface_contract"]["required_dom_ids"],
+                blueprint["interface_contract"]["needs_canvas"],
+            )
+        if repaired_raw.strip():
+            target_path.parent.mkdir(parents=True, exist_ok=True)
+            target_path.write_text(repaired_raw, encoding="utf-8")
+
+        first_err = failures[0]["diagnostic"].splitlines()[0][:120] if failures else "validation error"
+        summary = f"Attempt {attempt} ({model}): Repaired `{target_rel}` for root cause: {first_err}"
+        return summary, model

@@ -37,6 +37,7 @@ def test_core_7_plugins_permissions_approvals_and_company_website_chain(
     monkeypatch.setenv("OMNIS_DATABASE_PATH", str(tmp_path / "plugins.db"))
     monkeypatch.setenv("OMNIS_PROJECTS_ROOT", str(tmp_path / "projects"))
     monkeypatch.setenv("OMNIS_MEMORY_VECTOR_BACKEND", "in_memory")
+    monkeypatch.setenv("OMNIS_SYNTHESIS_MODE", "deterministic")
     get_settings.cache_clear()
 
     try:

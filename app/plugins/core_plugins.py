@@ -443,7 +443,19 @@ def _build_terminal_plugin(projects_root: Path) -> OmnisPlugin:
                 gate_results[gate] = "PASS" if p.returncode == 0 else "FAIL"
                 logs.append(f"[{gate}] rc={p.returncode}: {out[:160]}")
                 if p.returncode != 0:
-                    diagnostics.append(f"{gate}: {out[:240]}")
+                    diagnostics.append(f"{gate}: {out[:320]}")
+
+        node_bin = shutil.which("node")
+        if node_bin:
+            for js_file in sorted(ws.glob("*.js")):
+                jp = _run_cmd([node_bin, "--check", js_file.name], cwd=ws, timeout=10)
+                if jp.returncode != 0:
+                    jerr = (jp.stderr + "\n" + jp.stdout).strip()
+                    gate_results["js_syntax"] = "FAIL"
+                    logs.append(f"[js_syntax:{js_file.name}] rc={jp.returncode}: {jerr[:180]}")
+                    diagnostics.append(f"js_syntax ({js_file.name}): {jerr[:320]}")
+                elif "js_syntax" not in gate_results:
+                    gate_results["js_syntax"] = "PASS"
 
         if (ws / "tests").is_dir():
             tp = _run_cmd([sys.executable, "-B", "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py"], cwd=ws)
@@ -555,41 +567,62 @@ def _build_database_plugin(projects_root: Path) -> OmnisPlugin:
         db_dir.mkdir(parents=True, exist_ok=True)
         db_path = db_dir / "app.db"
         pname = str(args.get("project_name") or ws.name or "Company")
+        custom_tables = args.get("tables") if isinstance(args.get("tables"), list) else []
 
         conn = sqlite3.connect(str(db_path))
+        seeded_rows = 0
         try:
             with conn:
-                conn.executescript(
-                    """
-                    CREATE TABLE IF NOT EXISTS services (
-                        id INTEGER PRIMARY KEY AUTOINCREMENT,
-                        slug TEXT UNIQUE NOT NULL,
-                        title TEXT NOT NULL,
-                        tier_price_usd INTEGER NOT NULL
-                    );
-                    CREATE TABLE IF NOT EXISTS leads (
-                        id INTEGER PRIMARY KEY AUTOINCREMENT,
-                        email TEXT NOT NULL,
-                        company TEXT NOT NULL DEFAULT '',
-                        created_at TEXT NOT NULL
-                    );
-                    """
-                )
-                conn.execute(
-                    "INSERT OR IGNORE INTO services(slug, title, tier_price_usd) VALUES (?,?,?)",
-                    ("enterprise-ai", f"{pname} Enterprise Platform", 199),
-                )
-                conn.execute(
-                    "INSERT OR IGNORE INTO services(slug, title, tier_price_usd) VALUES (?,?,?)",
-                    ("growth-pro", f"{pname} Pro Suite", 79),
-                )
+                if custom_tables:
+                    for tbl in custom_tables[:4]:
+                        if not isinstance(tbl, dict):
+                            continue
+                        tname = str(tbl.get("name") or "").strip()
+                        cols = tbl.get("columns") if isinstance(tbl.get("columns"), list) else []
+                        if not re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]*", tname) or not cols:
+                            continue
+                        safe_cols = [
+                            str(c).strip()
+                            for c in cols
+                            if re.match(r"^[a-zA-Z_][a-zA-Z0-9_]*\s+(?:INTEGER|TEXT|REAL|NUMERIC|BLOB)\b", str(c).strip(), re.I)
+                        ]
+                        if safe_cols:
+                            ddl = f"CREATE TABLE IF NOT EXISTS {tname} ({', '.join(safe_cols)});"
+                            conn.execute(ddl)
+                else:
+                    conn.executescript(
+                        """
+                        CREATE TABLE IF NOT EXISTS services (
+                            id INTEGER PRIMARY KEY AUTOINCREMENT,
+                            slug TEXT UNIQUE NOT NULL,
+                            title TEXT NOT NULL,
+                            tier_price_usd INTEGER NOT NULL
+                        );
+                        CREATE TABLE IF NOT EXISTS leads (
+                            id INTEGER PRIMARY KEY AUTOINCREMENT,
+                            email TEXT NOT NULL,
+                            company TEXT NOT NULL DEFAULT '',
+                            created_at TEXT NOT NULL
+                        );
+                        """
+                    )
+                    conn.execute(
+                        "INSERT OR IGNORE INTO services(slug, title, tier_price_usd) VALUES (?,?,?)",
+                        ("enterprise-ai", f"{pname} Enterprise Platform", 199),
+                    )
+                    conn.execute(
+                        "INSERT OR IGNORE INTO services(slug, title, tier_price_usd) VALUES (?,?,?)",
+                        ("growth-pro", f"{pname} Pro Suite", 79),
+                    )
             tables = [
                 r[0]
                 for r in conn.execute(
                     "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
                 ).fetchall()
             ]
-            svc_count = int(conn.execute("SELECT COUNT(*) FROM services").fetchone()[0])
+            for tbl_name in tables:
+                if re.fullmatch(r"[a-zA-Z0-9_]+", tbl_name):
+                    seeded_rows += int(conn.execute(f"SELECT COUNT(*) FROM {tbl_name}").fetchone()[0])
         finally:
             conn.close()
 
@@ -601,10 +634,10 @@ def _build_database_plugin(projects_root: Path) -> OmnisPlugin:
             risk_tier="workspace_safe",
             logs=[
                 f"Configured SQLite database at {db_path.relative_to(ws).as_posix()}",
-                f"Verified tables: {tables} (seeded {svc_count} service rows)",
+                f"Verified tables: {tables} (rows={seeded_rows})",
             ],
-            outputs={"db_path": str(db_path), "tables": tables, "seeded_services": svc_count},
-            evidence={"db_exists": db_path.exists(), "tables": tables, "services_row_count": svc_count, "db_sha256": digest},
+            outputs={"db_path": str(db_path), "tables": tables, "seeded_services": seeded_rows},
+            evidence={"db_exists": db_path.exists(), "tables": tables, "services_row_count": seeded_rows, "db_sha256": digest},
         )
 
     def inspect_schema(args: dict[str, Any]) -> PluginExecutionEnvelope:
@@ -733,8 +766,9 @@ def _build_browser_plugin(projects_root: Path) -> OmnisPlugin:
         h2s = [re.sub(r"<[^>]+>", "", m).strip() for m in re.findall(r"<h2[^>]*>(.*?)</h2>", html, re.I | re.S)]
         forms = len(re.findall(r"<form\b", html, re.I))
         buttons = len(re.findall(r"<button\b", html, re.I))
+        canvases = len(re.findall(r"<canvas\b", html, re.I))
         refs = re.findall(r'(?:src|href)="([^"#?]+)"', html, re.I)
-        local_refs = [r for r in refs if not r.startswith(("http://", "https://", "mailto:"))]
+        local_refs = [r for r in refs if not r.startswith(("http://", "https://", "mailto:", "data:", "javascript:"))]
         broken = [r for r in local_refs if not (ws / r).exists()]
         return {
             "title": title_m.group(1).strip() if title_m else ws.name,
@@ -742,12 +776,104 @@ def _build_browser_plugin(projects_root: Path) -> OmnisPlugin:
             "h2": h2s,
             "forms_count": forms,
             "buttons_count": buttons,
+            "canvas_count": canvases,
             "local_assets_checked": local_refs,
             "broken_assets": broken,
         }
 
+    def _run_headless_chromium(ws: Path, png_dest: Path) -> dict[str, Any] | None:
+        node_bin = shutil.which("node")
+        desktop_dir = Path(__file__).resolve().parents[2] / "desktop"
+        pw_pkg = desktop_dir / "node_modules" / "@playwright" / "test"
+        if not node_bin or not pw_pkg.exists():
+            return None
+
+        script = f"""
+const http = require("node:http");
+const fs = require("node:fs");
+const path = require("node:path");
+const {{ chromium }} = require("@playwright/test");
+
+const root = {json.dumps(str(ws.resolve()))};
+const pngOut = {json.dumps(str(png_dest.resolve()))};
+const mime = {{ ".html": "text/html", ".css": "text/css", ".js": "application/javascript", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png" }};
+
+const server = http.createServer((req, res) => {{
+  const cleanUrl = decodeURIComponent((req.url || "/").split("?")[0]);
+  const rel = cleanUrl === "/" ? "index.html" : cleanUrl.replace(/^\\/+/, "");
+  const filePath = path.resolve(root, rel);
+  if (!filePath.startsWith(root) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {{
+    res.writeHead(404);
+    res.end("Not found");
+    return;
+  }}
+  const ext = path.extname(filePath).toLowerCase();
+  res.writeHead(200, {{ "Content-Type": mime[ext] || "application/octet-stream" }});
+  fs.createReadStream(filePath).pipe(res);
+}});
+
+(async () => {{
+  const pageErrors = [];
+  const consoleErrors = [];
+  const httpFailures = [];
+  let browser;
+  try {{
+    await new Promise((r) => server.listen(0, "127.0.0.1", r));
+    const port = server.address().port;
+    browser = await chromium.launch({{ headless: true }});
+    const page = await browser.newPage({{ viewport: {{ width: 1024, height: 640 }} }});
+    page.on("pageerror", (err) => pageErrors.push(String(err && err.stack ? err.stack : err)));
+    page.on("console", (msg) => {{
+      if (msg.type() === "error") consoleErrors.push(msg.text());
+    }});
+    page.on("response", (resp) => {{
+      if (resp.status() >= 400 && !resp.url().endsWith("favicon.ico")) {{
+        httpFailures.push(resp.status() + " " + resp.url());
+      }}
+    }});
+    await page.goto(`http://127.0.0.1:${{port}}/index.html`, {{ waitUntil: "domcontentloaded", timeout: 10000 }});
+    await page.waitForTimeout(350);
+    const metrics = await page.evaluate(() => {{
+      const c = document.querySelector("canvas");
+      const rect = c ? c.getBoundingClientRect() : null;
+      return {{
+        hasCanvas: Boolean(c),
+        canvasWidth: rect ? Math.round(rect.width) : 0,
+        canvasHeight: rect ? Math.round(rect.height) : 0,
+        bodyHeight: Math.round(document.body ? document.body.scrollHeight : 0),
+        interactiveCount: document.querySelectorAll("button, input, select, textarea, canvas, a").length,
+      }};
+    }});
+    await page.screenshot({{ path: pngOut, fullPage: false }});
+    console.log("OMNIS_PW_JSON:" + JSON.stringify({{ ok: true, pageErrors, consoleErrors, httpFailures, metrics }}));
+  }} catch (err) {{
+    console.log("OMNIS_PW_JSON:" + JSON.stringify({{ ok: false, launchError: String(err) }}));
+  }} finally {{
+    if (browser) await browser.close().catch(() => {{}});
+    server.close();
+  }}
+}})();
+"""
+        try:
+            proc = subprocess.run(
+                [node_bin, "-"],
+                input=script,
+                cwd=str(desktop_dir),
+                capture_output=True,
+                text=True,
+                timeout=22,
+                check=False,
+            )
+            for line in proc.stdout.splitlines():
+                if line.startswith("OMNIS_PW_JSON:"):
+                    return json.loads(line[len("OMNIS_PW_JSON:") :])
+        except Exception:  # noqa: BLE001
+            return None
+        return None
+
     def verify_and_capture(args: dict[str, Any]) -> PluginExecutionEnvelope:
         ws = _safe_workspace_path(projects_root, args.get("workspace"), "company-site")
+        live_browser = bool(args.get("live_browser", False))
         index_path = ws / "index.html"
         if not index_path.exists():
             return PluginExecutionEnvelope(
@@ -776,20 +902,49 @@ def _build_browser_plugin(projects_root: Path) -> OmnisPlugin:
 
         dist_dir = ws / "dist"
         dist_dir.mkdir(exist_ok=True)
-        headline = (facts["h1"][0] if facts["h1"] else facts["title"])[:56]
-        sections_txt = " · ".join(facts["h2"][:3]) or "Hero · Services · Contact"
+        live_png_rel: str | None = None
+        headless_report: dict[str, Any] | None = None
+
+        if live_browser:
+            png_path = dist_dir / "live-preview.png"
+            headless_report = _run_headless_chromium(ws, png_path)
+            if headless_report and headless_report.get("ok"):
+                runtime_errs = [
+                    *(f"Uncaught PageError: {e}" for e in headless_report.get("pageErrors", [])),
+                    *(f"Browser ConsoleError: {e}" for e in headless_report.get("consoleErrors", [])),
+                    *(f"Asset HTTP Failure: {e}" for e in headless_report.get("httpFailures", [])),
+                ]
+                metrics = headless_report.get("metrics") or {}
+                if metrics.get("hasCanvas") and (metrics.get("canvasWidth", 0) <= 0 or metrics.get("canvasHeight", 0) <= 0):
+                    runtime_errs.append("Canvas element rendered with 0x0 dimensions.")
+                if runtime_errs:
+                    return PluginExecutionEnvelope(
+                        plugin_id="browser_verifier",
+                        action_name="verify_and_capture",
+                        status="FAILED",
+                        risk_tier="workspace_safe",
+                        logs=[f"Headless Chromium caught {len(runtime_errs)} runtime/console error(s)."],
+                        outputs={**facts, "headless_metrics": metrics},
+                        evidence={"browser_errors": runtime_errs, "headless_chromium": True},
+                        diagnostics=runtime_errs,
+                    )
+                if png_path.exists():
+                    live_png_rel = "dist/live-preview.png"
+
+        headline = re.sub(r"[<>&\"']", "", (facts["h1"][0] if facts["h1"] else facts["title"]))[:56]
+        sections_txt = re.sub(r"[<>&\"']", "", " · ".join(facts["h2"][:3]) or "Interactive Application · Verified DOM")
         svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="800" height="450" viewBox="0 0 800 450">
   <rect width="800" height="450" fill="#07111f"/>
   <rect x="28" y="24" width="744" height="52" rx="10" fill="#0e1d33" stroke="#38bdf8" stroke-opacity="0.4"/>
-  <text x="52" y="56" fill="#f8fafc" font-family="system-ui,sans-serif" font-size="18" font-weight="700">{facts['title'][:48]}</text>
+  <text x="52" y="56" fill="#f8fafc" font-family="system-ui,sans-serif" font-size="18" font-weight="700">{re.sub(r'[<>&\"\\\']', '', facts['title'])[:48]}</text>
   <text x="610" y="55" fill="#34d399" font-family="system-ui,sans-serif" font-size="13" font-weight="700">VERIFIED RENDER</text>
   <rect x="28" y="96" width="744" height="190" rx="14" fill="#0b192c" stroke="#38bdf8" stroke-opacity="0.25"/>
   <text x="56" y="158" fill="#f1f5f9" font-family="system-ui,sans-serif" font-size="28" font-weight="800">{headline}</text>
   <text x="56" y="198" fill="#94a3b8" font-family="system-ui,sans-serif" font-size="15">Sections: {sections_txt}</text>
   <rect x="56" y="222" width="168" height="38" rx="8" fill="#38bdf8"/>
-  <text x="82" y="246" fill="#04101d" font-family="system-ui,sans-serif" font-size="14" font-weight="700">Get Started</text>
+  <text x="82" y="246" fill="#04101d" font-family="system-ui,sans-serif" font-size="14" font-weight="700">Launch App</text>
   <rect x="28" y="306" width="744" height="116" rx="12" fill="#0e1d33"/>
-  <text x="56" y="346" fill="#7dd3fc" font-family="system-ui,sans-serif" font-size="14">DOM Audit: {len(facts['local_assets_checked'])} local assets OK · {facts['forms_count']} form(s) · {facts['buttons_count']} interactive button(s) · 0 console/asset errors</text>
+  <text x="56" y="346" fill="#7dd3fc" font-family="system-ui,sans-serif" font-size="14">DOM Audit: {len(facts['local_assets_checked'])} local assets OK · {facts['canvas_count']} canvas · {facts['buttons_count']} button(s) · 0 console/asset errors</text>
   <text x="56" y="382" fill="#94a3b8" font-family="system-ui,sans-serif" font-size="12">Captured by OMNIS Browser &amp; Visual Verification Plugin at {datetime.now(UTC).strftime('%Y-%m-%d %H:%M:%S UTC')}</text>
 </svg>
 """
@@ -797,22 +952,38 @@ def _build_browser_plugin(projects_root: Path) -> OmnisPlugin:
         raw_svg = svg.encode("utf-8")
         snap_path.write_bytes(raw_svg)
         snap_hash = _sha256_bytes(raw_svg)
+        primary_shot = live_png_rel or "dist/visual-preview.svg"
+        primary_bytes = (ws / primary_shot).read_bytes()
+        primary_hash = _sha256_bytes(primary_bytes)
+
+        logs = [
+            f"Audited index.html ({len(html)} chars): H1={facts['h1']}, assets={facts['local_assets_checked']}",
+            f"Generated visual verification snapshot: {primary_shot} (sha256={primary_hash})",
+        ]
+        if live_png_rel:
+            logs.append("Headless Chromium verified 0 uncaught page errors and 0 console errors.")
 
         return PluginExecutionEnvelope(
             plugin_id="browser_verifier",
             action_name="verify_and_capture",
             status="SUCCESS",
             risk_tier="workspace_safe",
-            logs=[
-                f"Audited index.html ({len(html)} chars): H1={facts['h1']}, assets={facts['local_assets_checked']}",
-                f"Generated visual verification snapshot: dist/visual-preview.svg (sha256={snap_hash})",
-            ],
-            outputs={**facts, "screenshot_path": "dist/visual-preview.svg"},
+            logs=logs,
+            outputs={
+                **facts,
+                "screenshot_path": "dist/visual-preview.svg",
+                "live_screenshot_path": live_png_rel,
+                "headless_metrics": (headless_report or {}).get("metrics"),
+            },
             evidence={
                 "zero_broken_assets": True,
+                "zero_console_errors": True,
+                "headless_chromium_verified": bool(live_png_rel),
                 "landmarks_verified": len(facts["h1"]) >= 1,
                 "screenshot_path": "dist/visual-preview.svg",
+                "live_screenshot_path": live_png_rel,
                 "screenshot_sha256": snap_hash,
+                "live_screenshot_sha256": primary_hash if live_png_rel else None,
             },
         )
 

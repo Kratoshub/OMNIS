@@ -13,6 +13,7 @@ def test_autonomous_execution_loop_model_orchestrator_self_healing_eta_and_notif
     monkeypatch.setenv("OMNIS_DATABASE_PATH", str(tmp_path / "autonomous.db"))
     monkeypatch.setenv("OMNIS_PROJECTS_ROOT", str(tmp_path / "projects"))
     monkeypatch.setenv("OMNIS_MEMORY_VECTOR_BACKEND", "in_memory")
+    monkeypatch.setenv("OMNIS_SYNTHESIS_MODE", "deterministic")
     get_settings.cache_clear()
 
     try:

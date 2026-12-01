@@ -338,7 +338,9 @@ code{background:#0a1626;border:1px solid var(--line);border-radius:4px;padding:1
 .awf-card{display:flex;flex-direction:column;gap:12px;margin:14px 0;padding:16px;background:rgba(9,20,36,0.92);border:1px solid rgba(56,189,248,0.34);border-radius:14px}
 .awf-header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
 .awf-header h3{margin:2px 0 0;font-size:16px;color:#f1f5f9}
-.awf-header-right{display:flex;align-items:center;gap:10px}
+.awf-header-right{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.awf-open-app-btn{text-decoration:none;padding:6px 12px;font-size:12px}
+.awf-preview-img{width:100%;max-height:320px;object-fit:contain;border-radius:8px;border:1px solid rgba(56,189,248,0.28);background:#050b14;display:block}
 .awf-percent{font-size:20px;color:#38bdf8}
 .awf-state-badge{padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700;text-transform:uppercase;background:rgba(56,189,248,0.18);color:#7dd3fc}
 .awf-state-badge.completed{background:rgba(16,185,129,0.24);color:#86efac}

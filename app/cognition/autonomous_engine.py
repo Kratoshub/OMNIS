@@ -25,6 +25,9 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
 
+from app.cognition.project_synthesis import OmnisProjectSynthesisEngine
+from app.config import get_settings
+
 STAGE_DEFINITIONS: tuple[tuple[str, int, str, str], ...] = (
     ("Planning", 10, "deepseek-r1:14b", "Strategic Planning & Subtask Decomposition"),
     ("Architecture", 20, "deepseek-r1:14b", "System Architecture & Contract Design"),
@@ -71,8 +74,9 @@ class StageModelOrchestrator:
         "Verification": ("llama3.1:8b", "Holistic verification synthesis & user report"),
     }
 
-    def __init__(self, model_registry: Any = None) -> None:
+    def __init__(self, model_registry: Any = None, synthesis_engine: Any = None) -> None:
         self._registry = model_registry
+        self._synthesis = synthesis_engine
 
     def select_for_stage(self, stage_key: str) -> dict[str, Any]:
         recommended, rationale = self.STAGE_ROLES.get(
@@ -86,6 +90,11 @@ class StageModelOrchestrator:
                     for m in self._registry.list_models()
                     if getattr(m, "available", False)
                 }
+            except Exception:  # noqa: BLE001
+                available_names = set()
+        if not available_names and self._synthesis is not None and hasattr(self._synthesis, "available_models"):
+            try:
+                available_names = set(self._synthesis.available_models())
             except Exception:  # noqa: BLE001
                 available_names = set()
 
@@ -118,9 +127,10 @@ class AutonomousExecutionEngine:
 
     _AUTONOMOUS_PATTERNS: tuple[re.Pattern[str], ...] = (
         re.compile(
-            r"^(?:please\s+)?(?:autonomously\s+)?(?:build|create|generate|develop|implement)\s+"
-            r"(?:a|an|my|the)?\s*(?:[a-z0-9_-]+\s+){0,4}"
-            r"(?:landing\s+page|website|web\s+app|webapp|app|application|saas|crm|dashboard|portal|api|service|script|module|tool|automation)\b",
+            r"^(?:please\s+)?(?:autonomously\s+)?(?:build|create|generate|develop|implement|make)\s+"
+            r"(?:a|an|my|the)?\s*(?:[a-z0-9_+-]+\s+){0,8}"
+            r"(?:landing\s+page|website|web\s+app|webapp|app|application|saas|crm|dashboard|portal|api|service|script|module|tool|automation|"
+            r"game|tracker|calculator|simulator|visualizer|portfolio|store|shop|editor|timer|planner|kanban|clone|system|platform|engine)\b",
             re.I,
         ),
         re.compile(
@@ -147,6 +157,7 @@ class AutonomousExecutionEngine:
         model_registry: Any = None,
         plugin_registry: Any = None,
         event_bus: Any = None,
+        synthesis_engine: OmnisProjectSynthesisEngine | None = None,
     ) -> None:
         self._database = database
         self._projects = projects
@@ -158,9 +169,22 @@ class AutonomousExecutionEngine:
         self._projects_root = Path(projects_root)
         self._plugins = plugin_registry
         self._events = event_bus
-        self.model_orchestrator = StageModelOrchestrator(model_registry)
+        settings = get_settings()
+        self._synthesis = synthesis_engine or OmnisProjectSynthesisEngine(
+            ollama_base_url=settings.ollama_base_url,
+            timeout_seconds=settings.synthesis_timeout_seconds,
+        )
+        self.model_orchestrator = StageModelOrchestrator(model_registry, self._synthesis)
         self._control_flags: dict[str, str] = {}  # workflow_id -> "PAUSE" | "CANCEL"
         self._lock = threading.RLock()
+
+    def _should_use_live_synthesis(self, synthesis_mode: str | None = None) -> bool:
+        mode = (synthesis_mode or get_settings().synthesis_mode or "auto").lower()
+        if mode == "deterministic":
+            return False
+        if mode == "ollama":
+            return True
+        return self._synthesis is not None and self._synthesis.is_ollama_live()
 
     def is_autonomous_objective(self, message: str) -> bool:
         text = message.strip()
@@ -222,9 +246,34 @@ class AutonomousExecutionEngine:
             if self._plugins is not None
             else []
         )
+        synthesis_blueprint: dict[str, Any] | None = None
+        live_preview_url: str | None = None
+        live_screenshot_url: str | None = None
+        proj_id = wf.get("project_id")
+        if proj_id:
+            try:
+                proj = self._projects.get(str(proj_id), str(wf["user_id"]))
+                proot = Path(proj.root_path)
+                arch_path = proot / "architecture.json"
+                if arch_path.exists():
+                    loaded = json.loads(arch_path.read_text(encoding="utf-8"))
+                    if isinstance(loaded, dict) and "stage_1_objective" in loaded:
+                        synthesis_blueprint = loaded
+                if (proot / "index.html").exists():
+                    live_preview_url = f"/system/projects/{proj.id}/preview/index.html"
+                if (proot / "dist" / "live-preview.png").exists():
+                    live_screenshot_url = f"/system/projects/{proj.id}/preview/dist/live-preview.png"
+                elif (proot / "dist" / "visual-preview.svg").exists():
+                    live_screenshot_url = f"/system/projects/{proj.id}/preview/dist/visual-preview.svg"
+            except Exception:  # noqa: BLE001
+                pass
+
         return {
             **wf,
             "plugin_executions": plugin_runs,
+            "synthesis_blueprint": synthesis_blueprint,
+            "live_preview_url": live_preview_url,
+            "live_screenshot_url": live_screenshot_url,
             "started_display": _fmt_hhmm(started_dt),
             "eta_display": _fmt_hhmm(eta_dt),
             "time_remaining_display": _fmt_remaining(float(wf.get("remaining_seconds", 0.0)), str(wf.get("state", ""))),
@@ -506,8 +555,14 @@ if __name__ == "__main__":
             "tests/test_autonomous_app.py",
         ]
 
-    @staticmethod
-    def _run_validation_suite(root: Path) -> dict[str, Any]:
+    def _run_validation_suite(
+        self,
+        root: Path,
+        *,
+        user_id: str = "desktop-user",
+        workflow_id: str | None = None,
+        live_browser: bool = False,
+    ) -> dict[str, Any]:
         gates = [
             ("lint", [sys.executable, "-B", "scripts/validate_gates.py", "--gate", "lint"]),
             ("type_check", [sys.executable, "-B", "scripts/validate_gates.py", "--gate", "type_check"]),
@@ -522,7 +577,7 @@ if __name__ == "__main__":
                 cwd=str(root),
                 capture_output=True,
                 text=True,
-                timeout=15,
+                timeout=20,
                 check=False,
             )
             passed = proc.returncode == 0
@@ -531,10 +586,29 @@ if __name__ == "__main__":
                 "gate": gate_name,
                 "status": "PASS" if passed else "FAIL",
                 "exit_code": proc.returncode,
-                "output": out[:500],
+                "output": out[:600],
             }
             if not passed:
-                failures.append({"gate": gate_name, "diagnostic": out[:400]})
+                failures.append({"gate": gate_name, "diagnostic": out[:500]})
+
+        if live_browser and self._plugins is not None:
+            b_env = self._plugins.invoke(
+                user_id,
+                "browser_verifier",
+                "verify_and_capture",
+                {"workspace": str(root), "live_browser": True},
+                workflow_id=workflow_id,
+            )
+            b_ok = b_env.get("status") == "SUCCESS"
+            b_diag = "\n".join(b_env.get("diagnostics") or b_env.get("logs") or [])
+            results["browser"] = {
+                "gate": "browser",
+                "status": "PASS" if b_ok else "FAIL",
+                "exit_code": 0 if b_ok else 1,
+                "output": b_diag[:600],
+            }
+            if not b_ok:
+                failures.append({"gate": "browser", "diagnostic": b_diag[:500]})
 
         return {
             "all_passed": len(failures) == 0,
@@ -542,6 +616,20 @@ if __name__ == "__main__":
             "failures": failures,
             "timestamp": datetime.now(UTC).isoformat(timespec="seconds"),
         }
+
+    @staticmethod
+    def _snapshot_workspace_files(root: Path) -> dict[Path, bytes]:
+        snap: dict[Path, bytes] = {}
+        for p in root.rglob("*"):
+            if p.is_file() and ".git" not in p.parts and "__pycache__" not in p.parts and "dist" not in p.parts and "data" not in p.parts:
+                snap[p] = p.read_bytes()
+        return snap
+
+    @staticmethod
+    def _restore_workspace_snapshot(snap: dict[Path, bytes]) -> None:
+        for p, content in snap.items():
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(content)
 
     @staticmethod
     def _apply_self_healing_patch(root: Path, failures: list[dict[str, str]], attempt: int) -> str:
@@ -572,21 +660,25 @@ if __name__ == "__main__":
         on_progress: Callable[[str], None] | None = None,
         inject_self_healing_demo: bool = True,
         run_async: bool = False,
+        synthesis_mode: str | None = None,
     ) -> dict[str, Any]:
         now = datetime.now(UTC)
         wf_id = f"awf-{uuid.uuid4().hex[:10]}"
         risk_tier = self.classify_risk_tier(objective)
         project_name = self._extract_project_name(objective)
+        use_live_synthesis = self._should_use_live_synthesis(synthesis_mode)
         initial_eta = self._estimate_remaining_seconds(set())
+        if use_live_synthesis:
+            initial_eta = max(initial_eta, 45.0)
         plan_model = self.model_orchestrator.select_for_stage("Planning")
 
         subtasks = [
-            {"id": "st-1", "stage": "Planning", "title": f"Analyze objective & create execution plan for {project_name}", "status": "in_progress"},
-            {"id": "st-2", "stage": "Architecture", "title": f"Design component architecture & validation gates for {project_name}", "status": "pending"},
-            {"id": "st-3", "stage": "Code Generation", "title": f"Generate responsive UI, logic, and test suite for {project_name}", "status": "pending"},
-            {"id": "st-4", "stage": "Testing", "title": "Execute real lint, type-check, build, and unittest gates", "status": "pending"},
-            {"id": "st-5", "stage": "Repair", "title": "Diagnose root cause and apply self-healing code repair if needed", "status": "pending"},
-            {"id": "st-6", "stage": "Verification", "title": "Certify final quality gates and complete mission milestones", "status": "pending"},
+            {"id": "st-1", "stage": "Planning", "title": f"Analyze objective & extract domain requirements for {project_name}", "status": "in_progress"},
+            {"id": "st-2", "stage": "Architecture", "title": f"Design bespoke architecture & cross-file contract for {project_name}", "status": "pending"},
+            {"id": "st-3", "stage": "Code Generation", "title": f"Synthesize tailored UI, logic, and unit tests for {project_name}", "status": "pending"},
+            {"id": "st-4", "stage": "Testing", "title": "Execute real lint, JS/Python checks, build, unittest, and browser gates", "status": "pending"},
+            {"id": "st-5", "stage": "Repair", "title": "Diagnose root cause and apply surgical self-healing repair if needed", "status": "pending"},
+            {"id": "st-6", "stage": "Verification", "title": "Certify live browser render, capture screenshot, and commit to Git", "status": "pending"},
         ]
         stages = [
             {
@@ -638,18 +730,19 @@ if __name__ == "__main__":
         if run_async:
             threading.Thread(
                 target=self._run_loop,
-                args=(wf, inject_self_healing_demo, None),
+                args=(wf, inject_self_healing_demo, None, use_live_synthesis),
                 daemon=True,
             ).start()
             return self._enrich_display_fields(wf)
 
-        return self._run_loop(wf, inject_self_healing_demo, on_progress)
+        return self._run_loop(wf, inject_self_healing_demo, on_progress, use_live_synthesis)
 
     def _run_loop(
         self,
         wf: dict[str, Any],
         inject_self_healing_demo: bool,
         on_progress: Callable[[str], None] | None,
+        use_live_synthesis: bool = False,
     ) -> dict[str, Any]:
         user_id = str(wf["user_id"])
         project_name = str(wf.get("subject") or self._extract_project_name(wf["objective"]))
@@ -725,7 +818,7 @@ if __name__ == "__main__":
                 category="tasks",
                 severity="info",
                 title=f"{len(created_task_ids)} autonomous subtasks queued",
-                message=f"Tracking Planning, Architecture, Code Generation, Testing, Repair, and Verification.",
+                message="Tracking Planning, Architecture, Code Generation, Testing, Repair, and Verification.",
                 related_url="/tasks",
                 related_label="View tasks",
             )
@@ -750,11 +843,8 @@ if __name__ == "__main__":
         t1 = time.perf_counter()
         self._advance_stage(wf, "Architecture", 20, 1, completed_stages)
         self._save_and_broadcast(wf)
-        self._complete_subtask(wf, 1, created_task_ids, created_milestones, user_id)
-        completed_stages.add("Architecture")
-        self._database.record_stage_velocity("Architecture", time.perf_counter() - t1)
 
-        # Enhancement 1: High-Risk Human Approval Gate
+        # Enhancement 1: High-Risk Human Approval Gate (checked BEFORE heavy synthesis!)
         if wf["risk_tier"] == "high_risk_approval_required":
             plan = self._planning.create(
                 project.id,
@@ -784,6 +874,23 @@ if __name__ == "__main__":
                 )
             return self._save_and_broadcast(wf)
 
+        blueprint: dict[str, Any] | None = None
+        if use_live_synthesis and self._synthesis is not None:
+            blueprint = self._synthesis.synthesize_blueprint(wf["objective"], project.name)
+            wf["active_model"] = blueprint["architect_model"]
+            app_type = blueprint["stage_1_objective"]["application_type"]
+            wf["current_subtask"] = f"Designed {app_type.replace('_', ' ')} architecture & interface contract ({len(blueprint['stage_3_manifest'])} files)"
+            self._push_proactive_status(
+                wf,
+                f"Architecture locked for {app_type.replace('_', ' ')} ({', '.join(blueprint['stage_3_manifest'].keys())}).",
+                severity="info",
+            )
+            self._save_and_broadcast(wf)
+
+        self._complete_subtask(wf, 1, created_task_ids, created_milestones, user_id)
+        completed_stages.add("Architecture")
+        self._database.record_stage_velocity("Architecture", time.perf_counter() - t1)
+
         if self._check_interrupted(wf):
             return self._enrich_display_fields(wf)
 
@@ -792,51 +899,106 @@ if __name__ == "__main__":
         self._advance_stage(wf, "Code Generation", 45, 2, completed_stages)
         self._save_and_broadcast(wf)
 
-        written_files = self._write_project_artifacts(
-            Path(project.root_path),
-            project.name,
-            wf["objective"],
-            inject_initial_defect=inject_self_healing_demo,
-        )
-        # Invoke Core OS Plugins: filesystem + database + docker_runtime
-        if self._plugins is not None:
-            backend_api_code = (
-                f'"""FastAPI Backend Service for {project.name}."""\n'
-                "import sqlite3\nfrom pathlib import Path\n\n"
-                "DB_PATH = Path(__file__).resolve().parent / 'data' / 'app.db'\n\n"
-                "def health_status() -> dict:\n"
-                f"    return {{'service': {project.name!r}, 'status': 'ok', 'db_configured': DB_PATH.exists()}}\n"
+        proot = Path(project.root_path)
+        if use_live_synthesis and blueprint is not None and self._synthesis is not None:
+            step_pct = [48, 52, 56, 59, 61]
+            step_idx = 0
+
+            def _on_synth_step(status_line: str) -> None:
+                nonlocal step_idx
+                wf["current_subtask"] = status_line
+                if step_idx < len(step_pct):
+                    wf["progress_percent"] = step_pct[step_idx]
+                    step_idx += 1
+                self._save_and_broadcast(wf)
+
+            synth_files, coder_model = self._synthesis.generate_project_files(
+                blueprint,
+                wf["objective"],
+                project.name,
+                on_progress=_on_synth_step,
             )
-            self._plugins.invoke(
-                user_id,
-                "filesystem",
-                "scaffold_project",
-                {
-                    "workspace": str(project.root_path),
-                    "files": {
-                        "backend_api.py": backend_api_code,
-                        "README.md": f"# {project.name}\n\nAutonomously built and verified by OMNIS Plugin Engine.\n",
+            wf["active_model"] = coder_model
+            written_files = list(synth_files.keys())
+            if self._plugins is not None:
+                self._plugins.invoke(
+                    user_id,
+                    "filesystem",
+                    "scaffold_project",
+                    {"workspace": str(proot), "files": synth_files},
+                    workflow_id=wf["id"],
+                )
+                self._plugins.invoke(
+                    user_id,
+                    "database",
+                    "configure_project_db",
+                    {
+                        "workspace": str(proot),
+                        "project_name": project.name,
+                        "tables": blueprint["stage_2_architecture"].get("db_tables") or [],
                     },
-                },
-                workflow_id=wf["id"],
+                    workflow_id=wf["id"],
+                )
+                written_files.append("data/app.db")
+                self._plugins.invoke(
+                    user_id,
+                    "docker_runtime",
+                    "generate_deployment_bundle",
+                    {"workspace": str(proot), "port": 8080},
+                    workflow_id=wf["id"],
+                )
+                written_files.extend(["Dockerfile", "docker-compose.yml"])
+            else:
+                for rel_p, content in synth_files.items():
+                    dest = proot / rel_p
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    dest.write_text(content, encoding="utf-8")
+        else:
+            written_files = self._write_project_artifacts(
+                proot,
+                project.name,
+                wf["objective"],
+                inject_initial_defect=inject_self_healing_demo,
             )
-            written_files.extend(["backend_api.py", "README.md"])
-            self._plugins.invoke(
-                user_id,
-                "database",
-                "configure_project_db",
-                {"workspace": str(project.root_path), "project_name": project.name},
-                workflow_id=wf["id"],
-            )
-            written_files.append("data/app.db")
-            self._plugins.invoke(
-                user_id,
-                "docker_runtime",
-                "generate_deployment_bundle",
-                {"workspace": str(project.root_path), "port": 8080},
-                workflow_id=wf["id"],
-            )
-            written_files.extend(["Dockerfile", "docker-compose.yml"])
+            if self._plugins is not None:
+                backend_api_code = (
+                    f'"""FastAPI Backend Service for {project.name}."""\n'
+                    "import sqlite3\nfrom pathlib import Path\n\n"
+                    "DB_PATH = Path(__file__).resolve().parent / 'data' / 'app.db'\n\n"
+                    "def health_status() -> dict:\n"
+                    f"    return {{'service': {project.name!r}, 'status': 'ok', 'db_configured': DB_PATH.exists()}}\n"
+                )
+                self._plugins.invoke(
+                    user_id,
+                    "filesystem",
+                    "scaffold_project",
+                    {
+                        "workspace": str(proot),
+                        "files": {
+                            "backend_api.py": backend_api_code,
+                            "README.md": f"# {project.name}\n\nAutonomously built and verified by OMNIS Plugin Engine.\n",
+                        },
+                    },
+                    workflow_id=wf["id"],
+                )
+                written_files.extend(["backend_api.py", "README.md"])
+                self._plugins.invoke(
+                    user_id,
+                    "database",
+                    "configure_project_db",
+                    {"workspace": str(proot), "project_name": project.name},
+                    workflow_id=wf["id"],
+                )
+                written_files.append("data/app.db")
+                self._plugins.invoke(
+                    user_id,
+                    "docker_runtime",
+                    "generate_deployment_bundle",
+                    {"workspace": str(proot), "port": 8080},
+                    workflow_id=wf["id"],
+                )
+                written_files.extend(["Dockerfile", "docker-compose.yml"])
+
         wf["artifacts"] = written_files
         wf["progress_percent"] = 62
         self._push_proactive_status(
@@ -858,7 +1020,12 @@ if __name__ == "__main__":
         self._advance_stage(wf, "Testing", 70, 3, completed_stages)
         self._save_and_broadcast(wf)
 
-        val_run = self._run_validation_suite(Path(project.root_path))
+        val_run = self._run_validation_suite(
+            proot,
+            user_id=user_id,
+            workflow_id=wf["id"],
+            live_browser=use_live_synthesis,
+        )
         wf["validation_runs"].append({"attempt": 0, **val_run})
         self._database.record_stage_velocity("Testing", time.perf_counter() - t3)
 
@@ -878,17 +1045,35 @@ if __name__ == "__main__":
                 fp = hashlib.sha1(
                     json.dumps(val_run["failures"], sort_keys=True).encode("utf-8")
                 ).hexdigest()[:12]
-                escalate = attempt >= 3 or fp in seen_fingerprints
+                escalate = attempt >= 2 if use_live_synthesis else (attempt >= 3 or fp in seen_fingerprints)
                 seen_fingerprints.add(fp)
 
                 stage_key = "Repair_Escalated" if escalate else "Repair"
                 self._advance_stage(wf, "Repair", 85, 4, completed_stages, model_stage_key=stage_key)
                 self._save_and_broadcast(wf)
 
-                patch_summary = self._apply_self_healing_patch(
-                    Path(project.root_path), val_run["failures"], attempt,
+                pre_patch_snapshot = self._snapshot_workspace_files(proot)
+                if use_live_synthesis and blueprint is not None and self._synthesis is not None:
+                    patch_summary, repair_model = self._synthesis.surgical_repair(
+                        proot, blueprint, val_run["failures"], attempt, escalate=escalate,
+                    )
+                    wf["active_model"] = repair_model
+                else:
+                    patch_summary = self._apply_self_healing_patch(
+                        proot, val_run["failures"], attempt,
+                    )
+                recheck = self._run_validation_suite(
+                    proot,
+                    user_id=user_id,
+                    workflow_id=wf["id"],
+                    live_browser=use_live_synthesis,
                 )
-                recheck = self._run_validation_suite(Path(project.root_path))
+                # Surgical Rollback Guard: if patch introduced more failures than before, revert cleanly!
+                if not recheck["all_passed"] and len(recheck["failures"]) > len(val_run["failures"]):
+                    self._restore_workspace_snapshot(pre_patch_snapshot)
+                    patch_summary += " (rolled back regression snapshot)"
+                    recheck = val_run
+
                 wf["validation_runs"].append({"attempt": attempt, **recheck})
                 wf["repair_history"].append({
                     "attempt": attempt,
@@ -938,18 +1123,20 @@ if __name__ == "__main__":
                 user_id,
                 "terminal_build",
                 "run_build_and_tests",
-                {"workspace": str(project.root_path)},
+                {"workspace": str(proot)},
                 workflow_id=wf["id"],
             )
-            self._plugins.invoke(
+            b_final = self._plugins.invoke(
                 user_id,
                 "browser_verifier",
                 "verify_and_capture",
-                {"workspace": str(project.root_path)},
+                {"workspace": str(proot), "live_browser": use_live_synthesis},
                 workflow_id=wf["id"],
             )
             if "dist/visual-preview.svg" not in wf["artifacts"]:
                 wf["artifacts"].append("dist/visual-preview.svg")
+            if b_final.get("outputs", {}).get("live_screenshot_path") and "dist/live-preview.png" not in wf["artifacts"]:
+                wf["artifacts"].append("dist/live-preview.png")
             self._plugins.invoke(
                 user_id,
                 "git",
@@ -1178,11 +1365,23 @@ if __name__ == "__main__":
         lines = [
             f"### Autonomous Execution {'Completed (100%)' if wf['state'] == 'COMPLETED' else wf['state']}: **{wf.get('subject') or wf['objective']}**",
             f"- **Project Created**: `{wf.get('subject') or wf['project_id']}` (`{len(wf.get('artifacts', []))}` files generated & verified)",
+        ]
+        bp = wf.get("synthesis_blueprint")
+        if isinstance(bp, dict) and isinstance(bp.get("stage_1_objective"), dict):
+            s1 = bp["stage_1_objective"]
+            s3 = bp.get("stage_3_manifest") or {}
+            lines.append(
+                f"- **Synthesized Architecture**: `{s1.get('application_type')}` ({s1.get('business_domain')}) · "
+                f"Files: {', '.join(f'`{k}`' for k in s3.keys())}"
+            )
+        lines.extend([
             f"- **Stage Progression**: `Planning (10%)` → `Architecture (20%)` → `Code Generation (45%)` → `Testing (70%)` → `Repair (85%)` → `Verification ({wf['progress_percent']}%)`",
             f"- **Multi-Model Orchestration**: {' · '.join(models_used)}",
             f"- **Validation & Self-Healing**: {gate_badges} · Errors detected: **{wf['errors_detected']}**, Auto-repaired: **{wf['errors_fixed']}** (`{wf['success_rate']}%` pass rate)",
             f"- **Tasks & ETA**: **{wf['tasks_complete']}/{wf['tasks_complete'] + wf['tasks_remaining']}** tasks complete · Started `{wf.get('started_display')}` · `{wf.get('time_remaining_display')}`",
-        ]
+        ])
+        if wf.get("live_preview_url"):
+            lines.append(f"- **Live Runnable App**: Ready at `{wf['live_preview_url']}` (click **Open Live App** below)")
         plugin_execs = wf.get("plugin_executions") or []
         if plugin_execs:
             chain_labels = [f"`{p['plugin_id']}.{p['action_name']}` ({p['status']})" for p in plugin_execs]

@@ -316,6 +316,8 @@ export function ChatPage() {
             <div className="suggestions">
               <button onClick={() => setInput("What is happening right now?")}>What is happening right now?</button>
               <button onClick={() => setInput("What should I focus on today?")}>What should I focus on today?</button>
+              <button onClick={() => setInput("Build an animated brick breaker game.")}>Build a brick breaker game</button>
+              <button onClick={() => setInput("Build a daily habit tracker web app.")}>Build a habit tracker</button>
               <button onClick={() => setInput("Build a SaaS landing page.")}>Build a SaaS landing page</button>
               <button onClick={() => setInput("Build a professional company website.")}>Build a company website</button>
               <button onClick={() => setInput("Give me my morning briefing")}>Morning briefing</button>
@@ -467,11 +469,37 @@ function AssistantResponse({
 }) {
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState(false);
+  const [liveRunningWf, setLiveRunningWf] = useState<Record<string, unknown> | null>(null);
 
   useEffect(() => {
     setCopied(false);
     setCopyError(false);
   }, [message.content]);
+
+  useEffect(() => {
+    if (!isWorking) {
+      setLiveRunningWf(null);
+      return;
+    }
+    let active = true;
+    const poll = () => {
+      void api.autonomousWorkflows?.(1)
+        ?.then((items) => {
+          if (!active || !Array.isArray(items) || items.length === 0) return;
+          const top = items[0] as Record<string, unknown>;
+          if (top && top.state === "RUNNING") {
+            setLiveRunningWf(top);
+          }
+        })
+        ?.catch(() => {});
+    };
+    poll();
+    const timer = window.setInterval(poll, 1500);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [isWorking]);
 
   const copyResponse = async () => {
     try {
@@ -496,7 +524,10 @@ function AssistantResponse({
     </div>
     {copyError && <p className="response-copy-error" role="alert">Couldn't copy the response. Check clipboard permissions and try again.</p>}
     {isWorking
-      ? <CognitiveProgressView />
+      ? <>
+          <CognitiveProgressView />
+          {liveRunningWf && <AutonomousWorkflowCard workflow={liveRunningWf} />}
+        </>
       : <div className="response-content">{renderResponseContent(message.content)}</div>}
     {showControls && <div className="response-actions" aria-label="Response controls">
       <button type="button" className="secondary-button" onClick={() => onResponseAction("regenerate")}>Regenerate</button>

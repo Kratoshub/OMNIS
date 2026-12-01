@@ -31,6 +31,8 @@ class Settings(BaseSettings):
     memory_vector_backend: Literal["semantic", "in_memory"] = "semantic"
     tool_allowed_roots: str = "."
     projects_root: Path = Path("projects")
+    synthesis_mode: Literal["auto", "ollama", "deterministic"] = "auto"
+    synthesis_timeout_seconds: float = Field(default=95.0, gt=0.0)
     api_token: str | None = None
     require_authentication: bool = False
     cors_allowed_origins: str = (

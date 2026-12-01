@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { api, type Json } from "../api/client";
+import { useEffect, useState } from "react";
+import { api, apiBaseUrl, type Json } from "../api/client";
 import { useAppStore } from "../state/app-store";
 
 type Rec = Record<string, unknown>;
@@ -16,6 +16,10 @@ export function AutonomousWorkflowCard({
   const [wf, setWf] = useState<Rec>(initialWorkflow);
   const [busyAction, setBusyAction] = useState("");
   const [actionError, setActionError] = useState("");
+
+  useEffect(() => {
+    setWf(initialWorkflow);
+  }, [initialWorkflow]);
 
   const wfId = String(wf.id ?? "");
   const objective = String(wf.objective ?? "Autonomous Objective");
@@ -43,6 +47,17 @@ export function AutonomousWorkflowCard({
   const proactiveUpdates = asArr(wf.proactive_updates);
   const pluginExecutions = asArr(wf.plugin_executions);
   const artifacts = Array.isArray(wf.artifacts) ? (wf.artifacts as Json[]).map(String) : [];
+  const synthesisBlueprint = wf.synthesis_blueprint && typeof wf.synthesis_blueprint === "object"
+    ? asRec(wf.synthesis_blueprint)
+    : null;
+  const stage1Obj = synthesisBlueprint ? asRec(synthesisBlueprint.stage_1_objective) : null;
+  const interfaceContract = synthesisBlueprint ? asRec(synthesisBlueprint.interface_contract) : null;
+  const livePreviewUrl = typeof wf.live_preview_url === "string" && wf.live_preview_url
+    ? `${apiBaseUrl}${wf.live_preview_url}`
+    : "";
+  const liveScreenshotUrl = typeof wf.live_screenshot_url === "string" && wf.live_screenshot_url
+    ? `${apiBaseUrl}${wf.live_screenshot_url}?v=${encodeURIComponent(String(wf.updated_at ?? ""))}`
+    : "";
 
   const latestValidation = validationRuns.at(-1);
   const latestGates = latestValidation ? asRec(latestValidation.gates) : {};
@@ -77,6 +92,16 @@ export function AutonomousWorkflowCard({
           <h3>{objective}</h3>
         </div>
         <div className="awf-header-right">
+          {livePreviewUrl && state === "COMPLETED" && (
+            <a
+              href={livePreviewUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="primary-button awf-open-app-btn"
+            >
+              🚀 Open Live App ↗
+            </a>
+          )}
           <span className={`awf-state-badge ${state.toLowerCase()}`}>{state.replace(/_/g, " ")}</span>
           <strong className="awf-percent">{progress}%</strong>
         </div>
@@ -175,6 +200,45 @@ export function AutonomousWorkflowCard({
               </span>
             );
           })}
+        </div>
+      )}
+
+      {stage1Obj && (
+        <div className="awf-subpanel awf-synthesis-panel" aria-label="Synthesized project blueprint">
+          <strong>
+            8-Stage Synthesis Blueprint · <code>{String(stage1Obj.application_type ?? "bespoke_app")}</code> ({String(stage1Obj.business_domain ?? "")})
+          </strong>
+          {Array.isArray(stage1Obj.user_requirements) && stage1Obj.user_requirements.length > 0 && (
+            <div className="awf-gates-row" style={{ marginTop: 6 }}>
+              {(stage1Obj.user_requirements as unknown[]).slice(0, 5).map((req, idx) => (
+                <span key={`req-${idx}`} className="plugin-scope-pill">{String(req)}</span>
+              ))}
+            </div>
+          )}
+          {interfaceContract && Array.isArray(interfaceContract.required_dom_ids) && (
+            <small style={{ display: "block", marginTop: 6, color: "#94a3b8" }}>
+              Locked DOM Contract IDs: {(interfaceContract.required_dom_ids as unknown[]).map((id) => `#${String(id)}`).join(", ")}
+            </small>
+          )}
+        </div>
+      )}
+
+      {liveScreenshotUrl && state === "COMPLETED" && (
+        <div className="awf-subpanel awf-preview-box" aria-label="Live browser verification preview">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+            <strong>Verified Browser Render Snapshot</strong>
+            {livePreviewUrl && (
+              <a href={livePreviewUrl} target="_blank" rel="noreferrer" className="text-link" style={{ margin: 0, padding: 0 }}>
+                Launch interactive app in browser ↗
+              </a>
+            )}
+          </div>
+          <img
+            src={liveScreenshotUrl}
+            alt={`Verified browser preview of ${objective}`}
+            className="awf-preview-img"
+            loading="lazy"
+          />
         </div>
       )}
 
