@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "omnis"
-version = "0.1.0"
-description = "Offline-first OMNIS Phase 1 foundation"
+version = "1.0.0"
+description = "OMNIS — Offline-First Personal Intelligence & Autonomous Software Synthesis OS"
 requires-python = ">=3.11"
 dependencies = [
   "fastapi>=0.115,<1",
@@ -35,3 +35,6 @@ target-version = "py311"
 [tool.setuptools.packages.find]
 include = ["app*"]
 exclude = ["tests*"]
+
+[tool.setuptools.package-data]
+"app.omnis_ui" = ["assets/*"]

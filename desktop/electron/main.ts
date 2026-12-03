@@ -10,7 +10,8 @@ import {
   Tray,
   type WebContents,
 } from "electron";
-import { execFile } from "node:child_process";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
+import fs from "node:fs";
 import path from "node:path";
 
 const apiBase = process.env.OMNIS_API_URL ?? "http://127.0.0.1:8000";
@@ -19,8 +20,81 @@ const activeRequests = new Map<string, AbortController>();
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let wakeupTimer: NodeJS.Timeout | null = null;
+let managedBackend: ChildProcess | null = null;
 let latestDigestHeadline = "Personal Intelligence OS";
 let isQuitting = false;
+
+async function isBackendHealthy(timeoutMs = 1200): Promise<boolean> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${apiBase}/health`, { signal: ctrl.signal });
+    return res.ok;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function ensureLocalBackendRunning(): Promise<void> {
+  if (process.argv.includes("--smoke-test") || process.env.OMNIS_DISABLE_AUTO_BACKEND === "1") {
+    return;
+  }
+  if (await isBackendHealthy()) {
+    return;
+  }
+
+  const isWin = process.platform === "win32";
+  const sidecarExe = path.join(
+    process.resourcesPath || "",
+    "backend",
+    isWin ? "omnis-backend.exe" : "omnis-backend",
+  );
+  const repoRoot = path.resolve(__dirname, "../..");
+  const venvPython = isWin
+    ? path.join(repoRoot, ".venv", "Scripts", "python.exe")
+    : path.join(repoRoot, ".venv", "bin", "python");
+  const startScript = path.join(repoRoot, "scripts", "start_backend.py");
+
+  if (sidecarExe && fs.existsSync(sidecarExe)) {
+    managedBackend = spawn(sidecarExe, [], {
+      cwd: path.dirname(sidecarExe),
+      windowsHide: true,
+      stdio: "ignore",
+    });
+  } else if (fs.existsSync(venvPython)) {
+    const args = fs.existsSync(startScript)
+      ? [startScript]
+      : ["-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8000"];
+    managedBackend = spawn(venvPython, args, {
+      cwd: repoRoot,
+      windowsHide: true,
+      stdio: "ignore",
+    });
+  }
+
+  if (!managedBackend) return;
+  managedBackend.on("exit", () => {
+    managedBackend = null;
+  });
+
+  for (let i = 0; i < 25; i += 1) {
+    if (await isBackendHealthy(800)) return;
+    await new Promise((r) => setTimeout(r, 300));
+  }
+}
+
+function stopManagedBackend(): void {
+  if (!managedBackend) return;
+  try {
+    managedBackend.kill();
+  } catch {
+    // Ignore shutdown errors if already exited.
+  } finally {
+    managedBackend = null;
+  }
+}
 
 async function requestApi(
   url: string,
@@ -327,7 +401,8 @@ ipcMain.on("omnis:cancel", (_event, requestId: string) =>
   activeRequests.get(requestId)?.abort(),
 );
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  await ensureLocalBackendRunning();
   const window = createWindow();
   if (process.argv.includes("--smoke-test")) {
     window.webContents.once("did-finish-load", () => {
@@ -352,6 +427,7 @@ app.on("before-quit", () => {
     clearInterval(wakeupTimer);
     wakeupTimer = null;
   }
+  stopManagedBackend();
 });
 
 app.on("will-quit", () => {

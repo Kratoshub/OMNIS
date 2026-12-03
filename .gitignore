@@ -20,8 +20,9 @@ pyright*.txt
 pyright_*.json
 pyright_*.txt
 
-# Runtime data and logs
+# Runtime data, logs, and user-synthesized workspaces
 data/
+projects/
 *.log
 
 # Desktop build output

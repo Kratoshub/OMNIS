@@ -1,8 +1,8 @@
 {
   "name": "omnis-desktop",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
-  "description": "OMNIS desktop client",
+  "description": "OMNIS Personal Intelligence OS Desktop Client",
   "main": "dist-electron/main.js",
   "engines": {
     "node": ">=22.12.0"
