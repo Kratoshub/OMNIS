@@ -145,6 +145,21 @@ class AutonomousExecutionEngine:
         ),
     )
 
+    _ITERATIVE_EDIT_PATTERNS: tuple[re.Pattern[str], ...] = (
+        re.compile(
+            r"^(?:please\s+)?(?:update|modify|enhance|upgrade|extend|edit|refactor|customize|improve)\s+"
+            r"(?:the\s+|my\s+|this\s+|current\s+|active\s+)?(?:[a-z0-9_+-]+\s+){0,6}"
+            r"(?:landing\s+page|website|web\s+app|webapp|app|application|project|saas|crm|dashboard|game|tracker|calculator|simulator|portfolio|timer|planner|kanban|ui|interface)\b",
+            re.I,
+        ),
+        re.compile(
+            r"^(?:please\s+)?(?:add|include|integrate)\s+.+\s+(?:to|in|into|on)\s+"
+            r"(?:the\s+|my\s+|this\s+|current\s+|active\s+)?(?:[a-z0-9_+-]+\s+){0,6}"
+            r"(?:landing\s+page|website|web\s+app|webapp|app|application|project|saas|crm|dashboard|game|tracker|calculator|simulator|portfolio|timer|planner|kanban)\b",
+            re.I,
+        ),
+    )
+
     _HIGH_RISK_PATTERNS: tuple[re.Pattern[str], ...] = (
         re.compile(r"\b(?:rm\s+-rf|drop\s+(?:table|database)|delete\s+production|deploy\s+to\s+production|git\s+push\s+--force|format\s+disk)\b", re.I),
     )
@@ -198,6 +213,36 @@ class AutonomousExecutionEngine:
             return True
         return self._synthesis is not None and self._synthesis.is_ollama_live()
 
+    def is_iterative_modification(self, message: str) -> bool:
+        text = message.strip()
+        return any(pat.search(text) for pat in self._ITERATIVE_EDIT_PATTERNS)
+
+    def _resolve_iterative_target_project(
+        self, user_id: str, objective: str, project_id: str | None = None,
+    ) -> Any | None:
+        all_projects = self._projects.list(user_id)
+        if not all_projects:
+            return None
+        low_obj = objective.casefold()
+        for proj in sorted(all_projects, key=lambda p: len(p.name), reverse=True):
+            if len(proj.name) >= 3 and proj.name.casefold() in low_obj:
+                if (Path(proj.root_path) / "index.html").is_file():
+                    return proj
+        if project_id:
+            try:
+                explicit = self._projects.get(project_id, user_id)
+                if (Path(explicit.root_path) / "index.html").is_file():
+                    return explicit
+            except LookupError:
+                pass
+        active = next(
+            (p for p in all_projects if getattr(p, "is_active", False) and (Path(p.root_path) / "index.html").is_file()),
+            None,
+        )
+        if active is not None:
+            return active
+        return next((p for p in all_projects if (Path(p.root_path) / "index.html").is_file()), None)
+
     def is_autonomous_objective(self, message: str) -> bool:
         text = message.strip()
         # Preserve legacy UnifiedWorkspaceOrchestrator prompts ("Help me build my startup")
@@ -205,7 +250,7 @@ class AutonomousExecutionEngine:
             return False
         if re.match(r"^(?:please\s+)?create\s+(?:a\s+)?(?:new\s+)?project(?:\s+called|\s+named)?\b", text, re.I):
             return False
-        return any(pat.search(text) for pat in self._AUTONOMOUS_PATTERNS)
+        return any(pat.search(text) for pat in self._AUTONOMOUS_PATTERNS) or self.is_iterative_modification(text)
 
     def classify_risk_tier(self, objective: str) -> str:
         if any(pat.search(objective) for pat in self._HIGH_RISK_PATTERNS):
@@ -713,7 +758,18 @@ if __name__ == "__main__":
         now = datetime.now(UTC)
         wf_id = f"awf-{uuid.uuid4().hex[:10]}"
         risk_tier = self.classify_risk_tier(objective)
-        project_name = self._extract_project_name(objective)
+        is_iterative = self.is_iterative_modification(objective)
+        iterative_target = (
+            self._resolve_iterative_target_project(user_id, objective, project_id)
+            if is_iterative
+            else None
+        )
+        if iterative_target is not None:
+            project_id = iterative_target.id
+            project_name = iterative_target.name
+        else:
+            project_name = self._extract_project_name(objective)
+            is_iterative = False
         use_live_synthesis = self._should_use_live_synthesis(synthesis_mode)
         initial_eta = self._estimate_remaining_seconds(set())
         if use_live_synthesis:
@@ -746,6 +802,7 @@ if __name__ == "__main__":
             "mission_id": None,
             "objective": objective.strip(),
             "subject": project_name,
+            "is_iterative": is_iterative,
             "risk_tier": risk_tier,
             "state": "RUNNING",
             "current_stage": "Planning",
@@ -812,10 +869,12 @@ if __name__ == "__main__":
         project = existing_proj or self._projects.create_named(user_id, project_name, self._projects_root)
         project = self._projects.set_active(project.id, user_id)
         wf["project_id"] = project.id
+        is_iterative = bool(wf.get("is_iterative")) and (Path(project.root_path) / "index.html").is_file()
 
+        mission_prefix = "Iterative Upgrade" if is_iterative else "Autonomous Build"
         mission = self._missions.create(
             user_id,
-            f"Autonomous Build: {project.name}",
+            f"{mission_prefix}: {project.name}",
             f"End-to-end autonomous execution for: {wf['objective']}",
         )
         wf["mission_id"] = mission.id
@@ -923,7 +982,15 @@ if __name__ == "__main__":
             return self._save_and_broadcast(wf)
 
         blueprint: dict[str, Any] | None = None
-        if use_live_synthesis and self._synthesis is not None:
+        if is_iterative:
+            wf["current_subtask"] = f"Inspected existing {project.name} workspace & DOM contracts for surgical upgrade"
+            self._push_proactive_status(
+                wf,
+                f"Loaded existing {project.name} workspace for iterative modification.",
+                severity="info",
+            )
+            self._save_and_broadcast(wf)
+        elif use_live_synthesis and self._synthesis is not None:
             blueprint = self._synthesis.synthesize_blueprint(wf["objective"], project.name)
             wf["active_model"] = blueprint["architect_model"]
             app_type = blueprint["stage_1_objective"]["application_type"]
@@ -948,7 +1015,35 @@ if __name__ == "__main__":
         self._save_and_broadcast(wf)
 
         proot = Path(project.root_path)
-        if use_live_synthesis and blueprint is not None and self._synthesis is not None:
+        if is_iterative and self._synthesis is not None:
+            def _on_iter_step(status_line: str) -> None:
+                wf["current_subtask"] = status_line
+                wf["progress_percent"] = 56
+                self._save_and_broadcast(wf)
+
+            edited_files, blueprint, edit_model = self._synthesis.modify_existing_project(
+                proot,
+                wf["objective"],
+                project.name,
+                use_live_ollama=use_live_synthesis,
+                on_progress=_on_iter_step,
+            )
+            wf["active_model"] = edit_model
+            written_files = list(edited_files.keys())
+            if self._plugins is not None:
+                self._plugins.invoke(
+                    user_id,
+                    "filesystem",
+                    "apply_workspace_edits",
+                    {"workspace": str(proot), "files": edited_files, "summary": wf["objective"]},
+                    workflow_id=wf["id"],
+                )
+            else:
+                for rel_p, content in edited_files.items():
+                    dest = proot / rel_p
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    dest.write_text(content, encoding="utf-8")
+        elif use_live_synthesis and blueprint is not None and self._synthesis is not None:
             step_pct = [48, 52, 56, 59, 61]
             step_idx = 0
 
@@ -1215,13 +1310,18 @@ if __name__ == "__main__":
                 wf["artifacts"].append("dist/visual-preview.svg")
             if b_final.get("outputs", {}).get("live_screenshot_path") and "dist/live-preview.png" not in wf["artifacts"]:
                 wf["artifacts"].append("dist/live-preview.png")
+            commit_msg = (
+                f"feat(iterative): {wf['objective'][:72]}"
+                if is_iterative
+                else f"feat: autonomous verified build for {project.name}"
+            )
             self._plugins.invoke(
                 user_id,
                 "git",
                 "init_and_commit",
                 {
                     "workspace": str(project.root_path),
-                    "message": f"feat: autonomous verified build for {project.name}",
+                    "message": commit_msg,
                 },
                 workflow_id=wf["id"],
             )

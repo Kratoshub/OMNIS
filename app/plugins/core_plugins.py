@@ -78,6 +78,13 @@ def _build_filesystem_plugin(projects_root: Path) -> OmnisPlugin:
                 input_schema={"type": "object", "properties": {"workspace": {"type": "string"}, "files": {"type": "object"}}},
             ),
             PluginCapability(
+                name="apply_workspace_edits",
+                description="Surgically update existing workspace files while recording before/after SHA-256 diffs and rollback snapshots.",
+                risk_tier="workspace_safe",
+                required_scope="fs:write_workspace",
+                input_schema={"type": "object", "properties": {"workspace": {"type": "string"}, "files": {"type": "object"}, "summary": {"type": "string"}}},
+            ),
+            PluginCapability(
                 name="inspect_workspace",
                 description="List all files, byte sizes, and SHA-256 checksums in a workspace.",
                 risk_tier="read_only",
@@ -187,10 +194,53 @@ def _build_filesystem_plugin(projects_root: Path) -> OmnisPlugin:
             evidence={"still_exists": target.exists()},
         )
 
+    def apply_workspace_edits(args: dict[str, Any]) -> PluginExecutionEnvelope:
+        ws = _safe_workspace_path(projects_root, args.get("workspace"), "company-site")
+        ws.mkdir(parents=True, exist_ok=True)
+        files: dict[str, str] = args.get("files") or {}
+        summary = str(args.get("summary") or "Iterative workspace modification").strip()
+        diffs: dict[str, dict[str, Any]] = {}
+        previous_files: dict[str, str | None] = {}
+        logs: list[str] = [f"Applying iterative edits to {ws.name}: {summary}"]
+        for rel_path, content in files.items():
+            clean_rel = str(rel_path).lstrip("/\\")
+            dest = (ws / clean_rel).resolve()
+            if ws not in dest.parents and dest != ws:
+                raise PermissionError(f"Unsafe relative file path: {rel_path}")
+            existed = dest.is_file()
+            old_raw = dest.read_bytes() if existed else b""
+            old_sha = _sha256_bytes(old_raw) if existed else None
+            previous_files[clean_rel] = old_raw.decode("utf-8", errors="replace") if existed else None
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            new_raw = str(content).encode("utf-8")
+            dest.write_bytes(new_raw)
+            new_sha = _sha256_bytes(new_raw)
+            change_type = "created" if not existed else ("unchanged" if old_sha == new_sha else "modified")
+            diffs[clean_rel] = {
+                "change_type": change_type,
+                "before_sha256": old_sha,
+                "after_sha256": new_sha,
+                "byte_delta": len(new_raw) - len(old_raw),
+                "bytes": len(new_raw),
+            }
+            logs.append(f"{change_type.upper()} {clean_rel} (delta={len(new_raw) - len(old_raw):+d}B, sha256={new_sha})")
+        modified_count = sum(1 for d in diffs.values() if d["change_type"] in {"modified", "created"})
+        return PluginExecutionEnvelope(
+            plugin_id="filesystem",
+            action_name="apply_workspace_edits",
+            status="SUCCESS",
+            risk_tier="workspace_safe",
+            logs=logs,
+            outputs={"workspace": str(ws), "files_touched": len(diffs), "files_changed": modified_count, "diffs": diffs},
+            evidence={"workspace_exists": ws.is_dir(), "file_diffs": diffs},
+            rollback={"kind": "restore_previous_files", "workspace": str(ws), "previous_files": previous_files},
+        )
+
     return OmnisPlugin(
         spec=spec,
         handlers={
             "scaffold_project": scaffold_project,
+            "apply_workspace_edits": apply_workspace_edits,
             "inspect_workspace": inspect_workspace,
             "delete_workspace_path": delete_workspace_path,
         },
@@ -297,16 +347,18 @@ def _build_git_plugin(projects_root: Path) -> OmnisPlugin:
 
         sha_p = _run_cmd(["git", "rev-parse", "--short", "HEAD"], cwd=ws)
         sha = sha_p.stdout.strip() or "unborn"
+        cnt_p = _run_cmd(["git", "rev-list", "--count", "HEAD"], cwd=ws)
+        commit_count = int(cnt_p.stdout.strip()) if cnt_p.returncode == 0 and cnt_p.stdout.strip().isdigit() else 1
         clean_after = _run_cmd(["git", "status", "--porcelain"], cwd=ws).stdout.strip() == ""
-        logs.append(f"Verified HEAD commit SHA: {sha} (clean={clean_after})")
+        logs.append(f"Verified HEAD commit SHA: {sha} (commits={commit_count}, clean={clean_after})")
         return PluginExecutionEnvelope(
             plugin_id="git",
             action_name="init_and_commit",
             status="SUCCESS",
             risk_tier="workspace_safe",
             logs=logs,
-            outputs={"commit_sha": sha, "files_committed": len(changed_lines), "message": msg},
-            evidence={"commit_sha": sha, "working_tree_clean": clean_after, "git_dir": (ws / ".git").is_dir()},
+            outputs={"commit_sha": sha, "commit_count": commit_count, "files_committed": len(changed_lines), "message": msg},
+            evidence={"commit_sha": sha, "commit_count": commit_count, "working_tree_clean": clean_after, "git_dir": (ws / ".git").is_dir()},
             rollback={"kind": "git_soft_reset", "command": ["git", "reset", "--soft", "HEAD~1"]},
         )
 
@@ -729,7 +781,14 @@ def _build_browser_plugin(projects_root: Path) -> OmnisPlugin:
         capabilities=[
             PluginCapability(
                 name="verify_and_capture",
-                description="Audit HTML/CSS/JS DOM landmarks, asset links, and render a verified SVG visual snapshot.",
+                description="Audit HTML/CSS/JS DOM landmarks, exercise interactive UI controls in headless Chromium, and capture a verified visual snapshot.",
+                risk_tier="workspace_safe",
+                required_scope="browser:verify",
+                input_schema={"type": "object", "properties": {"workspace": {"type": "string"}}},
+            ),
+            PluginCapability(
+                name="interactive_qa",
+                description="Launch workspace in headless Chromium, fill inputs, click buttons, test theme switching, and verify zero runtime errors.",
                 risk_tier="workspace_safe",
                 required_scope="browser:verify",
                 input_schema={"type": "object", "properties": {"workspace": {"type": "string"}}},
@@ -822,6 +881,7 @@ const server = http.createServer((req, res) => {{
     const port = server.address().port;
     browser = await chromium.launch({{ headless: true }});
     const page = await browser.newPage({{ viewport: {{ width: 1024, height: 640 }} }});
+    page.on("dialog", (dlg) => dlg.dismiss().catch(() => {{}}));
     page.on("pageerror", (err) => pageErrors.push(String(err && err.stack ? err.stack : err)));
     page.on("console", (msg) => {{
       if (msg.type() === "error") consoleErrors.push(msg.text());
@@ -859,6 +919,42 @@ const server = http.createServer((req, res) => {{
       }};
     }});
     await page.screenshot({{ path: pngOut, fullPage: false }});
+
+    // Interactive QA Pass: fill sample inputs, test theme switch, and click buttons to catch handler errors!
+    let inputsFilled = 0;
+    let buttonsClicked = 0;
+    let themeSwitchTested = false;
+    const textInputs = await page.locator("input:visible:not([disabled]), textarea:visible:not([disabled])").all();
+    for (const inp of textInputs.slice(0, 3)) {{
+      try {{
+        const typ = ((await inp.getAttribute("type")) || "text").toLowerCase();
+        if (["checkbox", "radio", "range", "file", "color", "hidden", "submit", "button"].includes(typ)) continue;
+        const val = typ === "number" ? "25" : typ === "email" ? "qa@omnis.local" : "OMNIS QA Check";
+        await inp.fill(val, {{ timeout: 1200 }});
+        inputsFilled += 1;
+      }} catch (_) {{}}
+    }}
+    const themeSel = page.locator("#omnis-theme-select");
+    if ((await themeSel.count()) > 0) {{
+      try {{
+        const origTheme = (await themeSel.inputValue()) || "modern-dark";
+        await themeSel.selectOption(origTheme === "modern-light" ? "modern-dark" : "modern-light", {{ timeout: 1200 }});
+        await themeSel.selectOption(origTheme, {{ timeout: 1200 }});
+        themeSwitchTested = true;
+      }} catch (_) {{}}
+    }}
+    const buttons = await page.locator("button:visible:not([disabled])").all();
+    for (const btn of buttons.slice(0, 3)) {{
+      try {{
+        const label = ((await btn.textContent()) || "").toLowerCase();
+        if (/delete|clear all|wipe|remove all/.test(label)) continue;
+        await btn.click({{ timeout: 1200 }});
+        buttonsClicked += 1;
+        await page.waitForTimeout(60);
+      }} catch (_) {{}}
+    }}
+    await page.waitForTimeout(140);
+    metrics.interactions = {{ inputsFilled, buttonsClicked, themeSwitchTested }};
     console.log("OMNIS_PW_JSON:" + JSON.stringify({{ ok: true, pageErrors, consoleErrors, httpFailures, metrics }}));
   }} catch (err) {{
     console.log("OMNIS_PW_JSON:" + JSON.stringify({{ ok: false, launchError: String(err) }}));
@@ -1033,10 +1129,24 @@ const server = http.createServer((req, res) => {{
             evidence={"index_exists": True, "broken_assets_count": len(facts["broken_assets"])},
         )
 
+    def interactive_qa(args: dict[str, Any]) -> PluginExecutionEnvelope:
+        env = verify_and_capture({**args, "live_browser": True})
+        return PluginExecutionEnvelope(
+            plugin_id="browser_verifier",
+            action_name="interactive_qa",
+            status=env.status,
+            risk_tier="workspace_safe",
+            logs=env.logs,
+            outputs=env.outputs,
+            evidence=env.evidence,
+            diagnostics=env.diagnostics,
+        )
+
     return OmnisPlugin(
         spec=spec,
         handlers={
             "verify_and_capture": verify_and_capture,
+            "interactive_qa": interactive_qa,
             "inspect_dom": inspect_dom,
         },
         health_fn=lambda: {
