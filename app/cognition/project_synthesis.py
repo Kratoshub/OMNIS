@@ -156,6 +156,7 @@ class OmnisProjectSynthesisEngine:
         self._base_url = ollama_base_url.rstrip("/")
         self._timeout = timeout_seconds
         self._cached_models: list[str] | None = None
+        self._last_ollama_reachable: bool = False
 
     def available_models(self, force_refresh: bool = False) -> list[str]:
         if self._cached_models is not None and not force_refresh:
@@ -171,28 +172,141 @@ class OmnisProjectSynthesisEngine:
                 if isinstance(m, dict) and isinstance(m.get("name"), str)
             ]
             self._cached_models = names
+            self._last_ollama_reachable = True
             return names
         except Exception:  # noqa: BLE001
+            self._last_ollama_reachable = False
+            if force_refresh:
+                self._cached_models = []
             return []
 
+    @staticmethod
+    def is_embedding_model(name: str) -> bool:
+        low = name.strip().lower()
+        return any(
+            tok in low
+            for tok in ("embed", "bge-", "minilm", "e5-", "gte-", "jina-embeddings", "arctic-embed")
+        )
+
+    @staticmethod
+    def is_vision_model(name: str) -> bool:
+        low = name.strip().lower()
+        if OmnisProjectSynthesisEngine.is_embedding_model(low):
+            return False
+        return any(
+            tok in low
+            for tok in ("vision", "llava", "bakllava", "moondream", "minicpm-v", "qwen2-vl", "qwen2.5vl", "qwen2.5-vl", "pixtral", "internvl")
+        )
+
+    @staticmethod
+    def is_coding_model(name: str) -> bool:
+        low = name.strip().lower()
+        if OmnisProjectSynthesisEngine.is_embedding_model(low):
+            return False
+        return any(
+            tok in low
+            for tok in (
+                "coder",
+                "codestral",
+                "starcoder",
+                "codegemma",
+                "codellama",
+                "codeqwen",
+                "granite-code",
+                "devstral",
+                "magicoder",
+                "wizardcoder",
+                "yi-coder",
+            )
+        )
+
+    @staticmethod
+    def is_reasoning_model(name: str) -> bool:
+        low = name.strip().lower()
+        if OmnisProjectSynthesisEngine.is_embedding_model(low):
+            return False
+        if OmnisProjectSynthesisEngine.is_coding_model(low):
+            return True
+        return any(
+            tok in low
+            for tok in (
+                "deepseek-r1",
+                "qwq",
+                "llama3",
+                "llama-3",
+                "qwen2.5",
+                "qwen3",
+                "mistral",
+                "mixtral",
+                "gemma2",
+                "gemma3",
+                "phi3",
+                "phi4",
+                "command-r",
+                "gpt-oss",
+            )
+        )
+
+    def has_embedding_model(self, force_refresh: bool = False) -> bool:
+        return any(self.is_embedding_model(m) for m in self.available_models(force_refresh=force_refresh))
+
+    def has_coding_model(self, force_refresh: bool = False) -> bool:
+        return any(self.is_coding_model(m) for m in self.available_models(force_refresh=force_refresh))
+
+    def has_reasoning_model(self, force_refresh: bool = False) -> bool:
+        return any(self.is_reasoning_model(m) for m in self.available_models(force_refresh=force_refresh))
+
+    def has_vision_model(self, force_refresh: bool = False) -> bool:
+        return any(self.is_vision_model(m) for m in self.available_models(force_refresh=force_refresh))
+
+    def capabilities(self, force_refresh: bool = True) -> dict[str, Any]:
+        installed = self.available_models(force_refresh=force_refresh)
+        coding = [m for m in installed if self.is_coding_model(m)]
+        reasoning = [m for m in installed if self.is_reasoning_model(m)]
+        embedding = [m for m in installed if self.is_embedding_model(m)]
+        vision = [m for m in installed if self.is_vision_model(m)]
+        has_coding = len(coding) > 0
+        if has_coding:
+            reason = ""
+        elif not self._last_ollama_reachable:
+            reason = "Local Ollama runtime is not reachable at 127.0.0.1:11434."
+        elif embedding and not coding:
+            reason = (
+                f"Only embedding model(s) installed ({', '.join(embedding)}). "
+                "A local coding model (e.g. qwen2.5-coder:7b) is required for AI project synthesis."
+            )
+        else:
+            reason = "No local coding model is currently installed."
+        return {
+            "ollama_reachable": self._last_ollama_reachable,
+            "installed_models": installed,
+            "has_coding_model": has_coding,
+            "has_reasoning_model": len(reasoning) > 0,
+            "has_embedding_model": len(embedding) > 0,
+            "has_vision_model": len(vision) > 0,
+            "coding_models": coding,
+            "reasoning_models": reasoning,
+            "embedding_models": embedding,
+            "vision_models": vision,
+            "mode": "ai_synthesis" if has_coding else "offline_scaffold",
+            "reason": reason,
+        }
+
     def is_ollama_live(self) -> bool:
-        return len(self.available_models(force_refresh=True)) > 0
+        """Deprecated alias kept for compatibility; requires an actual coding model."""
+        return self.has_coding_model(force_refresh=True)
 
     def select_live_model(self, role: str) -> str:
-        """Pick the optimal locally installed model for speed + accuracy.
-
-        Uses fast VRAM-resident qwen2.5-coder:7b (~62 tok/s) for primary interactive synthesis
-        and escalates to qwen2.5-coder:14b / deepseek-r1:14b on deep surgical repair!
-        """
-        installed = self.available_models()
+        """Pick the optimal locally installed non-embedding model for speed + accuracy."""
+        installed = [m for m in self.available_models() if not self.is_embedding_model(m)]
         if not installed:
             return "qwen2.5-coder:7b"
 
         preferences_by_role: dict[str, list[str]] = {
             "architect": ["qwen2.5-coder:7b", "llama3.1:8b", "qwen2.5-coder:14b", "deepseek-r1:14b"],
-            "coder": ["qwen2.5-coder:7b", "qwen2.5-coder:14b", "deepseek-coder:latest", "llama3.1:8b"],
-            "repair": ["qwen2.5-coder:7b", "qwen2.5-coder:14b", "llama3.1:8b", "deepseek-coder:latest"],
-            "repair_escalated": ["qwen2.5-coder:7b", "qwen2.5-coder:14b", "llama3.1:8b", "deepseek-r1:14b"],
+            "coder": ["qwen2.5-coder:7b", "qwen2.5-coder:14b", "deepseek-coder:latest", "codestral:latest"],
+            "repair": ["qwen2.5-coder:7b", "qwen2.5-coder:14b", "deepseek-coder:latest", "llama3.1:8b"],
+            "repair_escalated": ["qwen2.5-coder:7b", "qwen2.5-coder:14b", "deepseek-r1:14b", "llama3.1:8b"],
         }
         prefs = preferences_by_role.get(role, preferences_by_role["coder"])
         for candidate in prefs:
@@ -202,7 +316,8 @@ class OmnisProjectSynthesisEngine:
             for inst in installed:
                 if inst.startswith(base):
                     return inst
-        return installed[0]
+        coding_only = [m for m in installed if self.is_coding_model(m)]
+        return coding_only[0] if coding_only else installed[0]
 
     def _call_ollama(
         self,

@@ -68,6 +68,28 @@ export interface OnboardingInitializeResponse {
   preset_tiers: string[];
 }
 
+export interface WorkflowCapabilitiesResponse {
+  ollama_reachable: boolean;
+  installed_models: string[];
+  has_coding_model: boolean;
+  has_reasoning_model: boolean;
+  has_embedding_model: boolean;
+  has_vision_model: boolean;
+  coding_models: string[];
+  reasoning_models: string[];
+  embedding_models: string[];
+  vision_models: string[];
+  mode: "ai_synthesis" | "offline_scaffold";
+  reason: string;
+  recommended_tier: string;
+  recommended_coding_model: string;
+  recommended_coding_size_gb: number;
+  estimated_storage_gb: number;
+  disk_free_gb: number;
+  banner_title: string;
+  banner_message: string;
+}
+
 export interface Project {
   id: string;
   path?: string;
@@ -435,6 +457,7 @@ export interface ApiClient {
   conversationEntities(): Promise<Json>;
   conversationEntityDossier(query: string): Promise<Json>;
   autonomousWorkflows(limit?: number): Promise<Json[]>;
+  workflowCapabilities?(): Promise<WorkflowCapabilitiesResponse>;
   startAutonomousWorkflow(objective: string, options?: { project_id?: string; run_async?: boolean }): Promise<Json>;
   getAutonomousWorkflow(workflowId: string): Promise<Json>;
   pauseAutonomousWorkflow(workflowId: string): Promise<Json>;
@@ -980,6 +1003,7 @@ export const api: ApiClient = {
   autonomousWorkflows: (limit = 20) => get<Json[]>(
     `/system/workflows?user_id=${encodeURIComponent(userId())}&limit=${limit}`,
   ),
+  workflowCapabilities: () => get<WorkflowCapabilitiesResponse>("/system/workflows/capabilities"),
   startAutonomousWorkflow: (objective, options = {}) => post<Json>("/system/workflows/start", {
     user_id: userId(), objective, ...options,
   }),

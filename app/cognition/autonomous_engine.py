@@ -26,11 +26,19 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, ClassVar
 
+from app.cognition.offline_scaffolds import (
+    detect_offline_domain,
+    write_offline_domain_scaffold,
+)
 from app.cognition.project_synthesis import OmnisProjectSynthesisEngine, _detect_domain_archetype
 from app.config import get_settings
+from app.hardware import (
+    detect_hardware_profile,
+    estimate_download_gb,
+    recommend_tier,
+    resolve_onboarding_models,
+)
 from app.omnis_ui import (
-    OMNIS_UI_SCRIPTS,
-    OMNIS_UI_STYLESHEET,
     provision_omnis_ui,
     select_theme_for_objective,
 )
@@ -212,7 +220,57 @@ class AutonomousExecutionEngine:
             return False
         if mode == "ollama":
             return True
-        return self._synthesis is not None and self._synthesis.is_ollama_live()
+        return self._synthesis is not None and self._synthesis.has_coding_model(force_refresh=True)
+
+    def get_workflow_capabilities(self) -> dict[str, Any]:
+        """Return truthful synthesis capabilities + recommended coding model install metadata."""
+        caps = (
+            self._synthesis.capabilities(force_refresh=True)
+            if self._synthesis is not None
+            else {
+                "ollama_reachable": False,
+                "installed_models": [],
+                "has_coding_model": False,
+                "has_reasoning_model": False,
+                "has_embedding_model": False,
+                "has_vision_model": False,
+                "coding_models": [],
+                "reasoning_models": [],
+                "embedding_models": [],
+                "vision_models": [],
+                "mode": "offline_scaffold",
+                "reason": "Project synthesis engine is unavailable.",
+            }
+        )
+        settings = get_settings()
+        profile = detect_hardware_profile()
+        installed_set = set(caps.get("installed_models") or [])
+        rec = recommend_tier(profile, installed_set, settings.embedding_model)
+        tier_models = resolve_onboarding_models(rec.recommended_tier, None, settings.embedding_model)
+        coding_model = tier_models.get("coding", "qwen2.5-coder:7b")
+        coding_size_gb = estimate_download_gb([coding_model])
+        return {
+            **caps,
+            "recommended_tier": rec.recommended_tier.value,
+            "recommended_coding_model": coding_model,
+            "recommended_coding_size_gb": coding_size_gb,
+            "estimated_storage_gb": round(coding_size_gb + 2.0, 1),
+            "disk_free_gb": profile.disk_free_gb,
+            "banner_title": (
+                "AI Synthesis Mode"
+                if caps["has_coding_model"]
+                else "Offline Project Generation Mode"
+            ),
+            "banner_message": (
+                f"Active local coding model: {caps['coding_models'][0]}"
+                if caps["has_coding_model"]
+                else (
+                    "No local coding model is currently installed. OMNIS is generating a "
+                    "deterministic scaffold using local templates rather than AI synthesis. "
+                    "Install a coding model to unlock intelligent project generation."
+                )
+            ),
+        }
 
     def is_iterative_modification(self, message: str) -> bool:
         text = message.strip()
@@ -311,6 +369,10 @@ class AutonomousExecutionEngine:
             else []
         )
         synthesis_blueprint: dict[str, Any] | None = None
+        generation_mode: str = str(wf.get("generation_mode") or "offline_scaffold")
+        ai_synthesis_active: bool = bool(wf.get("ai_synthesis_active", False))
+        scaffold_domain: str | None = wf.get("scaffold_domain")
+        provenance_notice: str = str(wf.get("synthesis_unavailable_reason") or "")
         live_preview_url: str | None = None
         live_screenshot_url: str | None = None
         resolved_project_name: str | None = None
@@ -326,6 +388,17 @@ class AutonomousExecutionEngine:
                     loaded = json.loads(arch_path.read_text(encoding="utf-8"))
                     if isinstance(loaded, dict) and "stage_1_objective" in loaded:
                         synthesis_blueprint = loaded
+                        generation_mode = "ai_synthesis"
+                        ai_synthesis_active = True
+                        provenance_notice = ""
+                    elif isinstance(loaded, dict) and loaded.get("generation_mode") == "offline_scaffold":
+                        generation_mode = "offline_scaffold"
+                        ai_synthesis_active = False
+                        scaffold_domain = str(loaded.get("domain") or scaffold_domain or "")
+                        provenance_notice = str(
+                            loaded.get("provenance_notice")
+                            or "Generated in Offline Scaffold Mode (deterministic local template)."
+                        )
                 index_file = proot / "index.html"
                 if index_file.exists():
                     live_preview_url = f"/system/projects/{proj.id}/preview/index.html"
@@ -357,6 +430,10 @@ class AutonomousExecutionEngine:
         return {
             **wf,
             "project_name": resolved_project_name or wf.get("subject"),
+            "generation_mode": generation_mode,
+            "ai_synthesis_active": ai_synthesis_active,
+            "scaffold_domain": scaffold_domain,
+            "provenance_notice": provenance_notice,
             "plugin_executions": plugin_runs,
             "synthesis_blueprint": synthesis_blueprint,
             "ui_pack": ui_pack_info,
@@ -416,236 +493,13 @@ class AutonomousExecutionEngine:
     # -------------------------------------------------------------------------
     @staticmethod
     def _write_project_artifacts(root: Path, project_name: str, objective: str, inject_initial_defect: bool = True) -> list[str]:
-        root.mkdir(parents=True, exist_ok=True)
-        (root / "scripts").mkdir(exist_ok=True)
-        (root / "tests").mkdir(exist_ok=True)
-        (root / "dist").mkdir(exist_ok=True)
-
-        arch = {
-            "project": project_name,
-            "objective": objective,
-            "components": ["HeroSection", "FeatureGrid", "PricingCalculator", "LeadCaptureCTA"],
-            "validation_gates": ["lint", "type_check", "build", "tests"],
-        }
-        (root / "architecture.json").write_text(json.dumps(arch, indent=2), encoding="utf-8")
-
-        ui_theme = select_theme_for_objective(objective, _detect_domain_archetype(objective))
-        vendor_scripts_html = "\n".join(f'  <script src="{s}"></script>' for s in OMNIS_UI_SCRIPTS)
-        html = f"""<!DOCTYPE html>
-<html lang="en" data-omnis-theme="{ui_theme}">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>{project_name} — Autonomous SaaS Platform</title>
-  <link rel="stylesheet" href="{OMNIS_UI_STYLESHEET}" />
-  <link rel="stylesheet" href="styles.css" />
-</head>
-<body>
-  <header class="site-header">
-    <nav aria-label="Main navigation">
-      <strong>{project_name}</strong>
-      <div class="nav-links">
-        <a href="#features">Features</a>
-        <a href="#pricing">Pricing</a>
-        <a href="#signup">Get Started</a>
-      </div>
-    </nav>
-  </header>
-  <main>
-    <section class="hero" id="hero">
-      <h1>Ship Faster with {project_name}</h1>
-      <p>Built autonomously by OMNIS for: {objective}</p>
-      <a class="cta-btn" href="#signup">Start Free Trial</a>
-    </section>
-    <section class="features" id="features">
-      <h2>Platform Capabilities</h2>
-      <div class="feature-grid">
-        <article><h3>Real-Time Telemetry</h3><p>Sub-second operational visibility across every workflow.</p></article>
-        <article><h3>Autonomous Self-Healing</h3><p>Automated lint, type, build, and test verification gates.</p></article>
-        <article><h3>Enterprise Security</h3><p>Zero-trust workspace isolation and human approval controls.</p></article>
-      </div>
-    </section>
-    <section class="pricing" id="pricing">
-      <h2>Transparent Pricing</h2>
-      <button id="billing-toggle" type="button" data-billing="monthly">Toggle Annual Billing (20% Off)</button>
-      <div class="pricing-grid">
-        <article class="tier"><h3>Starter</h3><p class="price" data-monthly="29">$29/mo</p></article>
-        <article class="tier featured"><h3>Pro</h3><p class="price" data-monthly="79">$79/mo</p></article>
-        <article class="tier"><h3>Enterprise</h3><p class="price" data-monthly="199">$199/mo</p></article>
-      </div>
-    </section>
-    <section class="signup" id="signup">
-      <h2>Launch Your Workspace</h2>
-      <form id="lead-form">
-        <label for="work-email">Work Email</label>
-        <input id="work-email" name="email" type="email" required placeholder="founder@company.io" />
-        <button type="submit">Request Instant Access</button>
-      </form>
-    </section>
-  </main>
-  <footer><small>&copy; 2026 {project_name}. Verified by OMNIS Autonomous Engine.</small></footer>
-{vendor_scripts_html}
-  <script src="app.js"></script>
-</body>
-</html>
-"""
-        (root / "index.html").write_text(html, encoding="utf-8")
-
-        css = """:root { --bg: #07111f; --card: #0e1d33; --accent: #38bdf8; --text: #f1f5f9; }
-* { box-sizing: border-box; margin: 0; padding: 0; }
-body { font-family: system-ui, sans-serif; background: var(--bg); color: var(--text); line-height: 1.6; }
-.site-header, main, footer { max-width: 1080px; margin: 0 auto; padding: 24px; }
-.hero { padding: 64px 0; text-align: center; }
-.feature-grid, .pricing-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 20px; margin-top: 20px; }
-.tier, .feature-grid article { background: var(--card); padding: 22px; border-radius: 12px; border: 1px solid rgba(56,189,248,0.25); }
-.cta-btn, button { background: var(--accent); color: #04101d; border: none; padding: 10px 18px; border-radius: 8px; font-weight: 700; cursor: pointer; }
-"""
-        (root / "styles.css").write_text(css, encoding="utf-8")
-
-        js = """window.OMNIS_ANNUAL_DISCOUNT = 0.20;
-function computeAnnualMonthlyEquivalent(monthlyPrice) {
-  return Math.round(monthlyPrice * (1 - window.OMNIS_ANNUAL_DISCOUNT));
-}
-document.getElementById('billing-toggle')?.addEventListener('click', function (ev) {
-  const btn = ev.currentTarget;
-  const isAnnual = btn.getAttribute('data-billing') !== 'annual';
-  btn.setAttribute('data-billing', isAnnual ? 'annual' : 'monthly');
-  document.querySelectorAll('.price').forEach((el) => {
-    const base = Number(el.getAttribute('data-monthly') || 0);
-    el.textContent = isAnnual ? `$${computeAnnualMonthlyEquivalent(base)}/mo (billed annually)` : `$${base}/mo`;
-  });
-});
-"""
-        (root / "app.js").write_text(js, encoding="utf-8")
-
-        # Pricing contract module checked by type_check & unit tests.
-        # Pass 1 intentionally leaves ANNUAL_DISCOUNT uninitialized (None) if inject_initial_defect=True
-        # so Stage 4 (Testing) genuinely catches a real subprocess failure and Stage 5 (Repair) heals it!
-        discount_literal = "None" if inject_initial_defect else "0.20"
-        pricing_py = f'''"""Pricing & lead validation contract for {project_name}."""
-
-ANNUAL_DISCOUNT: float = {discount_literal}  # repaired to 0.20 by OMNIS Self-Healing Engine
-
-
-def calculate_annual_monthly_price(monthly_usd: float) -> int:
-    if not isinstance(ANNUAL_DISCOUNT, (int, float)):
-        raise TypeError("ANNUAL_DISCOUNT must be a numeric float ratio (e.g. 0.20), got None")
-    if monthly_usd < 0:
-        raise ValueError("monthly_usd must be non-negative")
-    return round(monthly_usd * (1.0 - float(ANNUAL_DISCOUNT)))
-
-
-def validate_lead_email(email: str) -> bool:
-    cleaned = email.strip()
-    return "@" in cleaned and "." in cleaned.split("@")[-1]
-'''
-        (root / "pricing_engine.py").write_text(pricing_py, encoding="utf-8")
-
-        validator_py = '''"""Real CLI gate runner for lint, type_check, and build."""
-import argparse
-import hashlib
-import json
-import sys
-from pathlib import Path
-
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
-
-
-def run_lint() -> int:
-    for req in ("index.html", "styles.css", "app.js", "pricing_engine.py"):
-        p = ROOT / req
-        if not p.exists() or p.stat().st_size == 0:
-            print(f"LINT_ERROR: missing or empty {req}", file=sys.stderr)
-            return 1
-    html = (ROOT / "index.html").read_text(encoding="utf-8")
-    for tag in ("<header", "<main>", "<section", "<form", "</html>"):
-        if tag not in html:
-            print(f"LINT_ERROR: missing required semantic landmark {tag}", file=sys.stderr)
-            return 1
-    print("LINT_OK: HTML landmarks, CSS rules, JS handlers, and Python modules verified.")
-    return 0
-
-
-def run_type_check() -> int:
-    import pricing_engine
-
-    if not isinstance(pricing_engine.ANNUAL_DISCOUNT, float):
-        print(
-            f"TYPE_ERROR: pricing_engine.ANNUAL_DISCOUNT expected float, got {type(pricing_engine.ANNUAL_DISCOUNT).__name__}",
-            file=sys.stderr,
+        written_files, _domain = write_offline_domain_scaffold(
+            root,
+            project_name,
+            objective,
+            inject_initial_defect=inject_initial_defect,
         )
-        return 1
-    res = pricing_engine.calculate_annual_monthly_price(100.0)
-    if not isinstance(res, int):
-        print("TYPE_ERROR: calculate_annual_monthly_price must return int", file=sys.stderr)
-        return 1
-    print("TYPE_CHECK_OK: All pricing & lead contracts satisfy strict type invariants.")
-    return 0
-
-
-def run_build() -> int:
-    dist = ROOT / "dist"
-    dist.mkdir(exist_ok=True)
-    manifest = {}
-    for rel in ("index.html", "styles.css", "app.js", "pricing_engine.py"):
-        raw = (ROOT / rel).read_bytes()
-        manifest[rel] = {"bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest()[:16]}
-    (dist / "bundle-manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-    print("BUILD_OK: Generated dist/bundle-manifest.json")
-    return 0
-
-
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--gate", required=True, choices=["lint", "type_check", "build"])
-    args = parser.parse_args()
-    rc = {"lint": run_lint, "type_check": run_type_check, "build": run_build}[args.gate]()
-    raise SystemExit(rc)
-'''
-        (root / "scripts" / "validate_gates.py").write_text(validator_py, encoding="utf-8")
-
-        test_py = '''import unittest
-from pathlib import Path
-import sys
-
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
-
-import pricing_engine  # noqa: E402
-
-
-class TestAutonomousSaaSApp(unittest.TestCase):
-    def test_landing_page_sections_present(self) -> None:
-        html = (ROOT / "index.html").read_text(encoding="utf-8")
-        self.assertIn("id=\\"hero\\"", html)
-        self.assertIn("id=\\"features\\"", html)
-        self.assertIn("id=\\"pricing\\"", html)
-        self.assertIn("id=\\"lead-form\\"", html)
-
-    def test_annual_pricing_discount_calculation(self) -> None:
-        self.assertEqual(pricing_engine.calculate_annual_monthly_price(100), 80)
-        self.assertEqual(pricing_engine.calculate_annual_monthly_price(79), 63)
-
-    def test_lead_email_validation(self) -> None:
-        self.assertTrue(pricing_engine.validate_lead_email("cto@acme.io"))
-        self.assertFalse(pricing_engine.validate_lead_email("invalid-email"))
-
-
-if __name__ == "__main__":
-    unittest.main()
-'''
-        (root / "tests" / "test_autonomous_app.py").write_text(test_py, encoding="utf-8")
-
-        return [
-            "architecture.json",
-            "index.html",
-            "styles.css",
-            "app.js",
-            "pricing_engine.py",
-            "scripts/validate_gates.py",
-            "tests/test_autonomous_app.py",
-        ]
+        return written_files
 
     def _run_validation_suite(
         self,
@@ -749,6 +603,19 @@ if __name__ == "__main__":
                     f"Attempt {attempt}: Initialized pricing_engine.ANNUAL_DISCOUNT = 0.20 "
                     "to satisfy float type invariant and annual billing unit test."
                 )
+        domain_target = root / "domain_engine.py"
+        if domain_target.exists():
+            content = domain_target.read_text(encoding="utf-8")
+            if "MAX_ITEMS_LIMIT: int = None" in content:
+                repaired = content.replace(
+                    "MAX_ITEMS_LIMIT: int = None",
+                    "MAX_ITEMS_LIMIT: int = 100  # auto-repaired",
+                )
+                domain_target.write_text(repaired, encoding="utf-8")
+                return (
+                    f"Attempt {attempt}: Initialized domain_engine.MAX_ITEMS_LIMIT = 100 "
+                    "to satisfy integer type invariant and domain scaffold unit test."
+                )
         return f"Attempt {attempt}: Normalized workspace contracts for {[f['gate'] for f in failures]}."
 
     # -------------------------------------------------------------------------
@@ -781,6 +648,15 @@ if __name__ == "__main__":
             project_name = self._extract_project_name(objective)
             is_iterative = False
         use_live_synthesis = self._should_use_live_synthesis(synthesis_mode)
+        offline_domain = None if use_live_synthesis else detect_offline_domain(objective)
+        synthesis_unavailable_reason = (
+            ""
+            if use_live_synthesis
+            else (
+                "AI synthesis unavailable — running in Offline Scaffold Mode "
+                "(deterministic local template; no local coding model active)."
+            )
+        )
         initial_eta = self._estimate_remaining_seconds(set())
         if use_live_synthesis:
             initial_eta = max(initial_eta, 45.0)
@@ -813,6 +689,10 @@ if __name__ == "__main__":
             "objective": objective.strip(),
             "subject": project_name,
             "is_iterative": is_iterative,
+            "generation_mode": "ai_synthesis" if use_live_synthesis else "offline_scaffold",
+            "ai_synthesis_active": use_live_synthesis,
+            "scaffold_domain": offline_domain,
+            "synthesis_unavailable_reason": synthesis_unavailable_reason,
             "risk_tier": risk_tier,
             "state": "RUNNING",
             "current_stage": "Planning",

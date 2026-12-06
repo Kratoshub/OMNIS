@@ -1,5 +1,11 @@
-import { FormEvent, useCallback, useEffect, useState } from "react";
-import { api, apiBaseUrl } from "../api/client";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import {
+  api,
+  apiBaseUrl,
+  type Json,
+  type ModelDownloadJobRecord,
+  type WorkflowCapabilitiesResponse,
+} from "../api/client";
 import { EmptyState, PageHeader, StatCard } from "../components/Shell";
 import { AutonomousWorkflowCard } from "../components/AutonomousWorkflowCard";
 import { useAppStore } from "../state/app-store";
@@ -19,9 +25,23 @@ function navigateRoute(to: string) {
 export function WorkflowCenterPage() {
   const { projects, activeProjectId, eventCursor, setActiveProject, refresh } = useAppStore();
   const [workflows, setWorkflows] = useState<Rec[]>([]);
+  const [capabilities, setCapabilities] = useState<WorkflowCapabilitiesResponse | null>(null);
+  const [installingModels, setInstallingModels] = useState(false);
+  const [installJobs, setInstallJobs] = useState<ModelDownloadJobRecord[]>([]);
+  const [installNotice, setInstallNotice] = useState("");
+  const installAbortRef = useRef<AbortController | null>(null);
   const [objective, setObjective] = useState("");
   const [launching, setLaunching] = useState(false);
   const [error, setError] = useState("");
+
+  const loadCapabilities = useCallback(async () => {
+    try {
+      const caps = await api.workflowCapabilities?.();
+      if (caps) setCapabilities(caps);
+    } catch {
+      /* keep page usable */
+    }
+  }, []);
 
   const load = useCallback(async () => {
     try {
@@ -34,7 +54,8 @@ export function WorkflowCenterPage() {
 
   useEffect(() => {
     void load();
-  }, [load, eventCursor, projects.length]);
+    void loadCapabilities();
+  }, [load, loadCapabilities, eventCursor, projects.length]);
 
   useEffect(() => {
     const pollTimer = window.setInterval(() => {
@@ -79,17 +100,128 @@ export function WorkflowCenterPage() {
   const totalFixed = workflows.reduce((acc, w) => acc + Number(w.errors_fixed ?? 0), 0);
   const activeCount = workflows.filter((w) => w.state === "RUNNING" || w.state === "AWAITING_APPROVAL").length;
 
+  const startRecommendedModelInstall = async () => {
+    if (!capabilities || installingModels) return;
+    setInstallingModels(true);
+    setInstallNotice("");
+    setError("");
+    const controller = new AbortController();
+    installAbortRef.current = controller;
+    try {
+      await api.streamOnboardingModelInstall(
+        capabilities.recommended_tier || "standard",
+        undefined,
+        (event: Json) => {
+          const job = event.job as ModelDownloadJobRecord | undefined;
+          if (job && job.model_name) {
+            setInstallJobs((current) => {
+              const idx = current.findIndex((j) => j.model_name === job.model_name);
+              if (idx >= 0) {
+                const next = [...current];
+                next[idx] = job;
+                return next;
+              }
+              return [...current, job];
+            });
+          }
+          if (event.event_type === "complete" && event.all_succeeded === true) {
+            setInstallNotice("Recommended local coding model installed. AI Synthesis Mode is now unlocked.");
+          }
+        },
+        controller.signal,
+      );
+      await loadCapabilities();
+    } catch (err) {
+      if (!(err instanceof DOMException && err.name === "AbortError")) {
+        setError(err instanceof Error ? err.message : "Failed to install recommended models.");
+      }
+    } finally {
+      installAbortRef.current = null;
+      setInstallingModels(false);
+    }
+  };
+
   return (
     <div className="page workflow-center-page">
       <PageHeader
         eyebrow="NIYANTRAKA · AUTONOMOUS ENGINE"
         title="Workflow Progress Center"
         action={
-          <button type="button" className="secondary-button" onClick={() => navigateRoute("/projects")}>
-            Open Projects ({projects.length}) →
-          </button>
+          <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+            {capabilities && (
+              <span
+                className={`tag ${capabilities.has_coding_model ? "" : "amber"}`}
+                data-testid="workflow-center-mode-badge"
+              >
+                {capabilities.has_coding_model ? "AI Synthesis Mode" : "Offline Scaffold Mode"}
+              </span>
+            )}
+            <button type="button" className="secondary-button" onClick={() => navigateRoute("/projects")}>
+              Open Projects ({projects.length}) →
+            </button>
+          </div>
         }
       />
+
+      {capabilities && !capabilities.has_coding_model && (
+        <section
+          className="notice"
+          role="status"
+          data-testid="offline-workflow-banner"
+          style={{ display: "grid", gap: 10 }}
+        >
+          <div>
+            <strong>⚠ Offline Project Generation Mode</strong>
+            <p style={{ margin: "6px 0 4px" }}>
+              No local coding model is currently installed. OMNIS is generating a deterministic
+              scaffold using local templates rather than AI synthesis. Install a coding model to
+              unlock intelligent project generation.
+            </p>
+            <small className="muted">
+              Recommended model: <code>{capabilities.recommended_coding_model}</code> · Download
+              size: ~{capabilities.recommended_coding_size_gb.toFixed(1)} GB · Estimated storage:{" "}
+              ~{capabilities.estimated_storage_gb.toFixed(1)} GB ({capabilities.disk_free_gb.toFixed(1)} GB free)
+            </small>
+          </div>
+          {installNotice && <strong>{installNotice}</strong>}
+          {installJobs.length > 0 && (
+            <div style={{ display: "grid", gap: 6 }}>
+              {installJobs.map((job) => (
+                <div key={job.model_name} style={{ fontSize: 12 }}>
+                  <code>{job.model_name}</code> — {job.status} ({Math.round(job.percent || 0)}%) · {job.status_detail}
+                </div>
+              ))}
+            </div>
+          )}
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+            {capabilities.ollama_reachable ? (
+              <button
+                type="button"
+                className="primary-button"
+                disabled={installingModels}
+                onClick={() => void startRecommendedModelInstall()}
+              >
+                {installingModels ? "Installing Recommended Models…" : "Install Recommended Models"}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="primary-button"
+                onClick={() => navigateRoute("/setup")}
+              >
+                Install Ollama &amp; Recommended Models →
+              </button>
+            )}
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={() => void loadCapabilities()}
+            >
+              Re-check Local Models
+            </button>
+          </div>
+        </section>
+      )}
 
       <div className="stats-grid">
         <StatCard label="Total Workflows" value={workflows.length} detail={`${projects.length} registered workspace(s)`} />

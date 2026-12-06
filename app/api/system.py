@@ -817,6 +817,11 @@ def dismiss_proactive_chat_observation(
 
 
 # --- Autonomous Software Execution Engine & Workflow Progress Center ---
+@router.get("/workflows/capabilities")
+def get_autonomous_workflow_capabilities(request: Request) -> dict:
+    return request.app.state.autonomous_engine.get_workflow_capabilities()
+
+
 @router.get("/workflows")
 def list_autonomous_workflows(
     request: Request, user_id: str = "desktop-user", limit: int = 20,

@@ -56,6 +56,12 @@ export function AutonomousWorkflowCard({
   const interfaceContract = synthesisBlueprint ? asRec(synthesisBlueprint.interface_contract) : null;
   const uiPack = wf.ui_pack && typeof wf.ui_pack === "object" ? asRec(wf.ui_pack) : null;
   const activeUiTheme = String(uiPack?.theme ?? stage2Arch?.ui_theme ?? "");
+  const generationMode = String(
+    wf.generation_mode ?? (synthesisBlueprint ? "ai_synthesis" : "offline_scaffold"),
+  );
+  const aiSynthesisActive = generationMode === "ai_synthesis";
+  const scaffoldDomain = wf.scaffold_domain ? String(wf.scaffold_domain) : "";
+  const provenanceNotice = wf.provenance_notice ? String(wf.provenance_notice) : "";
   const livePreviewUrl = typeof wf.live_preview_url === "string" && wf.live_preview_url
     ? `${apiBaseUrl}${wf.live_preview_url}`
     : "";
@@ -92,7 +98,23 @@ export function AutonomousWorkflowCard({
     <section className="awf-card" aria-label="Workflow Progress Center">
       <div className="awf-header">
         <div>
-          <span className="eyebrow">AUTONOMOUS EXECUTION ENGINE{projectName ? ` · WORKSPACE: ${projectName.toUpperCase()}` : ""}</span>
+          <span className="eyebrow">
+            AUTONOMOUS EXECUTION ENGINE{projectName ? ` · WORKSPACE: ${projectName.toUpperCase()}` : ""}
+          </span>
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 6 }}>
+            <span
+              className={`tag ${aiSynthesisActive ? "" : "amber"}`}
+              data-testid="workflow-generation-mode"
+              title={provenanceNotice || "Live local coding model synthesis"}
+            >
+              {aiSynthesisActive
+                ? "AI Synthesis Mode"
+                : `Offline Scaffold Mode${scaffoldDomain ? ` · ${scaffoldDomain.replace(/_/g, " ")}` : ""}`}
+            </span>
+            {!aiSynthesisActive && (
+              <small className="muted">Deterministic local template (no coding model active)</small>
+            )}
+          </div>
           <h3>{objective}</h3>
         </div>
         <div className="awf-header-right">
