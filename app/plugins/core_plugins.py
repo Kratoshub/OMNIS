@@ -1049,12 +1049,13 @@ const server = http.createServer((req, res) => {{
                 if png_path.exists():
                     live_png_rel = "dist/live-preview.png"
 
+        safe_title = re.sub(r"[<>&\"']", "", facts["title"])[:48]
         headline = re.sub(r"[<>&\"']", "", (facts["h1"][0] if facts["h1"] else facts["title"]))[:56]
         sections_txt = re.sub(r"[<>&\"']", "", " · ".join(facts["h2"][:3]) or "Interactive Application · Verified DOM")
         svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="800" height="450" viewBox="0 0 800 450">
   <rect width="800" height="450" fill="#07111f"/>
   <rect x="28" y="24" width="744" height="52" rx="10" fill="#0e1d33" stroke="#38bdf8" stroke-opacity="0.4"/>
-  <text x="52" y="56" fill="#f8fafc" font-family="system-ui,sans-serif" font-size="18" font-weight="700">{re.sub(r'[<>&\"\\\']', '', facts['title'])[:48]}</text>
+  <text x="52" y="56" fill="#f8fafc" font-family="system-ui,sans-serif" font-size="18" font-weight="700">{safe_title}</text>
   <text x="610" y="55" fill="#34d399" font-family="system-ui,sans-serif" font-size="13" font-weight="700">VERIFIED RENDER</text>
   <rect x="28" y="96" width="744" height="190" rx="14" fill="#0b192c" stroke="#38bdf8" stroke-opacity="0.25"/>
   <text x="56" y="158" fill="#f1f5f9" font-family="system-ui,sans-serif" font-size="28" font-weight="800">{headline}</text>
