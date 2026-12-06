@@ -36,6 +36,8 @@ async def system_profile(request: Request) -> dict:
     settings = get_settings()
     hardware = detect_hardware()
     recommended = select_tier(hardware)
+    legacy_tiers = (ModelTier.LITE, ModelTier.STANDARD, ModelTier.PLUS)
+    legacy_recommended = recommended if recommended in legacy_tiers else ModelTier.PLUS
 
     provider = request.app.state.model_provider
     installed: set[str] = set()
@@ -59,7 +61,7 @@ async def system_profile(request: Request) -> dict:
     }
     return {
         "hardware": asdict(hardware),
-        "recommended_tier": recommended.value,
+        "recommended_tier": legacy_recommended.value,
         "configured_tier": settings.model_tier,
         "tiers": {
             tier.value: {
@@ -67,7 +69,7 @@ async def system_profile(request: Request) -> dict:
                 "missing": models_to_pull(tier, installed, settings.embedding_model)
                 if ollama_reachable else [],
             }
-            for tier in ModelTier
+            for tier in legacy_tiers
         },
         "ollama": {"reachable": ollama_reachable, "base_url": settings.ollama_base_url},
         "active_models": active_models,
@@ -1180,3 +1182,155 @@ def invoke_omnis_plugin_action(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+
+# ---------------------------------------------------------------------------
+# First-Run Onboarding Flow (Owner-first, local-first, real-progress NDJSON)
+# ---------------------------------------------------------------------------
+
+
+def _ndjson_stream(events):
+    import json
+
+    for event in events:
+        yield json.dumps(event) + "\n"
+
+
+@router.get("/onboarding/status")
+def get_onboarding_status(
+    request: Request, user_id: str = "desktop-user",
+) -> dict:
+    return request.app.state.onboarding_service.get_status(user_id)
+
+
+@router.put("/onboarding/owner")
+def save_onboarding_owner(request: Request, payload: dict) -> dict:
+    from fastapi import HTTPException
+
+    user_id = str(payload.get("user_id", "desktop-user"))
+    try:
+        return request.app.state.onboarding_service.save_owner_profile(
+            user_id,
+            display_name=str(payload.get("display_name", "")),
+            primary_role=str(payload.get("primary_role", "general")),
+            communication_style=str(payload.get("communication_style", "balanced")),
+            preferred_title=str(payload.get("preferred_title", "")),
+            primary_focus=str(payload.get("primary_focus", "")),
+            timezone=str(payload.get("timezone", "")),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/onboarding/scan")
+def stream_onboarding_hardware_scan(
+    request: Request, payload: dict | None = None,
+):
+    from fastapi.responses import StreamingResponse
+
+    body = payload or {}
+    user_id = str(body.get("user_id", "desktop-user"))
+    events = request.app.state.onboarding_service.stream_hardware_scan(user_id)
+    return StreamingResponse(
+        _ndjson_stream(events),
+        media_type="application/x-ndjson",
+        headers={"Cache-Control": "no-cache"},
+    )
+
+
+@router.post("/onboarding/models/install")
+def stream_onboarding_model_install(request: Request, payload: dict):
+    from fastapi import HTTPException
+    from fastapi.responses import StreamingResponse
+
+    user_id = str(payload.get("user_id", "desktop-user"))
+    tier = str(payload.get("tier", "standard"))
+    custom_models = payload.get("custom_models")
+    if custom_models is not None and not isinstance(custom_models, dict):
+        raise HTTPException(status_code=400, detail="custom_models must be an object")
+
+    gen = request.app.state.onboarding_service.stream_install_models(
+        user_id,
+        tier=tier,
+        custom_models=custom_models,
+    )
+    # Prime generator once so upfront tier/tag validation errors return HTTP 400
+    try:
+        first_event = next(gen)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except StopIteration:
+        first_event = None
+
+    def _chained():
+        if first_event is not None:
+            yield first_event
+        yield from gen
+
+    return StreamingResponse(
+        _ndjson_stream(_chained()),
+        media_type="application/x-ndjson",
+        headers={"Cache-Control": "no-cache"},
+    )
+
+
+@router.post("/onboarding/models/cancel")
+def cancel_onboarding_model_install(
+    request: Request, payload: dict | None = None,
+) -> dict:
+    body = payload or {}
+    user_id = str(body.get("user_id", "desktop-user"))
+    model_name = body.get("model_name")
+    return request.app.state.onboarding_service.cancel_model_install(
+        user_id,
+        model_name=str(model_name) if model_name else None,
+    )
+
+
+@router.post("/onboarding/models/retry")
+def stream_onboarding_model_retry(
+    request: Request, payload: dict | None = None,
+):
+    from fastapi.responses import StreamingResponse
+
+    body = payload or {}
+    user_id = str(body.get("user_id", "desktop-user"))
+    model_name = body.get("model_name")
+    events = request.app.state.onboarding_service.stream_retry_models(
+        user_id,
+        model_name=str(model_name) if model_name else None,
+    )
+    return StreamingResponse(
+        _ndjson_stream(events),
+        media_type="application/x-ndjson",
+        headers={"Cache-Control": "no-cache"},
+    )
+
+
+@router.post("/onboarding/initialize")
+def initialize_onboarding_workspace(
+    request: Request, payload: dict | None = None,
+) -> dict:
+    from fastapi import HTTPException
+
+    body = payload or {}
+    user_id = str(body.get("user_id", "desktop-user"))
+    selected_tier = body.get("selected_tier")
+    custom_models = body.get("custom_models")
+    if custom_models is not None and not isinstance(custom_models, dict):
+        raise HTTPException(status_code=400, detail="custom_models must be an object")
+    try:
+        return request.app.state.onboarding_service.initialize_workspace(
+            user_id,
+            selected_tier=str(selected_tier) if selected_tier else None,
+            custom_models=custom_models,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/onboarding/skip")
+def skip_onboarding(request: Request, payload: dict | None = None) -> dict:
+    body = payload or {}
+    user_id = str(body.get("user_id", "desktop-user"))
+    return request.app.state.onboarding_service.skip(user_id)

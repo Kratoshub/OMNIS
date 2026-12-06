@@ -91,6 +91,7 @@ from app.memory.service import MemoryService
 from app.missions import MissionService
 from app.mutations.repositories import SQLiteChangeSetRepository
 from app.mutations.service import FileMutationService
+from app.onboarding import OllamaModelInstaller, OnboardingService
 from app.orchestration import MultiAgentOrchestrationService
 from app.planning.repositories import SQLitePlanRepository
 from app.planning.service import PlanExecutionService, PlanningService
@@ -220,6 +221,13 @@ async def lifespan(app: FastAPI):
         raise ValueError(f"unsupported memory vector backend: {settings.memory_vector_backend}")
     app.state.memory_service = MemoryService(SQLiteMemoryRepository(database), vector_store)
     app.state.personal_profile = PersonalProfileService(app.state.memory_service)
+    app.state.onboarding_service = OnboardingService(
+        database=database,
+        installer=OllamaModelInstaller(database, settings.ollama_base_url),
+        personal_profile=app.state.personal_profile,
+        memory_service=app.state.memory_service,
+        embedding_model=settings.embedding_model,
+    )
     app.state.proactive_nudges = ProactiveNudgeService(database, app.state.mission_service)
     app.state.hybrid_online = HybridOnlineService()
     app.state.project_service = ProjectService(
