@@ -19,3 +19,17 @@
   - `py -3.11 -m pytest tests/test_phase4_projects.py tests/test_omnis_ui_pack.py -q` → **PASS** (8 passed, 0 failed)
   - `.venv\Scripts\python.exe -m pytest tests/test_phase4_projects.py tests/test_omnis_ui_pack.py -q` → **PASS** (8 passed, 0 failed)
 - **Regressions:** None.
+
+---
+
+## Step 2: Backend Failures
+
+- **Status:** PASS (GREEN)
+- **Changes:**
+  - `app/intelligence/services.py`: Updated `StaticModelRegistry.__init__` to merge `specialties` and `capabilities` when multiple role settings share the same Ollama model name (e.g., `llama3.1:8b`), preventing `KeyError: TaskCategory.MEMORY_CLASSIFICATION` on runtime execution.
+  - `app/runtime/services.py`: Guarded optional post-verification summary prose in `ExecutionSupervisor.execute` against offline `(httpx.HTTPError, RuntimeError)` so verified completed coding runs retain their deterministic completion summary instead of entering `REPAIR_REQUIRED`.
+  - `tests/autonomous_workflow_acceptance_support.py`: Isolated `acceptance_harness` from `_autonomous_engine` short-circuiting so all 5 approval-gated `WorkflowReadiness + OmnisRuntime` acceptance scenarios (`portfolio`, `todo`, `blog`, `dashboard`, `rest-api`) exercise their intended staged-approval pipeline.
+- **Verification Results:**
+  - Targeted 7 failures: `.venv\Scripts\python.exe -m pytest -k "test_runtime_execute_route_requires_approval or test_runtime_tick_route_prepares_and_executes_sessions or test_autonomous_build_workflows" -q` → **PASS** (7 passed, 0 failed in 4.76s)
+  - Full backend suite: `.venv\Scripts\python.exe -m pytest -q` → **PASS** (**426 passed, 0 failed**, 1 warning in 149.30s)
+- **Regressions:** None.

@@ -21,8 +21,24 @@ logger = logging.getLogger("omnis.intelligence")
 
 class StaticModelRegistry:
     def __init__(self, models: list[ModelDefinition]):
-        self._models = {model.name: model for model in models}
-        self._availability = {model.name: True for model in models}
+        merged: dict[str, ModelDefinition] = {}
+        for model in models:
+            existing = merged.get(model.name)
+            if existing is None:
+                merged[model.name] = model
+            else:
+                merged[model.name] = ModelDefinition(
+                    name=model.name,
+                    specialties=tuple(dict.fromkeys(existing.specialties + model.specialties)),
+                    enabled=existing.enabled or model.enabled,
+                    estimated_cost_per_1k_tokens=max(
+                        existing.estimated_cost_per_1k_tokens,
+                        model.estimated_cost_per_1k_tokens,
+                    ),
+                    capabilities=tuple(dict.fromkeys(existing.capabilities + model.capabilities)),
+                )
+        self._models = merged
+        self._availability = {name: True for name in self._models}
 
     def get(self, model: str) -> ModelDefinition:
         return self._models[model]

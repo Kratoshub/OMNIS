@@ -4,6 +4,8 @@ from uuid import uuid4
 from app.coding.generation import CodeGenerationService, GeneratedProject
 from app.coding.models import CodingSessionState
 from app.coding.services import CodingAgent
+import httpx
+
 from app.domain.services import AuthorizationService
 from app.intelligence.models import TaskCategory
 from app.projects.service import ProjectService
@@ -208,20 +210,23 @@ class ExecutionSupervisor:
                     verifying, "coding workflow verification failed",
                 )
             summary = f"Completed runtime goal '{session.goal}'."
-            if self._orchestrator is not None:
-                collaboration = self._orchestrator.collaborate(
-                    f"Summarize this completed runtime goal and verification result in one concise paragraph.\n"
-                    f"Goal: {session.goal}\nVerification: {result}",
-                    TaskCategory.EXECUTION_SUMMARY,
-                )
-                summary = collaboration.response
-            elif self._intelligence is not None:
-                inference = self._intelligence.infer(
-                    f"Summarize this completed runtime goal and verification result in one concise paragraph.\n"
-                    f"Goal: {session.goal}\nVerification: {result}",
-                    TaskCategory.EXECUTION_SUMMARY,
-                )
-                summary = inference.text
+            try:
+                if self._orchestrator is not None:
+                    collaboration = self._orchestrator.collaborate(
+                        f"Summarize this completed runtime goal and verification result in one concise paragraph.\n"
+                        f"Goal: {session.goal}\nVerification: {result}",
+                        TaskCategory.EXECUTION_SUMMARY,
+                    )
+                    summary = collaboration.response
+                elif self._intelligence is not None:
+                    inference = self._intelligence.infer(
+                        f"Summarize this completed runtime goal and verification result in one concise paragraph.\n"
+                        f"Goal: {session.goal}\nVerification: {result}",
+                        TaskCategory.EXECUTION_SUMMARY,
+                    )
+                    summary = inference.text
+            except (httpx.HTTPError, RuntimeError):
+                pass
             return self._repository.update(
                 runtime_id, user_id, RuntimeState.COMPLETED, summary=summary,
             )

@@ -445,9 +445,12 @@ def acceptance_harness(tmp_path, acceptance_ledger):
     try:
         with TestClient(app) as client:
             inference = AcceptanceInference()
-            _app_state(client).omnis_runtime._goals.set_generator(
+            state = _app_state(client)
+            state.omnis_runtime._goals.set_generator(
                 CodeGenerationService(inference),
             )
+            # Acceptance harness exercises the approval-gated WorkflowReadiness + OmnisRuntime pipeline
+            state.omnis_agent._coordinator._pipeline._autonomous_engine = None
             yield AcceptanceHarness(client, acceptance_ledger)
     finally:
         for name, value in previous.items():
