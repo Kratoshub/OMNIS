@@ -172,7 +172,7 @@ class OmnisPluginRegistry:
         if self._events is not None and hasattr(self._events, "publish"):
             try:
                 self._events.publish(event_type, payload)
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001, S110
                 pass
 
     def register(self, plugin: OmnisPlugin) -> None:
@@ -217,7 +217,7 @@ class OmnisPluginRegistry:
                     ),
                     handlers=mcp_handlers,
                 )
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001, S110
                 pass
 
     def list_plugins(self, *, include_health: bool = True) -> list[dict[str, Any]]:
@@ -271,7 +271,7 @@ class OmnisPluginRegistry:
         if self._mcp is not None and enabled is not None:
             try:
                 self._mcp.set_enabled(f"plugin.{plugin_id}", enabled)
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001, S110
                 pass
         updated = self.get_plugin(plugin_id)
         self._publish("plugin.updated", {"plugin": updated})

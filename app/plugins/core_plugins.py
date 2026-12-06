@@ -636,7 +636,7 @@ def _build_database_plugin(projects_root: Path) -> OmnisPlugin:
                         safe_cols = [
                             str(c).strip()
                             for c in cols
-                            if re.match(r"^[a-zA-Z_][a-zA-Z0-9_]*\s+(?:INTEGER|TEXT|REAL|NUMERIC|BLOB)\b", str(c).strip(), re.I)
+                            if re.match(r"^[a-zA-Z_][a-zA-Z0-9_]*\s+(?:INTEGER|TEXT|REAL|NUMERIC|BLOB)\b", str(c).strip(), re.IGNORECASE)
                         ]
                         if safe_cols:
                             ddl = f"CREATE TABLE IF NOT EXISTS {tname} ({', '.join(safe_cols)});"
@@ -820,13 +820,13 @@ def _build_browser_plugin(projects_root: Path) -> OmnisPlugin:
     )
 
     def _extract_dom_facts(html: str, ws: Path) -> dict[str, Any]:
-        title_m = re.search(r"<title>(.*?)</title>", html, re.I | re.S)
-        h1s = [re.sub(r"<[^>]+>", "", m).strip() for m in re.findall(r"<h1[^>]*>(.*?)</h1>", html, re.I | re.S)]
-        h2s = [re.sub(r"<[^>]+>", "", m).strip() for m in re.findall(r"<h2[^>]*>(.*?)</h2>", html, re.I | re.S)]
-        forms = len(re.findall(r"<form\b", html, re.I))
-        buttons = len(re.findall(r"<button\b", html, re.I))
-        canvases = len(re.findall(r"<canvas\b", html, re.I))
-        refs = re.findall(r'(?:src|href)="([^"#?]+)"', html, re.I)
+        title_m = re.search(r"<title>(.*?)</title>", html, re.IGNORECASE | re.DOTALL)
+        h1s = [re.sub(r"<[^>]+>", "", m).strip() for m in re.findall(r"<h1[^>]*>(.*?)</h1>", html, re.IGNORECASE | re.DOTALL)]
+        h2s = [re.sub(r"<[^>]+>", "", m).strip() for m in re.findall(r"<h2[^>]*>(.*?)</h2>", html, re.IGNORECASE | re.DOTALL)]
+        forms = len(re.findall(r"<form\b", html, re.IGNORECASE))
+        buttons = len(re.findall(r"<button\b", html, re.IGNORECASE))
+        canvases = len(re.findall(r"<canvas\b", html, re.IGNORECASE))
+        refs = re.findall(r'(?:src|href)="([^"#?]+)"', html, re.IGNORECASE)
         local_refs = [r for r in refs if not r.startswith(("http://", "https://", "mailto:", "data:", "javascript:"))]
         broken = [r for r in local_refs if not (ws / r).exists()]
         return {
@@ -1271,7 +1271,7 @@ CMD ["python", "-m", "http.server", "{port}"]
             status="SUCCESS",
             risk_tier="high_risk",
             logs=[f"Approved deployment bundle certified for '{env_name}' target."],
-            outputs={"environment": env_name, "deployment_url": f"http://127.0.0.1:8080"},
+            outputs={"environment": env_name, "deployment_url": "http://127.0.0.1:8080"},
             evidence={"human_approved": True, "environment": env_name},
         )
 

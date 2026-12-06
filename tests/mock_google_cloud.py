@@ -75,7 +75,7 @@ def start_mock_google_server() -> tuple[ThreadingHTTPServer, str, MockGoogleClou
     state = MockGoogleCloudState()
 
     class Handler(BaseHTTPRequestHandler):
-        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+        def log_message(self, format: str, *args: object) -> None:
             return
 
         def _json(self, code: int, payload: Any) -> None:
@@ -94,7 +94,7 @@ def start_mock_google_server() -> tuple[ThreadingHTTPServer, str, MockGoogleClou
             raw = self._body_bytes()
             return json.loads(raw.decode("utf-8")) if raw else {}
 
-        def do_GET(self) -> None:  # noqa: N802
+        def do_GET(self) -> None:
             parsed = urllib.parse.urlparse(self.path)
             path = parsed.path
             qs = urllib.parse.parse_qs(parsed.query)
@@ -153,7 +153,7 @@ def start_mock_google_server() -> tuple[ThreadingHTTPServer, str, MockGoogleClou
                 return
             self._json(404, {"error": f"unhandled GET {path}"})
 
-        def do_POST(self) -> None:  # noqa: N802
+        def do_POST(self) -> None:
             parsed = urllib.parse.urlparse(self.path)
             path = parsed.path
 
@@ -260,7 +260,7 @@ def start_mock_google_server() -> tuple[ThreadingHTTPServer, str, MockGoogleClou
                 return
             self._json(404, {"error": f"unhandled POST {path}"})
 
-        def do_PATCH(self) -> None:  # noqa: N802
+        def do_PATCH(self) -> None:
             parsed = urllib.parse.urlparse(self.path)
             path = parsed.path
             body = self._body_json()
@@ -299,7 +299,7 @@ def start_mock_google_server() -> tuple[ThreadingHTTPServer, str, MockGoogleClou
                 return
             self._json(404, {"error": f"unhandled PATCH {path}"})
 
-        def do_DELETE(self) -> None:  # noqa: N802
+        def do_DELETE(self) -> None:
             parsed = urllib.parse.urlparse(self.path)
             path = parsed.path
 

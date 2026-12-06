@@ -106,7 +106,7 @@ class ConversationManager:
             from app.cognition.proactive import PersonalProfileService
 
             PersonalProfileService(self._memory).extract_from_message(user_id, content)
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S110
             pass
 
     def suggest_user_facts(
@@ -243,7 +243,7 @@ class AgentExperienceService:
         if not effective_attachments and re.search(
             r"\b(pdf|docx|doc|file|attachment|attached|document|manual|report|page|section|chapter|summary|summarize|summarise|analyse|analyze)\b",
             message,
-            re.I,
+            re.IGNORECASE,
         ):
             effective_attachments = self.recent_attachments_for_turn(conversation_id, user_id)
         options = {}
@@ -303,7 +303,7 @@ class AgentExperienceService:
                 if not effective_attachments and re.search(
                     r"\b(pdf|docx|doc|file|attachment|attached|document|manual|report|page|section|chapter|summary|summarize|summarise|analyse|analyze)\b",
                     message,
-                    re.I,
+                    re.IGNORECASE,
                 ):
                     effective_attachments = self.recent_attachments_for_turn(conversation_id, user_id)
                 options = {}

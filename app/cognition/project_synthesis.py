@@ -16,12 +16,12 @@ Implements:
 from __future__ import annotations
 
 import ast
-from collections.abc import Callable
 import json
-from pathlib import Path
 import re
 import subprocess
 import sys
+from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -50,8 +50,8 @@ ANTI-TEMPLATE CONSTITUTION (STRICTLY ENFORCED):
 
 
 def _strip_think_and_fences(raw: str) -> str:
-    text = re.sub(r"<think>.*?</think>", "", raw, flags=re.S | re.I).strip()
-    m = re.search(r"```(?:[a-zA-Z0-9_+-]*)\s*\n(.*?)```", text, flags=re.S)
+    text = re.sub(r"<think>.*?</think>", "", raw, flags=re.DOTALL | re.IGNORECASE).strip()
+    m = re.search(r"```(?:[a-zA-Z0-9_+-]*)\s*\n(.*?)```", text, flags=re.DOTALL)
     if m:
         return m.group(1).strip()
     text = re.sub(r"^```[a-zA-Z0-9_+-]*\s*", "", text).strip()
@@ -61,10 +61,10 @@ def _strip_think_and_fences(raw: str) -> str:
 
 def _sanitize_browser_js(raw_js: str) -> str:
     """Sanitize ESM syntax, detached DOM method aliases, and scoped inline onclick handlers."""
-    cleaned = re.sub(r"^\s*import\s+[^;\n]+;?\s*$", "", raw_js, flags=re.M)
-    cleaned = re.sub(r"^\s*export\s+default\s+", "", cleaned, flags=re.M)
-    cleaned = re.sub(r"^\s*export\s+(?=(?:function|class|const|let|var)\b)", "", cleaned, flags=re.M)
-    cleaned = re.sub(r"^\s*export\s*\{[^}]*\}\s*;?\s*$", "", cleaned, flags=re.M)
+    cleaned = re.sub(r"^\s*import\s+[^;\n]+;?\s*$", "", raw_js, flags=re.MULTILINE)
+    cleaned = re.sub(r"^\s*export\s+default\s+", "", cleaned, flags=re.MULTILINE)
+    cleaned = re.sub(r"^\s*export\s+(?=(?:function|class|const|let|var)\b)", "", cleaned, flags=re.MULTILINE)
+    cleaned = re.sub(r"^\s*export\s*\{[^}]*\}\s*;?\s*$", "", cleaned, flags=re.MULTILINE)
     # Prevent "TypeError: Illegal invocation" from unbound DOM method aliases (e.g. const el = document.getElementById;)
     cleaned = re.sub(
         r"=\s*document\.(getElementById|querySelector|querySelectorAll|createElement|getElementsByClassName|getElementsByTagName)\b(?!\s*[\(.])",
@@ -256,7 +256,7 @@ class OmnisProjectSynthesisEngine:
             else "app.js"
         )
         allow_saas_terms = archetype == "saas_platform" or bool(
-            re.search(r"\b(pricing|billing|subscription|saas)\b", objective, re.I)
+            re.search(r"\b(pricing|billing|subscription|saas)\b", objective, re.IGNORECASE)
         )
 
         prompt = f"""Analyze the user's software objective and design a tailored, non-generic software blueprint in JSON.
@@ -363,7 +363,7 @@ CRITICAL:
             valid_cols = [
                 str(c).strip()
                 for c in cols[:6]
-                if re.match(r"^[a-zA-Z_][a-zA-Z0-9_]*\s+(?:INTEGER|TEXT|REAL|NUMERIC|BLOB)\b", str(c).strip(), re.I)
+                if re.match(r"^[a-zA-Z_][a-zA-Z0-9_]*\s+(?:INTEGER|TEXT|REAL|NUMERIC|BLOB)\b", str(c).strip(), re.IGNORECASE)
             ]
             if valid_cols:
                 clean_tables.append({"name": tname, "columns": valid_cols})
@@ -428,7 +428,7 @@ CRITICAL:
                 "entry_js": entry_js,
                 "entry_css": entry_css,
                 "python_module": py_mod_file,
-                "files_required": [k for k in manifest.keys() if not k.endswith("/")],
+                "files_required": [k for k in manifest if not k.endswith("/")],
                 "dependencies": [],
                 "build_strategy": str(s2.get("build_strategy") or "Static bundle + /omnis_ui offline vendor pack + SHA-256 manifest"),
                 "test_strategy": str(
@@ -659,7 +659,7 @@ CRITICAL TEST RULES:
                 rf'<html\1 data-omnis-theme="{ui_theme}">',
                 out,
                 count=1,
-                flags=re.I,
+                flags=re.IGNORECASE,
             )
         if OMNIS_UI_STYLESHEET not in out:
             ui_css_tag = f'  <link rel="stylesheet" href="{OMNIS_UI_STYLESHEET}" />\n'
@@ -667,9 +667,8 @@ CRITICAL TEST RULES:
                 out = out.replace(f'<link rel="stylesheet" href="{entry_css}"', f'{ui_css_tag.strip()}\n  <link rel="stylesheet" href="{entry_css}"', 1)
             elif "</head>" in out:
                 out = out.replace("</head>", f"{ui_css_tag}</head>", 1)
-        if entry_css not in out:
-            if "</head>" in out:
-                out = out.replace("</head>", f'  <link rel="stylesheet" href="{entry_css}" />\n</head>', 1)
+        if entry_css not in out and "</head>" in out:
+            out = out.replace("</head>", f'  <link rel="stylesheet" href="{entry_css}" />\n</head>', 1)
         if entry_js not in out:
             if "</body>" in out:
                 out = out.replace("</body>", f'  <script src="{entry_js}"></script>\n</body>', 1)
@@ -678,7 +677,7 @@ CRITICAL TEST RULES:
         missing_vendor_scripts = [s for s in OMNIS_UI_SCRIPTS if s not in out]
         if missing_vendor_scripts:
             vendor_block = "\n".join(f'  <script src="{s}"></script>' for s in missing_vendor_scripts)
-            entry_script_pat = re.compile(rf'(\s*<script[^>]+src=["\']{re.escape(entry_js)}["\'][^>]*></script>)', re.I)
+            entry_script_pat = re.compile(rf'(\s*<script[^>]+src=["\']{re.escape(entry_js)}["\'][^>]*></script>)', re.IGNORECASE)
             if entry_script_pat.search(out):
                 out = entry_script_pat.sub(lambda m: f"\n{vendor_block}{m.group(1)}", out, count=1)
             elif "</body>" in out:
@@ -689,13 +688,13 @@ CRITICAL TEST RULES:
                 rf'\1\n  <header class="ui-navbar"><h1><i data-lucide="sparkles"></i> {project_name}</h1></header>',
                 out,
                 count=1,
-                flags=re.I,
+                flags=re.IGNORECASE,
             )
         if needs_canvas and "<canvas" not in out.lower():
             cid = next((d for d in dom_ids if "canvas" in d), "game-canvas")
             canvas_el = f'\n  <canvas id="{cid}" width="760" height="460"></canvas>\n'
             if "<main" in out.lower():
-                out = re.sub(r"(<main[^>]*>)", rf"\1{canvas_el}", out, count=1, flags=re.I)
+                out = re.sub(r"(<main[^>]*>)", rf"\1{canvas_el}", out, count=1, flags=re.IGNORECASE)
             else:
                 out = out.replace("</body>", f"{canvas_el}</body>", 1)
 
@@ -1116,7 +1115,7 @@ INSTRUCTIONS:
         current_theme = str(s2.get("ui_theme") or "modern-dark")
         requested_theme = select_theme_for_objective(edit_objective, archetype)
         # Switch theme only if user explicitly mentioned a theme keyword in the modification prompt
-        if re.search(r"\b(neon|cyber|light\s+mode|light\s+theme|minimal|executive|enterprise|startup)\b", edit_objective, re.I):
+        if re.search(r"\b(neon|cyber|light\s+mode|light\s+theme|minimal|executive|enterprise|startup)\b", edit_objective, re.IGNORECASE):
             ui_theme = requested_theme
         else:
             ui_theme = current_theme

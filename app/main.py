@@ -3,7 +3,7 @@ import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -23,14 +23,9 @@ from app.cognition import CognitiveArchitecture
 from app.cognition.autonomous_engine import AutonomousExecutionEngine
 from app.cognition.conversation_brain import ConversationBrain
 from app.cognition.notifications import OmnisNotificationService
-from app.plugins import build_core_plugin_registry
 from app.cognition.proactive import PersonalProfileService, ProactiveNudgeService
 from app.cognition.proactive_partner import ProactiveIntelligenceEngine
 from app.cognition.unified_orchestrator import LiveContextInspector, UnifiedWorkspaceOrchestrator
-from app.integrations.google_suite import (
-    GoogleWorkspaceIntelligenceService,
-    register_google_mcp_server,
-)
 from app.config import Settings, get_settings
 from app.consciousness import ConsciousnessService
 from app.context_engine import ContextEngine
@@ -70,10 +65,14 @@ from app.integration.services import (
     ResponseGenerator,
     ToolSelector,
 )
-from app.intelligence.evidence_retrieval import EvidenceRetrievalService
-from app.intelligence.models import ModelDefinition, TaskCategory
+from app.integrations.google_suite import (
+    GoogleWorkspaceIntelligenceService,
+    register_google_mcp_server,
+)
 from app.intelligence.cascade import CascadePolicy
+from app.intelligence.evidence_retrieval import EvidenceRetrievalService
 from app.intelligence.hybrid import HybridOnlineService
+from app.intelligence.models import ModelDefinition, TaskCategory
 from app.intelligence.repositories import SQLitePerformanceRepository
 from app.intelligence.services import (
     ContextOptimizer,
@@ -95,6 +94,7 @@ from app.mutations.service import FileMutationService
 from app.orchestration import MultiAgentOrchestrationService
 from app.planning.repositories import SQLitePlanRepository
 from app.planning.service import PlanExecutionService, PlanningService
+from app.plugins import build_core_plugin_registry
 from app.projects.analyzer import FilesystemProjectAnalyzer
 from app.projects.repositories import SQLiteProjectRepository
 from app.projects.service import ProjectService

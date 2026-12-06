@@ -181,7 +181,7 @@ class GoogleWorkspaceIntelligenceService:
             try:
                 if self.check_online():
                     self.run_due_automations("desktop-user")
-            except Exception:  # noqa: BLE001
+            except Exception:
                 logger.debug("Google background sync skipped", exc_info=True)
 
     # -------------------------------------------------------------------------
@@ -300,7 +300,7 @@ class GoogleWorkspaceIntelligenceService:
         # Immediately pull real-time Calendar, Gmail, Drive, and Tasks
         try:
             self.sync_all(user_id)
-        except Exception:  # noqa: BLE001
+        except Exception:
             logger.warning("Initial Google sync after login encountered partial warning", exc_info=True)
 
         self._publish("google.auth_changed", {"user_id": user_id, "signed_in": True, "email": profile.get("email")})
@@ -315,7 +315,7 @@ class GoogleWorkspaceIntelligenceService:
             )
             if resp.status_code == 200:
                 return dict(resp.json())
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S110
             pass
         return {}
 
@@ -333,7 +333,7 @@ class GoogleWorkspaceIntelligenceService:
         needs_refresh = not access_token
         if cfg.get("token_expires_at"):
             try:
-                exp_dt = datetime.fromisoformat(str(cfg["token_expires_at"]).replace("Z", "+00:00"))
+                exp_dt = datetime.fromisoformat(str(cfg["token_expires_at"]))
                 if datetime.now(UTC) >= exp_dt - timedelta(seconds=60):
                     needs_refresh = True
             except ValueError:
@@ -369,7 +369,7 @@ class GoogleWorkspaceIntelligenceService:
         if tok and self.check_online():
             try:
                 httpx.post(f"{self._oauth_base()}/revoke", params={"token": tok}, timeout=4.0)
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001, S110
                 pass
         self._database.clear_google_session(user_id)
         self._publish("google.auth_changed", {"user_id": user_id, "signed_in": False})
@@ -741,7 +741,7 @@ class GoogleWorkspaceIntelligenceService:
         attendees: list[str] | None = None,
     ) -> dict[str, Any]:
         token = self._ensure_valid_token(user_id)
-        start_dt = datetime.fromisoformat(start_iso.replace("Z", "+00:00"))
+        start_dt = datetime.fromisoformat(start_iso)
         if start_dt.tzinfo is None:
             start_dt = start_dt.replace(tzinfo=UTC)
         end_dt = start_dt + timedelta(minutes=max(5, int(duration_minutes)))
@@ -791,7 +791,7 @@ class GoogleWorkspaceIntelligenceService:
                     event_title=saved["title"],
                     event_time_iso=saved["scheduled_at"],
                 )
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001, S110
                 pass
         return saved
 
@@ -815,7 +815,7 @@ class GoogleWorkspaceIntelligenceService:
         if description is not None:
             patch["description"] = description.strip()
         if start_iso is not None:
-            start_dt = datetime.fromisoformat(start_iso.replace("Z", "+00:00"))
+            start_dt = datetime.fromisoformat(start_iso)
             if start_dt.tzinfo is None:
                 start_dt = start_dt.replace(tzinfo=UTC)
             end_dt = start_dt + timedelta(minutes=max(5, int(duration_minutes or 45)))
@@ -911,7 +911,7 @@ class GoogleWorkspaceIntelligenceService:
         leave_in_mins = None
         if event_time_iso:
             try:
-                ev_dt = datetime.fromisoformat(event_time_iso.replace("Z", "+00:00"))
+                ev_dt = datetime.fromisoformat(event_time_iso)
                 if ev_dt.tzinfo is None:
                     ev_dt = ev_dt.replace(tzinfo=UTC)
                 leave_dt = ev_dt - timedelta(minutes=traffic_mins + 5)
@@ -1520,14 +1520,14 @@ class GoogleWorkspaceIntelligenceService:
     # NATURAL LANGUAGE COMMANDS (READ, CREATE, EDIT, RESCHEDULE, DELETE)
     # -------------------------------------------------------------------------
     _GOOGLE_COMMAND_PATTERNS: tuple[re.Pattern[str], ...] = (
-        re.compile(r"\bgoogle\s+(?:calendar|maps?|gmail|drive|docs?|sheets?|tasks?|workspace|suite|tools?|sync|account)\b", re.I),
-        re.compile(r"\b(?:on\s+my\s+calendar|my\s+calendar|upcoming\s+meetings?|(?:schedule|reschedule|cancel)\s+(?:a\s+)?(?:meeting|event|call))\b", re.I),
-        re.compile(r"\breschedule\s+(?:(?:a\s+)?(?:meeting|event|call)\s+)?['\"][^'\"]+['\"]", re.I),
-        re.compile(r"\b(?:traffic\s+to|route\s+from|commute\s+to|when\s+should\s+i\s+leave|how\s+long\s+to\s+drive)\b", re.I),
-        re.compile(r"\b(?:check\s+(?:my\s+)?(?:gmail|inbox|emails?)|urgent\s+emails?|unread\s+emails?|(?:send|draft)\s+(?:an?\s+)?email\s+to)\b", re.I),
-        re.compile(r"\b(?:search\s+(?:my\s+)?drive|index\s+(?:my\s+)?drive|(?:create|edit|append(?:\s+to)?)\s+(?:a\s+)?google\s+doc)\b", re.I),
-        re.compile(r"\b(?:(?:add|create|complete|finish)\s+(?:a\s+)?google\s+task)\b", re.I),
-        re.compile(r"\b(?:automate\s+google|schedule\s+google\s+sync)\b", re.I),
+        re.compile(r"\bgoogle\s+(?:calendar|maps?|gmail|drive|docs?|sheets?|tasks?|workspace|suite|tools?|sync|account)\b", re.IGNORECASE),
+        re.compile(r"\b(?:on\s+my\s+calendar|my\s+calendar|upcoming\s+meetings?|(?:schedule|reschedule|cancel)\s+(?:a\s+)?(?:meeting|event|call))\b", re.IGNORECASE),
+        re.compile(r"\breschedule\s+(?:(?:a\s+)?(?:meeting|event|call)\s+)?['\"][^'\"]+['\"]", re.IGNORECASE),
+        re.compile(r"\b(?:traffic\s+to|route\s+from|commute\s+to|when\s+should\s+i\s+leave|how\s+long\s+to\s+drive)\b", re.IGNORECASE),
+        re.compile(r"\b(?:check\s+(?:my\s+)?(?:gmail|inbox|emails?)|urgent\s+emails?|unread\s+emails?|(?:send|draft)\s+(?:an?\s+)?email\s+to)\b", re.IGNORECASE),
+        re.compile(r"\b(?:search\s+(?:my\s+)?drive|index\s+(?:my\s+)?drive|(?:create|edit|append(?:\s+to)?)\s+(?:a\s+)?google\s+doc)\b", re.IGNORECASE),
+        re.compile(r"\b(?:(?:add|create|complete|finish)\s+(?:a\s+)?google\s+task)\b", re.IGNORECASE),
+        re.compile(r"\b(?:automate\s+google|schedule\s+google\s+sync)\b", re.IGNORECASE),
     )
 
     def can_handle_message(self, message: str) -> bool:
@@ -1570,7 +1570,7 @@ class GoogleWorkspaceIntelligenceService:
             resched = re.search(
                 r"reschedule\s+(?:meeting\s+|event\s+)?['\"]([^'\"]+)['\"]\s+to\s+([0-2]?\d:[0-5]\d)(?:\s+(?:at|in)\s+([^.!?\n]+))?",
                 text,
-                re.I,
+                re.IGNORECASE,
             )
             if resched:
                 target_title = resched.group(1).strip()
@@ -1603,7 +1603,7 @@ class GoogleWorkspaceIntelligenceService:
                 }
 
             # 2. Cancel / Delete Calendar Event
-            cancel_m = re.search(r"cancel\s+(?:meeting|event|call)\s+['\"]([^'\"]+)['\"]", text, re.I)
+            cancel_m = re.search(r"cancel\s+(?:meeting|event|call)\s+['\"]([^'\"]+)['\"]", text, re.IGNORECASE)
             if cancel_m:
                 target_title = cancel_m.group(1).strip()
                 ev = self._find_item_by_title(user_id, "calendar", target_title)
@@ -1626,7 +1626,7 @@ class GoogleWorkspaceIntelligenceService:
             sched_match = re.search(
                 r"schedule\s+(?:a\s+)?(?:meeting|event|call)\s+['\"]([^'\"]+)['\"](?:\s+at\s+([0-2]?\d:[0-5]\d))?(?:\s+(?:at|in)\s+([^.!?\n]+))?",
                 text,
-                re.I,
+                re.IGNORECASE,
             )
             if sched_match:
                 ev_title = sched_match.group(1).strip()
@@ -1667,7 +1667,7 @@ class GoogleWorkspaceIntelligenceService:
             email_match = re.search(
                 r"(?:send|draft)\s+(?:an?\s+)?email\s+to\s+([^\s,;]+)(?:\s+(?:with\s+)?subject\s+['\"]([^'\"]+)['\"])?(?:\s+(?:saying|body)\s+['\"]([^'\"]+)['\"])?",
                 text,
-                re.I,
+                re.IGNORECASE,
             )
             if email_match:
                 recipient = email_match.group(1).strip()
@@ -1694,7 +1694,7 @@ class GoogleWorkspaceIntelligenceService:
             create_doc_m = re.search(
                 r"create\s+(?:a\s+)?google\s+doc\s+(?:titled\s+|named\s+)?['\"]([^'\"]+)['\"](?:\s+(?:saying|with\s+content|with)\s+['\"]([^'\"]+)['\"])?",
                 text,
-                re.I,
+                re.IGNORECASE,
             )
             if create_doc_m:
                 d_title = create_doc_m.group(1).strip()
@@ -1715,7 +1715,7 @@ class GoogleWorkspaceIntelligenceService:
             append_doc_m = re.search(
                 r"(?:append|add)\s+['\"]([^'\"]+)['\"]\s+to\s+google\s+doc\s+['\"]([^'\"]+)['\"]",
                 text,
-                re.I,
+                re.IGNORECASE,
             )
             if append_doc_m:
                 snippet = append_doc_m.group(1).strip()
@@ -1737,13 +1737,13 @@ class GoogleWorkspaceIntelligenceService:
                 }
 
             # 6. Create or Complete Google Task
-            add_task_m = re.search(r"(?:add|create)\s+(?:a\s+)?google\s+task\s+['\"]([^'\"]+)['\"]", text, re.I)
+            add_task_m = re.search(r"(?:add|create)\s+(?:a\s+)?google\s+task\s+['\"]([^'\"]+)['\"]", text, re.IGNORECASE)
             if add_task_m:
                 t_title = add_task_m.group(1).strip()
                 created = self.create_google_task(user_id, title=t_title)
                 return {"status": "ANSWERED", "message": f"Added **'{created['title']}'** to your live Google Tasks."}
 
-            done_task_m = re.search(r"(?:complete|finish)\s+(?:google\s+task\s+)['\"]([^'\"]+)['\"]", text, re.I)
+            done_task_m = re.search(r"(?:complete|finish)\s+(?:google\s+task\s+)['\"]([^'\"]+)['\"]", text, re.IGNORECASE)
             if done_task_m:
                 t_title = done_task_m.group(1).strip()
                 t_item = self._find_item_by_title(user_id, "tasks", t_title)
@@ -1756,7 +1756,7 @@ class GoogleWorkspaceIntelligenceService:
             route_match = re.search(
                 r"(?:route\s+from\s+(.+?)\s+to\s+([^?.!\n]+)|(?:traffic|commute|drive)\s+to\s+([^?.!\n]+))",
                 text,
-                re.I,
+                re.IGNORECASE,
             )
             if route_match:
                 orig = (route_match.group(1) or cfg["home_address"]).strip()
@@ -1835,7 +1835,7 @@ class GoogleWorkspaceIntelligenceService:
         if self._events is not None:
             try:
                 self._events.publish(event_type, data)
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001, S110
                 pass
 
 

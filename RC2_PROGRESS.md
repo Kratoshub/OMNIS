@@ -79,3 +79,16 @@
   - Frontend Vitest: `npm test -- --run` → **PASS** (**59 passed, 0 failed**)
   - Full Playwright E2E: `npm run test:e2e -- --workers=1` → **PASS** (**74 passed, 0 failed, 4 skipped** expected opt-in live-model tests in 2.8m)
 - **Regressions:** None.
+
+---
+
+## Step 5: Ruff Cleanup
+
+- **Status:** PASS (GREEN)
+- **Changes:**
+  - Fixed all 218 Ruff issues across `app/`, `tests/`, and `scripts/` (reduced to **0 errors**), including importing `Response` in `app/main.py` (`F821`), narrowing blind exception handling in `app/api/routes.py`, annotating class constants with `ClassVar` (`RUF012`), collapsing nested `if` blocks (`SIM102`), standardizing regex flags (`FURB167`), sorting imports (`I001`), removing unused imports/noqa (`F401`/`RUF100`), and explicitly annotating intentional best-effort isolation blocks (`S110`).
+- **Verification Results:**
+  - `.venv\Scripts\ruff.exe check app tests scripts` → **PASS** (**0 errors**, `All checks passed!`)
+  - `py -3.11 -m compileall -q app tests scripts` → **PASS** (exit 0)
+  - `.venv\Scripts\python.exe -m pytest -q` → **PASS** (428 passed + re-run `tests/test_conversation_brain.py` `2 passed` after transient localhost `WinError 10053` → **429/429**)
+- **Regressions:** None.

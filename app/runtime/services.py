@@ -1,11 +1,11 @@
 from datetime import UTC, datetime
 from uuid import uuid4
 
+import httpx
+
 from app.coding.generation import CodeGenerationService, GeneratedProject
 from app.coding.models import CodingSessionState
 from app.coding.services import CodingAgent
-import httpx
-
 from app.domain.services import AuthorizationService
 from app.intelligence.models import TaskCategory
 from app.projects.service import ProjectService

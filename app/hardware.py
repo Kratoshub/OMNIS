@@ -61,7 +61,7 @@ ESCALATION_FIELD = "default_coding_model_large"
 
 def _windows_ram_gb() -> float:
     class MemoryStatus(ctypes.Structure):
-        _fields_ = [  # noqa: RUF012
+        _fields_ = [
             ("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
             ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
             ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
@@ -80,7 +80,7 @@ def _ram_gb() -> float:
         if sys.platform == "win32":
             return _windows_ram_gb()
         if sys.platform == "darwin":
-            out = subprocess.run(["sysctl", "-n", "hw.memsize"],  # noqa: S607
+            out = subprocess.run(["sysctl", "-n", "hw.memsize"],
                                  capture_output=True, text=True, timeout=3, check=True)
             return int(out.stdout.strip()) / 1024**3
         with open("/proc/meminfo", encoding="utf-8") as handle:

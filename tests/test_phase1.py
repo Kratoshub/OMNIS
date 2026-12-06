@@ -18,7 +18,12 @@ from app.infrastructure.router import DeterministicModelRouter
 from app.infrastructure.sqlite import SQLiteDatabase
 from app.infrastructure.tools import ToolDefinition, ToolRegistry
 from app.intelligence.models import ModelDefinition, TaskCategory
-from app.intelligence.services import InferenceManager, ModelHealthService, RoutingPolicyService, StaticModelRegistry
+from app.intelligence.services import (
+    InferenceManager,
+    ModelHealthService,
+    RoutingPolicyService,
+    StaticModelRegistry,
+)
 
 
 @pytest.fixture

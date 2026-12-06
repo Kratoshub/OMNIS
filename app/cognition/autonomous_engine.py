@@ -21,9 +21,10 @@ import sys
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, ClassVar
 
 from app.cognition.project_synthesis import OmnisProjectSynthesisEngine, _detect_domain_archetype
 from app.config import get_settings
@@ -61,16 +62,16 @@ def _fmt_remaining(seconds: float, state: str) -> str:
     if state == "COMPLETED" or seconds <= 0:
         return "0 minutes (Completed)"
     if seconds < 60:
-        secs = max(1, int(round(seconds)))
+        secs = max(1, round(seconds))
         return f"{secs} second{'s' if secs != 1 else ''}"
-    mins = max(1, int(round(seconds / 60.0)))
+    mins = max(1, round(seconds / 60.0))
     return f"{mins} minute{'s' if mins != 1 else ''}"
 
 
 class StageModelOrchestrator:
     """Phase 2 + Enhancement 3: Selects the optimal model per stage with hardware-aware fallback."""
 
-    STAGE_ROLES: dict[str, tuple[str, str]] = {
+    STAGE_ROLES: ClassVar[dict[str, tuple[str, str]]] = {
         "Planning": ("deepseek-r1:14b", "Strategic objective decomposition & risk analysis"),
         "Architecture": ("deepseek-r1:14b", "Component boundaries, data contracts & file graph"),
         "Code Generation": ("qwen2.5-coder:14b", "Production HTML/CSS/JS/Python synthesis"),
@@ -110,7 +111,7 @@ class StageModelOrchestrator:
         elif available_names:
             # Prefer coder weight for coding/testing, reasoning weight otherwise
             coder_match = next((n for n in sorted(available_names) if "coder" in n), None)
-            active = coder_match or sorted(available_names)[0]
+            active = coder_match or min(available_names)
             fallback_used = True
         else:
             active = f"{recommended} (local-deterministic-engine)"
@@ -137,11 +138,11 @@ class AutonomousExecutionEngine:
             r"(?:a|an|my|the)?\s*(?:[a-z0-9_+-]+\s+){0,8}"
             r"(?:landing\s+page|website|web\s+app|webapp|app|application|saas|crm|dashboard|portal|api|service|script|module|tool|automation|"
             r"game|tracker|calculator|simulator|visualizer|portfolio|store|shop|editor|timer|planner|kanban|clone|system|platform|engine)\b",
-            re.I,
+            re.IGNORECASE,
         ),
         re.compile(
             r"^(?:please\s+)?(?:generate\s+code|modify\s+(?:the\s+|my\s+)?repository|perform\s+automation)\b",
-            re.I,
+            re.IGNORECASE,
         ),
     )
 
@@ -150,18 +151,18 @@ class AutonomousExecutionEngine:
             r"^(?:please\s+)?(?:update|modify|enhance|upgrade|extend|edit|refactor|customize|improve)\s+"
             r"(?:the\s+|my\s+|this\s+|current\s+|active\s+)?(?:[a-z0-9_+-]+\s+){0,6}"
             r"(?:landing\s+page|website|web\s+app|webapp|app|application|project|saas|crm|dashboard|game|tracker|calculator|simulator|portfolio|timer|planner|kanban|ui|interface)\b",
-            re.I,
+            re.IGNORECASE,
         ),
         re.compile(
             r"^(?:please\s+)?(?:add|include|integrate)\s+.+\s+(?:to|in|into|on)\s+"
             r"(?:the\s+|my\s+|this\s+|current\s+|active\s+)?(?:[a-z0-9_+-]+\s+){0,6}"
             r"(?:landing\s+page|website|web\s+app|webapp|app|application|project|saas|crm|dashboard|game|tracker|calculator|simulator|portfolio|timer|planner|kanban)\b",
-            re.I,
+            re.IGNORECASE,
         ),
     )
 
     _HIGH_RISK_PATTERNS: tuple[re.Pattern[str], ...] = (
-        re.compile(r"\b(?:rm\s+-rf|drop\s+(?:table|database)|delete\s+production|deploy\s+to\s+production|git\s+push\s+--force|format\s+disk)\b", re.I),
+        re.compile(r"\b(?:rm\s+-rf|drop\s+(?:table|database)|delete\s+production|deploy\s+to\s+production|git\s+push\s+--force|format\s+disk)\b", re.IGNORECASE),
     )
 
     def __init__(
@@ -225,9 +226,12 @@ class AutonomousExecutionEngine:
             return None
         low_obj = objective.casefold()
         for proj in sorted(all_projects, key=lambda p: len(p.name), reverse=True):
-            if len(proj.name) >= 3 and proj.name.casefold() in low_obj:
-                if (Path(proj.root_path) / "index.html").is_file():
-                    return proj
+            if (
+                len(proj.name) >= 3
+                and proj.name.casefold() in low_obj
+                and (Path(proj.root_path) / "index.html").is_file()
+            ):
+                return proj
         if project_id:
             try:
                 explicit = self._projects.get(project_id, user_id)
@@ -246,11 +250,11 @@ class AutonomousExecutionEngine:
     def is_autonomous_objective(self, message: str) -> bool:
         text = message.strip()
         # Preserve legacy UnifiedWorkspaceOrchestrator prompts ("Help me build my startup", "Build a SaaS product")
-        if re.search(r"\bhelp\s+me\s+(?:build|launch|create|start|plan|organize|study|master|research)\b", text, re.I):
+        if re.search(r"\bhelp\s+me\s+(?:build|launch|create|start|plan|organize|study|master|research)\b", text, re.IGNORECASE):
             return False
-        if re.fullmatch(r"build\s+a\s+saas\s+product\.?", text, re.I):
+        if re.fullmatch(r"build\s+a\s+saas\s+product\.?", text, re.IGNORECASE):
             return False
-        if re.match(r"^(?:please\s+)?create\s+(?:a\s+)?(?:new\s+)?project(?:\s+called|\s+named)?\b", text, re.I):
+        if re.match(r"^(?:please\s+)?create\s+(?:a\s+)?(?:new\s+)?project(?:\s+called|\s+named)?\b", text, re.IGNORECASE):
             return False
         # Generic build requests stay on the readiness and approval workflow.
         return any(pat.search(text) for pat in self._AUTONOMOUS_PATTERNS) or self.is_iterative_modification(text)
@@ -266,20 +270,20 @@ class AutonomousExecutionEngine:
             r"^(?:please\s+)?(?:autonomously\s+)?(?:b?uild|create|generate|develop|implement|make|modify|perform)\s+",
             "",
             objective.strip().rstrip(".!?"),
-            flags=re.I,
+            flags=re.IGNORECASE,
         )
-        cleaned = re.sub(r"^(?:a|an|my|the)\s+", "", cleaned, flags=re.I).strip()
+        cleaned = re.sub(r"^(?:a|an|my|the)\s+", "", cleaned, flags=re.IGNORECASE).strip()
         words = [w for w in re.split(r"\s+", cleaned) if w][:5]
         if not words:
             return "Autonomous App"
         titled = " ".join(w if w.isupper() or w.lower() == "saas" else w.capitalize() for w in words)
-        return re.sub(r"\bsaas\b", "SaaS", titled, flags=re.I)[:64]
+        return re.sub(r"\bsaas\b", "SaaS", titled, flags=re.IGNORECASE)[:64]
 
     def _publish(self, event_type: str, payload: dict[str, Any]) -> None:
         if self._events is not None and hasattr(self._events, "publish"):
             try:
                 self._events.publish(event_type, payload)
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001, S110
                 pass
 
     def _estimate_remaining_seconds(self, completed_stages: set[str]) -> float:
@@ -293,11 +297,11 @@ class AutonomousExecutionEngine:
     def _enrich_display_fields(self, wf: dict[str, Any]) -> dict[str, Any]:
         now = datetime.now(UTC)
         try:
-            started_dt = datetime.fromisoformat(str(wf["started_at"]).replace("Z", "+00:00"))
+            started_dt = datetime.fromisoformat(str(wf["started_at"]))
         except ValueError:
             started_dt = now
         try:
-            eta_dt = datetime.fromisoformat(str(wf["eta_at"]).replace("Z", "+00:00"))
+            eta_dt = datetime.fromisoformat(str(wf["eta_at"]))
         except ValueError:
             eta_dt = now + timedelta(seconds=float(wf.get("remaining_seconds", 0)))
 
@@ -347,7 +351,7 @@ class AutonomousExecutionEngine:
                     live_screenshot_url = f"/system/projects/{proj.id}/preview/dist/live-preview.png"
                 elif (proot / "dist" / "visual-preview.svg").exists():
                     live_screenshot_url = f"/system/projects/{proj.id}/preview/dist/visual-preview.svg"
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001, S110
                 pass
 
         return {
@@ -1260,7 +1264,7 @@ if __name__ == "__main__":
                             0.94 if recheck["all_passed"] else 0.45,
                             execution_id=wf["id"],
                         )
-                    except Exception:  # noqa: BLE001
+                    except Exception:  # noqa: BLE001, S110
                         pass
                 if recheck["all_passed"]:
                     wf["errors_fixed"] += len(val_run["failures"])
@@ -1372,14 +1376,14 @@ if __name__ == "__main__":
             self._database.insert_mission_event(
                 mission_id, user_id, "goal.completed", {"id": goal_id, "workflow_id": wf["id"]},
             )
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S110
             pass
 
         # 2. Re-index synthesized project files + symbols + Git repo so /projects and /architecture are 100% populated
         try:
             self._projects._index(project)
             self._projects.generate_summary(project.id, user_id)
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S110
             pass
 
         # 3. Record model routing decisions & latency into model_performance for /intelligence
@@ -1406,7 +1410,7 @@ if __name__ == "__main__":
                             json.dumps({"workflow_id": wf["id"], "stage": md.get("stage")}),
                         ),
                     )
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S110
             pass
 
         # 4. Record grounded reasoning & refresh Knowledge Graph + Consciousness for /consciousness & /growth
@@ -1420,19 +1424,19 @@ if __name__ == "__main__":
                 max(1, evidence_cnt),
                 0.98,
             )
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S110
             pass
 
         if self._knowledge_graph is not None:
             try:
                 self._knowledge_graph.rebuild(user_id)
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001, S110
                 pass
 
         if self._consciousness is not None:
             try:
                 self._consciousness.refresh(user_id)
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001, S110
                 pass
 
     def _advance_stage(
@@ -1478,13 +1482,13 @@ if __name__ == "__main__":
         if idx < len(task_ids):
             try:
                 self._tasks.update_status(task_ids[idx], user_id, "completed")
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001, S110
                 pass
         if idx < len(milestones):
             mid, msid = milestones[idx]
             try:
                 self._missions.update_milestone(mid, msid, user_id, status="completed")
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001, S110
                 pass
         done = sum(1 for s in wf["subtasks"] if s["status"] == "completed")
         wf["tasks_complete"] = done
@@ -1506,7 +1510,7 @@ if __name__ == "__main__":
 
     def _auto_check_elapsed_breach(self, wf: dict[str, Any]) -> None:
         try:
-            started_dt = datetime.fromisoformat(str(wf["started_at"]).replace("Z", "+00:00"))
+            started_dt = datetime.fromisoformat(str(wf["started_at"]))
             elapsed = (datetime.now(UTC) - started_dt).total_seconds()
             if elapsed > float(wf["initial_eta_seconds"]) and not wf.get("deadline_breached"):
                 self.check_deadline_breach(
@@ -1515,7 +1519,7 @@ if __name__ == "__main__":
                     simulated_elapsed_seconds=elapsed,
                     blocker="Extended self-healing validation cycle",
                 )
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S110
             pass
 
     # -------------------------------------------------------------------------
@@ -1533,7 +1537,7 @@ if __name__ == "__main__":
         if wf is None:
             raise LookupError(f"Unknown workflow: {workflow_id}")
         now = datetime.now(UTC)
-        started_dt = datetime.fromisoformat(str(wf["started_at"]).replace("Z", "+00:00"))
+        started_dt = datetime.fromisoformat(str(wf["started_at"]))
         elapsed = (
             float(simulated_elapsed_seconds)
             if simulated_elapsed_seconds is not None
@@ -1642,7 +1646,7 @@ if __name__ == "__main__":
             s3 = bp.get("stage_3_manifest") or {}
             lines.append(
                 f"- **Synthesized Architecture**: `{s1.get('application_type')}` ({s1.get('business_domain')}) · "
-                f"Files: {', '.join(f'`{k}`' for k in s3.keys())}"
+                f"Files: {', '.join(f'`{k}`' for k in s3)}"
             )
         lines.extend([
             f"- **Stage Progression**: `Planning (10%)` → `Architecture (20%)` → `Code Generation (45%)` → `Testing (70%)` → `Repair (85%)` → `Verification ({wf['progress_percent']}%)`",

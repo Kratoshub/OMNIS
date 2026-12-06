@@ -5,6 +5,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from start_backend import run
+
 from tests.mock_google_cloud import start_mock_google_server
 
 

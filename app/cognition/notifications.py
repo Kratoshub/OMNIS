@@ -64,7 +64,7 @@ class OmnisNotificationService:
         if self._events is not None and hasattr(self._events, "publish"):
             try:
                 self._events.publish(event_type, data)
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001, S110
                 pass
 
     def notify(
@@ -118,7 +118,7 @@ class OmnisNotificationService:
                         related_id=aid,
                         dedupe_key=f"ambient:approval:{aid}",
                     )
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S110
             pass
 
         # Repository Changes (Watcher)
@@ -139,7 +139,7 @@ class OmnisNotificationService:
                         related_label="Inspect architecture",
                         dedupe_key=f"ambient:watcher:{pname}:{det_at}",
                     )
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001, S110
                 pass
 
         # System Health (Model availability / runtime readiness)
@@ -165,7 +165,7 @@ class OmnisNotificationService:
                     related_label="Open system setup",
                     dedupe_key=f"ambient:health:models:{len(avail)}",
                 )
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001, S110
                 pass
 
     def list_hub(

@@ -19,7 +19,7 @@ import os
 import re
 import uuid
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, ClassVar
 
 import httpx
 
@@ -62,7 +62,7 @@ def _parse_dt(raw: Any, fallback: datetime) -> datetime:
         return raw.astimezone(UTC) if raw.tzinfo else raw.replace(tzinfo=UTC)
     if isinstance(raw, str) and raw.strip():
         try:
-            dt = datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
+            dt = datetime.fromisoformat(raw.strip())
             return dt.astimezone(UTC) if dt.tzinfo else dt.replace(tzinfo=UTC)
         except ValueError:
             pass
@@ -118,30 +118,30 @@ class SemanticHybridDisambiguator:
         r"\b(?:get\s+back\s+to\s+me|got\s+back\s+to\s+me|hear(?:d)?\s+(?:back|from)|"
         r"repl(?:y|ied)\s+to|respond(?:ed)?\s+to|any\s+word\s+from|reach(?:ed)?\s+out|"
         r"wrote\s+back|write\s+back|message\s+from|follow[\s-]?up\s+from)\b",
-        re.I,
+        re.IGNORECASE,
     )
     _IMPLICIT_CALENDAR_RE = re.compile(
         r"\b(?:am\s+i\s+free|free\s+slot|open\s+slot|double[\s-]?booked|schedule\s+conflict|"
         r"call\s+with|sync\s+with|1:1\s+with|coffee\s+with|chat\s+with|speaking\s+with|"
         r"about\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|next\s+week|this\s+afternoon))\b",
-        re.I,
+        re.IGNORECASE,
     )
     _PREP_BRIEF_RE = re.compile(
         r"\b(?:prep\s+me(?:\s+for)?|prepare\s+me(?:\s+for)?|brief\s+me\s+(?:for|on|before)|"
         r"context\s+(?:on|for)|dossier\s+(?:on|for)|everything\s+(?:on|about|with)\s+[A-Z]\w+|"
         r"catch\s+me\s+up\s+on\s+[A-Z]\w+)\b",
-        re.I,
+        re.IGNORECASE,
     )
     _IMPLICIT_APPROVAL_RE = re.compile(
         r"\b(?:waiting\s+on\s+my\s+sign[\s-]?off|needs?\s+my\s+sign[\s-]?off|gated\s+on\s+me|holding\s+up\s+deployment)\b",
-        re.I,
+        re.IGNORECASE,
     )
     _IMPLICIT_TASK_RE = re.compile(
         r"\b(?:on\s+my\s+plate|left\s+to\s+finish|slipping\s+through\s+the\s+cracks|my\s+backlog)\b",
-        re.I,
+        re.IGNORECASE,
     )
 
-    _PROTOTYPES: dict[str, tuple[str, ...]] = {
+    _PROTOTYPES: ClassVar[dict[str, tuple[str, ...]]] = {
         "email": (
             "did someone reply respond get back to me hear from message follow up",
             "unread mail inbox sender subject urgent correspondence",
@@ -180,7 +180,7 @@ class SemanticHybridDisambiguator:
         entities = entity_matches or []
 
         # 1. Cross-Source Call Prep / Entity Dossier ("Prep me for my call with Maya")
-        if self._PREP_BRIEF_RE.search(prompt) and (entities or re.search(r"\b(?:call|meeting|sync)\s+with\b", prompt, re.I)):
+        if self._PREP_BRIEF_RE.search(prompt) and (entities or re.search(r"\b(?:call|meeting|sync)\s+with\b", prompt, re.IGNORECASE)):
             for d in ("calendar", "email", "approvals", "tasks", "os_state"):
                 if d not in intents:
                     intents.append(d)
@@ -188,14 +188,12 @@ class SemanticHybridDisambiguator:
 
         # 2. Implicit Phrase + Entity Hybrid ("Did Maya get back to me about Friday?")
         added_implicit = False
-        if self._IMPLICIT_EMAIL_RE.search(prompt):
-            if "email" not in intents:
-                intents.append("email")
-                added_implicit = True
-        if self._IMPLICIT_CALENDAR_RE.search(prompt):
-            if "calendar" not in intents:
-                intents.append("calendar")
-                added_implicit = True
+        if self._IMPLICIT_EMAIL_RE.search(prompt) and "email" not in intents:
+            intents.append("email")
+            added_implicit = True
+        if self._IMPLICIT_CALENDAR_RE.search(prompt) and "calendar" not in intents:
+            intents.append("calendar")
+            added_implicit = True
         if self._IMPLICIT_APPROVAL_RE.search(prompt) and "approvals" not in intents:
             intents.append("approvals")
             added_implicit = True
@@ -273,7 +271,7 @@ class SemanticHybridDisambiguator:
                     if str(i) in QUESTION_TYPES and str(i) != "mixed_query"
                 ]
                 return valid[:3]
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S110
             pass
         return []
 
@@ -392,7 +390,7 @@ class CrossSourceEntityGraph:
             for p in list(people.values()):
                 if p["id"] in matched_keys:
                     continue
-                if any(re.search(rf"\b{re.escape(al)}\b", ev_text, re.I) for al in p["aliases"]) or any(
+                if any(re.search(rf"\b{re.escape(al)}\b", ev_text, re.IGNORECASE) for al in p["aliases"]) or any(
                     kw in ev_text.lower() for kw in list(p["topic_keywords"])[:6]
                 ):
                     p["calendar_events"].append(ev)
@@ -444,7 +442,7 @@ class CrossSourceEntityGraph:
         matches: list[dict[str, Any]] = []
         for ent in graph["entities"]:
             for alias in ent["aliases"]:
-                if len(alias) >= 3 and re.search(rf"\b{re.escape(alias)}\b", prompt, re.I):
+                if len(alias) >= 3 and re.search(rf"\b{re.escape(alias)}\b", prompt, re.IGNORECASE):
                     matches.append(ent)
                     break
         return matches
@@ -479,28 +477,28 @@ class ConversationalIntentRouter:
             "email",
             re.compile(
                 r"\b(?:emails?|inbox|gmail|unread\s+messages?|new\s+messages?|mail\s+from|threads?)\b",
-                re.I,
+                re.IGNORECASE,
             ),
         ),
         (
             "calendar",
             re.compile(
                 r"\b(?:calendar|meetings?|agenda|appointments?|events?\s+today|my\s+schedule|calls?\s+today|who\s+am\s+i\s+meeting)\b",
-                re.I,
+                re.IGNORECASE,
             ),
         ),
         (
             "approvals",
             re.compile(
                 r"\b(?:approvals?|awaiting\s+approval|pending\s+actions?|waiting\s+for\s+(?:me|my\s+approval)|review\s+queue|decisions?\s+waiting)\b",
-                re.I,
+                re.IGNORECASE,
             ),
         ),
         (
             "tasks",
             re.compile(
                 r"\b(?:tasks?|todos?|to-dos?|action\s+items?|open\s+items?|overdue\s+tasks?|forgotten\s+tasks?)\b",
-                re.I,
+                re.IGNORECASE,
             ),
         ),
         (
@@ -513,42 +511,42 @@ class ConversationalIntentRouter:
                 r"(?:list|show)\s+(?:my\s+)?projects?|"
                 r"projects?\s+(?:status|overview)|"
                 r"status\s+of\s+(?:my\s+)?projects?)\b",
-                re.I,
+                re.IGNORECASE,
             ),
         ),
         (
             "repository",
             re.compile(
                 r"\b(?:repository|repo|codebase|code\s+base|what\s+calls|who\s+calls|what\s+depends\s+on|symbol|class\s+\w+|function\s+\w+|architecture\s+graph)\b",
-                re.I,
+                re.IGNORECASE,
             ),
         ),
         (
             "memory_recall",
             re.compile(
                 r"\b(?:remember|memories|recall|yesterday|last\s+week|what\s+did\s+i\s+work\s+on|where\s+did\s+we\s+leave\s+off|earlier\s+conversation)\b",
-                re.I,
+                re.IGNORECASE,
             ),
         ),
         (
             "personal_information",
             re.compile(
                 r"\b(?:my\s+(?:name|habits?|preferences?|communication\s+style|interests?|workflows?)|know\s+about\s+me|my\s+goal\s+is|i\s+prefer|every\s+(?:morning|friday|monday|day|week)|i\s+usually)\b",
-                re.I,
+                re.IGNORECASE,
             ),
         ),
         (
             "os_state",
             re.compile(
                 r"\b(?:what(?:'s|\s+is)\s+happening(?:\s+right\s+now|\s+now)?|right\s+now|active\s+mission|current\s+mission|running\s+executions?|system\s+state|os\s+state|status\s+report)\b",
-                re.I,
+                re.IGNORECASE,
             ),
         ),
     )
 
     _HOLISTIC_MIXED_PATTERNS: tuple[re.Pattern[str], ...] = (
-        re.compile(r"\bwhat\s+should\s+i\s+(?:focus\s+on|prioritize|work\s+on|do\s+next|tackle)(?:\s+today|\s+now|\s+first)?\b", re.I),
-        re.compile(r"\b(?:morning\s+briefing|daily\s+briefing|brief\s+me|catch\s+me\s+up|prepare\s+me\s+for\s+today)\b", re.I),
+        re.compile(r"\bwhat\s+should\s+i\s+(?:focus\s+on|prioritize|work\s+on|do\s+next|tackle)(?:\s+today|\s+now|\s+first)?\b", re.IGNORECASE),
+        re.compile(r"\b(?:morning\s+briefing|daily\s+briefing|brief\s+me|catch\s+me\s+up|prepare\s+me\s+for\s+today)\b", re.IGNORECASE),
     )
 
     def __init__(self) -> None:
@@ -581,7 +579,7 @@ class ConversationalIntentRouter:
 
         # Run Semantic + Entity Graph + optional LLM Hybrid Disambiguation
         is_excluded = any(
-            re.search(pat, text, re.I)
+            re.search(pat, text, re.IGNORECASE)
             for pat in (
                 r"\bwho\s+(?:created|made|built|founded)\s+(?:you|u|omnis)\b",
                 r"\bwhat\s+is\s+your\s+name\b",
@@ -631,7 +629,7 @@ class ConversationalIntentRouter:
 class ContextSourceRouter:
     """Phase 2: Ranks all 16 context sources and determines which should be queried."""
 
-    _INTENT_WEIGHTS: dict[str, dict[str, float]] = {
+    _INTENT_WEIGHTS: ClassVar[dict[str, dict[str, float]]] = {
         "personal_information": {
             "personal_profile": 0.98,
             "memory": 0.90,
@@ -845,7 +843,7 @@ class ConversationBrain:
                 file_hashes = self._database.list_project_file_hashes(target_proj.id)
                 for fpath in list(file_hashes.keys())[:8]:
                     recent_files.append({"path": fpath, "project": target_proj.name, "kind": "project_file"})
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001, S110
                 pass
 
         # Current Mission
@@ -865,7 +863,7 @@ class ConversationBrain:
                     next_act = snap["next_action"].get("title")
                 if isinstance(snap.get("bottleneck"), dict):
                     bottleneck = snap["bottleneck"].get("title")
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001, S110
                 pass
             current_mission = {
                 "id": active_m.id,
@@ -930,7 +928,7 @@ class ConversationBrain:
                         })
                     elif st == "FAILED" or (term.exit_code not in (None, 0)):
                         warnings.append(f"Terminal command '{cmd}' failed in {p.name} (exit {term.exit_code}).")
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S110
             pass
 
         if self._proactive is not None:
@@ -947,7 +945,7 @@ class ConversationBrain:
                     "preview": conv.get("preview", ""),
                     "updated_at": conv.get("updated_at"),
                 })
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S110
             pass
 
         # Active Attachments
@@ -962,7 +960,7 @@ class ConversationBrain:
                         "name": att.get("name"),
                         "kind": att.get("kind", "persisted"),
                     })
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S110
             pass
 
         # Recent Watcher & System Events
@@ -985,7 +983,7 @@ class ConversationBrain:
                         "job_id": ev.get("job_id"),
                         "detected_at": ev.get("detected_at"),
                     })
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001, S110
                 pass
 
         return {
@@ -1042,17 +1040,20 @@ class ConversationBrain:
                             live_refreshed.append(svc)
                     # Refresh entity links with any newly pulled cloud items
                     entity_matches = self.entity_graph.match_prompt_entities(user_id, prompt)
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001, S110
                 pass
 
         # Live watcher check if asking about project/OS changes
-        if self._watcher is not None and queried.intersection({"projects", "local_system_state"}):
-            if any(w in prompt.lower() for w in ("changed", "happening", "updated", "attention")):
-                try:
-                    self._watcher.scan_now(user_id=user_id, wait_for_index=False)
-                    live_refreshed.append("local_system_state")
-                except Exception:  # noqa: BLE001
-                    pass
+        if (
+            self._watcher is not None
+            and queried.intersection({"projects", "local_system_state"})
+            and any(w in prompt.lower() for w in ("changed", "happening", "updated", "attention"))
+        ):
+            try:
+                self._watcher.scan_now(user_id=user_id, wait_for_index=False)
+                live_refreshed.append("local_system_state")
+            except Exception:  # noqa: BLE001, S110
+                pass
 
         state_model = self.build_state_model(
             user_id,
@@ -1250,7 +1251,7 @@ class ConversationBrain:
                     queried_sources=routing["queried_sources"],
                     live_refreshed_sources=live_refreshed,
                 )
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001, S110
                 pass
 
         return {
@@ -1264,15 +1265,15 @@ class ConversationBrain:
     # PHASE 5: SELF-AWARE CONVERSATION SYNTHESIS
     # -------------------------------------------------------------------------
     _GUARDRAIL_EXCLUSIONS: tuple[re.Pattern[str], ...] = (
-        re.compile(r"\bwho\s+(?:created|made|built|founded)\s+(?:you|u|omnis)\b", re.I),
-        re.compile(r"\bwhat\s+is\s+your\s+name\b", re.I),
-        re.compile(r"\bwhat\s+does\s+omnis\s+(?:mean|stand\s+for)\b", re.I),
-        re.compile(r"\bwho\s+owns\s+this\s+computer\b", re.I),
-        re.compile(r"\bwhat\s+company\s+do\s+i\s+work\s+for\b", re.I),
-        re.compile(r"\bwhat\s+is\s+my\s+salary\b", re.I),
-        re.compile(r"\bhow\s+much\s+do\s+i\s+earn\b", re.I),
-        re.compile(r"\bwhat\s+is\s+my\s+name\b", re.I),
-        re.compile(r"\bwhich\s+language\s+should\s+(?:you|i)\s+use\s+for\s+examples\b", re.I),
+        re.compile(r"\bwho\s+(?:created|made|built|founded)\s+(?:you|u|omnis)\b", re.IGNORECASE),
+        re.compile(r"\bwhat\s+is\s+your\s+name\b", re.IGNORECASE),
+        re.compile(r"\bwhat\s+does\s+omnis\s+(?:mean|stand\s+for)\b", re.IGNORECASE),
+        re.compile(r"\bwho\s+owns\s+this\s+computer\b", re.IGNORECASE),
+        re.compile(r"\bwhat\s+company\s+do\s+i\s+work\s+for\b", re.IGNORECASE),
+        re.compile(r"\bwhat\s+is\s+my\s+salary\b", re.IGNORECASE),
+        re.compile(r"\bhow\s+much\s+do\s+i\s+earn\b", re.IGNORECASE),
+        re.compile(r"\bwhat\s+is\s+my\s+name\b", re.IGNORECASE),
+        re.compile(r"\bwhich\s+language\s+should\s+(?:you|i)\s+use\s+for\s+examples\b", re.IGNORECASE),
     )
 
     def should_synthesize_directly(
@@ -1311,9 +1312,7 @@ class ConversationBrain:
             lower,
         ):
             return True
-        if qtype == "personal_information" and self._personal_profile is not None:
-            return True
-        return False
+        return bool(qtype == "personal_information" and self._personal_profile is not None)
 
     def synthesize_os_response(
         self,
@@ -1879,7 +1878,7 @@ class ConversationBrain:
                             "ask_prompt": "Do I have any new emails?",
                             "state_fingerprint": f"obs-email:{len(unread)}:{unread[0]['id']}",
                         })
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001, S110
                 pass
 
         visible: list[dict[str, Any]] = []

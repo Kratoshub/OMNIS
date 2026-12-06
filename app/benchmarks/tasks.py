@@ -75,7 +75,7 @@ def run_python_tests(output: str, function: str, cases: list[list[Any]], timeout
     source = fenced.group(1) if fenced else output
     try:
         with tempfile.TemporaryDirectory() as workdir:
-            completed = subprocess.run(  # noqa: S603
+            completed = subprocess.run(
                 [sys.executable, "-I", "-c", _HARNESS],
                 input=json.dumps([source, function, cases]), capture_output=True, text=True,
                 timeout=timeout, cwd=workdir, env={"SYSTEMROOT": __import__("os").environ.get("SYSTEMROOT", "")},

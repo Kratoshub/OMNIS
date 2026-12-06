@@ -790,10 +790,11 @@ def test_general_knowledge_prompt_avoids_process_narration_and_repetition(tmp_pa
 
 def test_long_form_general_knowledge_prompt_uses_requested_length(tmp_path):
     class CapturingIntelligence:
-        prompts = []
-        systems = []
-        output_budgets = []
-        responses = ["initial " * 1100, "additional " * 300]
+        def __init__(self):
+            self.prompts = []
+            self.systems = []
+            self.output_budgets = []
+            self.responses = ["initial " * 1100, "additional " * 300]
 
         def infer(self, prompt, task, system=None, max_output_tokens=4096, **_kwargs):
             self.prompts.append(prompt)

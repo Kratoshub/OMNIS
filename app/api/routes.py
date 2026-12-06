@@ -1,6 +1,6 @@
 import asyncio
-import sqlite3
 import json
+import sqlite3
 from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
@@ -52,7 +52,7 @@ def _approval_snapshot(request: Request, user_id: str) -> dict[tuple[str, str], 
 async def _read_json_body(request: Request) -> dict[str, object]:
     try:
         payload = await request.json()
-    except Exception:
+    except (ValueError, RuntimeError):
         return {}
     return payload if isinstance(payload, dict) else {}
 

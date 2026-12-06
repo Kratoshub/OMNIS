@@ -18,9 +18,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from app.benchmarks import load_tasks, run_benchmark  # noqa: E402
-from app.config import get_settings  # noqa: E402
-from app.infrastructure.ollama import OllamaModelProvider  # noqa: E402
+from app.benchmarks import load_tasks, run_benchmark
+from app.config import get_settings
+from app.infrastructure.ollama import OllamaModelProvider
 
 
 async def main() -> int:

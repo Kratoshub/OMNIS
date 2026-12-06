@@ -6,7 +6,6 @@ import zipfile
 from pathlib import PurePath
 from xml.etree import ElementTree
 
-
 MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024
 MAX_TOTAL_ATTACHMENT_BYTES = 20 * 1024 * 1024
 MAX_EXTRACTED_CHARS = 50_000

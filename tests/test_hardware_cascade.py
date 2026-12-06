@@ -1,17 +1,22 @@
-import asyncio
-from datetime import UTC, datetime
 
 import pytest
 
 from app.config import Settings
 from app.domain.ports import ModelResponse
 from app.hardware import (
-    TIER_PROFILES, HardwareInfo, ModelTier, models_to_pull, select_tier,
+    TIER_PROFILES,
+    HardwareInfo,
+    ModelTier,
+    models_to_pull,
+    select_tier,
 )
 from app.intelligence.cascade import CascadePolicy, ComplexityEstimator
 from app.intelligence.models import ModelDefinition, TaskCategory
 from app.intelligence.services import (
-    ContextOptimizer, InferenceManager, RoutingPolicyService, StaticModelRegistry,
+    ContextOptimizer,
+    InferenceManager,
+    RoutingPolicyService,
+    StaticModelRegistry,
 )
 
 
@@ -114,7 +119,7 @@ GOOD = "A detailed and well-reasoned answer that clearly explains the trade-offs
 
 def test_weak_small_answer_escalates_to_big_model_and_keeps_better_answer():
     provider = ScriptedProvider({"small": "ok", "big": GOOD})
-    manager, repo = build(provider, CascadePolicy("big"))
+    manager, _repo = build(provider, CascadePolicy("big"))
     result = manager.infer(HARD_PROMPT, TaskCategory.GENERAL_CONVERSATION)
     assert provider.calls == ["small", "big"]
     assert result.model == "big" and result.text == GOOD

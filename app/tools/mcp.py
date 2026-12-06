@@ -254,7 +254,7 @@ def _execute_sandbox_handler(arguments: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("code must not be empty")
     timeout = min(max(float(arguments.get("timeout_seconds", 5.0)), 0.5), 15.0)
     with tempfile.TemporaryDirectory() as workdir:
-        completed = subprocess.run(  # noqa: S603
+        completed = subprocess.run(
             [sys.executable, "-I", "-c", code],
             capture_output=True,
             text=True,

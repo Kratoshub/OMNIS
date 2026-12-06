@@ -62,7 +62,7 @@ def response_token_budget(message: str) -> int:
     word_count = requested_word_count(message)
     if word_count is not None:
         return min(8192, max(1024, int(word_count * 1.8) + 256))
-    if re.search(r"\b(detailed|in-depth|comprehensive|long-form|essay)\b", message, re.I):
+    if re.search(r"\b(detailed|in-depth|comprehensive|long-form|essay)\b", message, re.IGNORECASE):
         return 4096
     return 2048
 
@@ -1001,7 +1001,7 @@ class RequestPipeline:
             re.search(
                 r"\b(?:schedule|reschedule|cancel|send|draft|create\s+(?:a\s+)?google\s+doc|append|add\s+(?:a\s+)?google\s+task|complete\s+(?:google\s+task)|traffic\s+to|route\s+from|commute\s+to|automate\s+google|sync\s+google|google\s+workspace\s+summary)\b",
                 request.message,
-                re.I,
+                re.IGNORECASE,
             )
         )
         if (
@@ -1089,7 +1089,7 @@ class RequestPipeline:
             not response_instruction
             and not attachments
             and partner is not None
-            and not re.match(r"^(?:please\s+)?(?:analyze|analyse|explain|summarize|summarise|compare|review|evaluate)\b", request.message.strip(), re.I)
+            and not re.match(r"^(?:please\s+)?(?:analyze|analyse|explain|summarize|summarise|compare|review|evaluate)\b", request.message.strip(), re.IGNORECASE)
             and partner.can_answer_as_partner(request.message)
         ):
             partner_data = partner.synthesize_partner_reply(request.user_id, request.message)
@@ -1329,7 +1329,7 @@ class RequestPipeline:
                             reqs = ", ".join(str(x) for x in raw_reqs[:4])
                             if reqs:
                                 arch_summary = f" Key features: {reqs}."
-                        except Exception:  # noqa: BLE001
+                        except Exception:  # noqa: BLE001, S110
                             pass
                     langs = ", ".join(p.languages) if p.languages else "HTML/JS/Python"
                     fws = ", ".join(p.frameworks) if p.frameworks else "Standard stack"

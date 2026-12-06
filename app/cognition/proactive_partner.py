@@ -148,7 +148,7 @@ class ProactiveIntelligenceEngine:
                         last_worked_at=backdated.isoformat(timespec="seconds"),
                         source="simulated_activity",
                     )
-                except Exception:  # noqa: BLE001
+                except Exception:  # noqa: BLE001, S110
                     pass
         for aid, hours in (approval_hours_ago or {}).items():
             self._approval_created_at[(user_id, aid)] = anchor - timedelta(hours=int(hours))
@@ -232,7 +232,7 @@ class ProactiveIntelligenceEngine:
                         "state": r.state.value if hasattr(r.state, "value") else str(r.state),
                         "exit_code": r.exit_code,
                     })
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S110
             pass
 
         failed_runs = [
@@ -697,7 +697,7 @@ class ProactiveIntelligenceEngine:
                 na = snap.get("next_action")
                 if isinstance(na, dict):
                     mission_next = na.get("title")
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001, S110
                 pass
 
         conversations: list[dict[str, Any]] = []
@@ -879,16 +879,16 @@ class ProactiveIntelligenceEngine:
     # NATURAL PARTNER CONVERSATIONAL INTELLIGENCE
     # -------------------------------------------------------------------------
     _PARTNER_PATTERNS: tuple[re.Pattern[str], ...] = (
-        re.compile(r"\b(?:morning\s+briefing|daily\s+briefing|brief\s+me|what(?:'s|\s+is)\s+my\s+briefing|catch\s+me\s+up|executive\s+summary)\b", re.I),
-        re.compile(r"\bwhat\s+should\s+i\s+(?:focus\s+on|work\s+on|do\s+next|prioritize|resume)\b", re.I),
-        re.compile(r"\b(?:where\s+did\s+we\s+leave\s+off|what\s+would\s+you\s+like\s+me\s+to\s+resume|what\s+can\s+i\s+resume)\b", re.I),
-        re.compile(r"\bwhat\s+needs\s+my\s+attention\b", re.I),
-        re.compile(r"\b(?:why\s+is\s+(?:my\s+)?mission\s+blocked|is\s+anything\s+blocked|any\s+blockers|what\s+approvals\s+are\s+(?:pending|waiting)|any\s+(?:pending|overdue)\s+approvals)\b", re.I),
-        re.compile(r"\b(?:how\s+are\s+my\s+projects\s+doing|status\s+of\s+my\s+projects|project\s+status|any\s+stalled\s+goals|any\s+forgotten\s+tasks|did\s+anything\s+fail)\b", re.I),
-        re.compile(r"\bwhat\s+do\s+you\s+(?:know|remember)\s+about\s+(?:me|my\s+goals|my\s+habits|my\s+preferences|my\s+workflow)\b", re.I),
-        re.compile(r"\bwhat\s+(?:are|is)\s+my\s+(?:goals?|habits?|workflows?|preferences?|priorities|active\s+mission)\b", re.I),
-        re.compile(r"\b(?:my\s+goal\s+is|i(?:'m|\s+am)\s+interested\s+in|i\s+prefer|every\s+(?:morning|day|week|evening|monday|tuesday|wednesday|thursday|friday)|i\s+usually)\b", re.I),
-        re.compile(r"^\s*(?:how\s+are\s+you(?:\s+doing|\s+today)?|thanks|thank\s+you(?:\s+so\s+much)?)[\s!.?]*$", re.I),
+        re.compile(r"\b(?:morning\s+briefing|daily\s+briefing|brief\s+me|what(?:'s|\s+is)\s+my\s+briefing|catch\s+me\s+up|executive\s+summary)\b", re.IGNORECASE),
+        re.compile(r"\bwhat\s+should\s+i\s+(?:focus\s+on|work\s+on|do\s+next|prioritize|resume)\b", re.IGNORECASE),
+        re.compile(r"\b(?:where\s+did\s+we\s+leave\s+off|what\s+would\s+you\s+like\s+me\s+to\s+resume|what\s+can\s+i\s+resume)\b", re.IGNORECASE),
+        re.compile(r"\bwhat\s+needs\s+my\s+attention\b", re.IGNORECASE),
+        re.compile(r"\b(?:why\s+is\s+(?:my\s+)?mission\s+blocked|is\s+anything\s+blocked|any\s+blockers|what\s+approvals\s+are\s+(?:pending|waiting)|any\s+(?:pending|overdue)\s+approvals)\b", re.IGNORECASE),
+        re.compile(r"\b(?:how\s+are\s+my\s+projects\s+doing|status\s+of\s+my\s+projects|project\s+status|any\s+stalled\s+goals|any\s+forgotten\s+tasks|did\s+anything\s+fail)\b", re.IGNORECASE),
+        re.compile(r"\bwhat\s+do\s+you\s+(?:know|remember)\s+about\s+(?:me|my\s+goals|my\s+habits|my\s+preferences|my\s+workflow)\b", re.IGNORECASE),
+        re.compile(r"\bwhat\s+(?:are|is)\s+my\s+(?:goals?|habits?|workflows?|preferences?|priorities|active\s+mission)\b", re.IGNORECASE),
+        re.compile(r"\b(?:my\s+goal\s+is|i(?:'m|\s+am)\s+interested\s+in|i\s+prefer|every\s+(?:morning|day|week|evening|monday|tuesday|wednesday|thursday|friday)|i\s+usually)\b", re.IGNORECASE),
+        re.compile(r"^\s*(?:how\s+are\s+you(?:\s+doing|\s+today)?|thanks|thank\s+you(?:\s+so\s+much)?)[\s!.?]*$", re.IGNORECASE),
     )
 
     def can_answer_as_partner(self, message: str) -> bool:

@@ -6,20 +6,19 @@ into one cohesive Personal Intelligence Operating System workflow inside a singl
 from __future__ import annotations
 
 import re
-from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
 from app.planning.service import PlanExecutionService
 
 _UNIFIED_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"\bhelp\s+me\s+(?:build|launch|create|start|plan|organize|study|master|research)\s+(.+)", re.I),
+    re.compile(r"\bhelp\s+me\s+(?:build|launch|create|start|plan|organize|study|master|research)\s+(.+)", re.IGNORECASE),
     re.compile(
         r"^(?:please\s+)?(?:build|launch|bootstrap|architect)\s+"
         r"(?:my\s+startup|an?\s+startup|a\s+company|a\s+saas\s+product|a\s+research\s+project)(.*)$",
-        re.I,
+        re.IGNORECASE,
     ),
-    re.compile(r"^(?:please\s+)?bootstrap\s+(.+)", re.I),
+    re.compile(r"^(?:please\s+)?bootstrap\s+(.+)", re.IGNORECASE),
 )
 
 
@@ -57,16 +56,16 @@ class UnifiedWorkspaceOrchestrator:
         text = message.strip().rstrip(".!?")
         match = _UNIFIED_PATTERNS[0].search(text)
         if match:
-            subject = re.sub(r"^(?:a|an|my|the)\s+", "", match.group(1).strip(), flags=re.I)
+            subject = re.sub(r"^(?:a|an|my|the)\s+", "", match.group(1).strip(), flags=re.IGNORECASE)
             if subject:
                 return subject[:72]
         cleaned = re.sub(
             r"^(?:please\s+)?(?:help\s+me\s+)?(?:build|launch|create|start|bootstrap|architect)\s+",
             "",
             text,
-            flags=re.I,
+            flags=re.IGNORECASE,
         )
-        cleaned = re.sub(r"^(?:a|an|my|the)\s+", "", cleaned, flags=re.I).strip()
+        cleaned = re.sub(r"^(?:a|an|my|the)\s+", "", cleaned, flags=re.IGNORECASE).strip()
         return (cleaned or "Unified Initiative")[:72]
 
     @staticmethod
@@ -174,7 +173,7 @@ class UnifiedWorkspaceOrchestrator:
                     why="Captured automatically from unified workspace orchestration",
                     category="recurring_project",
                 )
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001, S110
                 pass
 
         # 5. Create Execution Plan and submit for Approval Gate
@@ -255,7 +254,7 @@ class UnifiedWorkspaceOrchestrator:
                         )
                 snap = self._missions.snapshot(mission_id, user_id)
                 mission_progress = int(snap["progress"]["percent"])
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001, S110
                 pass
 
         summary_text = (

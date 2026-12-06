@@ -16,7 +16,7 @@ class VerificationAgent:
 
     @staticmethod
     def _parse_review(text: str) -> dict:
-        cleaned = re.sub(r"<think>.*?</think>", "", text, flags=re.S | re.I)
+        cleaned = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL | re.IGNORECASE)
         decoder = json.JSONDecoder()
         for index, character in enumerate(cleaned):
             if character != "{":
