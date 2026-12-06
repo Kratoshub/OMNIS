@@ -125,7 +125,16 @@ export function SetupPage() {
 
   return <div className="page setup-page">
     <PageHeader eyebrow="FIRST-RUN SETUP" title="Fit OMNIS to this computer"
-      action={<button className="primary-button" onClick={load} disabled={loading}>{loading ? "Checking…" : "Re-check"}</button>} />
+      action={<div style={{ display: "flex", gap: 10 }}>
+        <button
+          type="button"
+          className="secondary-button"
+          onClick={() => window.dispatchEvent(new CustomEvent("omnis:open-onboarding"))}
+        >
+          Launch First-Run Wizard
+        </button>
+        <button className="primary-button" onClick={load} disabled={loading}>{loading ? "Checking…" : "Re-check"}</button>
+      </div>} />
     {error && <div className="notice" role="alert">{error}</div>}
     {notice && <div className="notice" role="status">{notice}</div>}
     {!profile && !error && <p className="muted">Reading your hardware…</p>}

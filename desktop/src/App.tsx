@@ -2,8 +2,9 @@ import { Component, type ErrorInfo, type ReactNode, useEffect, useState } from "
 import { Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { AnimatePresence, motion, MotionConfig } from "framer-motion";
 import { useAppStore } from "./state/app-store";
-import { api, apiBaseUrl } from "./api/client";
+import { api, apiBaseUrl, type OnboardingStatusResponse } from "./api/client";
 import { Shell } from "./components/Shell";
+import { FirstRunOnboarding } from "./components/FirstRunOnboarding";
 import { ChatPage } from "./pages/ChatPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { ProjectsPage } from "./pages/ProjectsPage";
@@ -32,6 +33,42 @@ export default function App() {
   const [expiredApproval, setExpiredApproval] = useState<{ id: string; kind: string }>();
   const [renewingApproval, setRenewingApproval] = useState(false);
   const [renewalError, setRenewalError] = useState("");
+  const [onboardingStatus, setOnboardingStatus] = useState<OnboardingStatusResponse | null>(null);
+  const [showOnboarding, setShowOnboarding] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const isDismissed = () => {
+      try {
+        const val = localStorage.getItem("omnis.onboarding_dismissed");
+        return val === "1" || val === "true";
+      } catch {
+        return false;
+      }
+    };
+    const checkOnboarding = async (forceOpen = false) => {
+      if (!forceOpen && isDismissed()) return;
+      try {
+        const status = await api.onboardingStatus?.();
+        if (!active || !status) return;
+        setOnboardingStatus(status);
+        if (forceOpen || status.is_first_run || status.has_pending_downloads) {
+          setShowOnboarding(true);
+        }
+      } catch {
+        // Keep app usable if backend is not yet reachable
+      }
+    };
+    void checkOnboarding(false);
+    const onOpenWizard = () => {
+      void checkOnboarding(true);
+    };
+    window.addEventListener("omnis:open-onboarding", onOpenWizard);
+    return () => {
+      active = false;
+      window.removeEventListener("omnis:open-onboarding", onOpenWizard);
+    };
+  }, []);
   useEffect(() => {
     void refresh();
     const approvalsTimer = window.setInterval(() => {
@@ -105,7 +142,7 @@ export default function App() {
       setRenewingApproval(false);
     }
   };
-  return <MotionConfig transition={motionTransition} reducedMotion="user"><RendererErrorBoundary><Shell>{expiredApproval && <div className="notice" role="status">
+  return <MotionConfig transition={motionTransition} reducedMotion="user"><RendererErrorBoundary>{showOnboarding && onboardingStatus && <FirstRunOnboarding initialStatus={onboardingStatus} onClose={() => setShowOnboarding(false)} />}<Shell>{expiredApproval && <div className="notice" role="status">
     Approval for {expiredApproval.kind.replace(/_/g, " ")} {expiredApproval.id} expired. Execution is blocked until a fresh approval is requested.
     {expiredApproval.kind === "plan" && <button type="button" disabled={renewingApproval} onClick={() => void requestFreshApproval()}>
       {renewingApproval ? "Requesting…" : "Request fresh approval"}

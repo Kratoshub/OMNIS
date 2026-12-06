@@ -1,5 +1,73 @@
 export type Json = Record<string, unknown>;
 
+export interface OwnerProfileRecord {
+  user_id: string;
+  display_name: string;
+  primary_role: string;
+  communication_style: string;
+  preferred_title: string;
+  primary_focus: string;
+  timezone: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface OnboardingStateRecord {
+  user_id: string;
+  installation_id: string;
+  status: string;
+  current_step: string;
+  selected_tier: string | null;
+  custom_models: Record<string, string>;
+  hardware_snapshot: Record<string, unknown> | null;
+  first_conversation_id: string | null;
+  started_at: string | null;
+  updated_at: string | null;
+  completed_at: string | null;
+}
+
+export interface ModelDownloadJobRecord {
+  id: string;
+  user_id: string;
+  model_name: string;
+  role: string;
+  status: "queued" | "pulling" | "paused" | "completed" | "failed";
+  digest: string;
+  total_bytes: number;
+  completed_bytes: number;
+  percent: number;
+  status_detail: string;
+  error_message: string;
+  attempt_count: number;
+  started_at: string | null;
+  updated_at: string | null;
+  completed_at: string | null;
+}
+
+export interface OnboardingStatusResponse {
+  installation_id: string;
+  is_first_run: boolean;
+  resumable: boolean;
+  has_pending_downloads: boolean;
+  state: OnboardingStateRecord;
+  owner_profile: OwnerProfileRecord | null;
+  download_jobs: ModelDownloadJobRecord[];
+  ollama: {
+    reachable: boolean;
+    installed_models: string[];
+  };
+}
+
+export interface OnboardingInitializeResponse {
+  installation_id: string;
+  status: string;
+  selected_tier: string;
+  resolved_models: Record<string, string>;
+  conversation_id: string;
+  redirect_url: string;
+  preset_tiers: string[];
+}
+
 export interface Project {
   id: string;
   path?: string;
@@ -281,6 +349,36 @@ export interface ApiClient {
   intelligenceModels(): Promise<Json>;
   intelligenceVerification(): Promise<Json>;
   systemProfile(): Promise<Json>;
+  onboardingStatus(): Promise<OnboardingStatusResponse>;
+  saveOnboardingOwner(payload: {
+    display_name: string;
+    primary_role: string;
+    communication_style: string;
+    preferred_title?: string;
+    primary_focus?: string;
+    timezone?: string;
+  }): Promise<Json>;
+  streamOnboardingScan(
+    onEvent: (event: Json) => void,
+    signal?: AbortSignal,
+  ): Promise<void>;
+  streamOnboardingModelInstall(
+    tier: string,
+    customModels: Record<string, string> | undefined,
+    onEvent: (event: Json) => void,
+    signal?: AbortSignal,
+  ): Promise<void>;
+  cancelOnboardingModelInstall(modelName?: string): Promise<Json>;
+  streamOnboardingModelRetry(
+    modelName: string | undefined,
+    onEvent: (event: Json) => void,
+    signal?: AbortSignal,
+  ): Promise<void>;
+  initializeOnboarding(
+    selectedTier?: string,
+    customModels?: Record<string, string>,
+  ): Promise<OnboardingInitializeResponse>;
+  skipOnboarding(): Promise<Json>;
   mcpServers(): Promise<Json[]>;
   registerMcpServer(payload: Json): Promise<Json>;
   toggleMcpServer(serverId: string, enabled: boolean): Promise<Json>;
@@ -505,6 +603,63 @@ const get = <T>(url: string, signal?: AbortSignal) =>
 const post = <T>(url: string, body: Json) =>
   request<T>(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
+async function streamNdjsonPost(
+  url: string,
+  body: Json,
+  onEvent: (event: Json) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  if (signal?.aborted) throw new DOMException("The request was aborted", "AbortError");
+  const init: RequestInit = {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+    signal,
+  };
+  const bridge = window.omnisDesktop;
+  if (bridge?.stream) {
+    const requestId = crypto.randomUUID();
+    const cancelRequest = () => bridge.cancel?.(requestId);
+    signal?.addEventListener("abort", cancelRequest, { once: true });
+    const bridgeInit = { ...init };
+    delete bridgeInit.signal;
+    try {
+      await bridge.stream(url, bridgeInit, requestId, (ev) => onEvent(ev as unknown as Json));
+    } finally {
+      signal?.removeEventListener("abort", cancelRequest);
+    }
+    return;
+  }
+  const response = await fetch(`${apiBaseUrl}${url}`, init);
+  if (!response.ok) {
+    const text = await response.text();
+    let detail = `OMNIS API returned ${response.status}`;
+    try {
+      const parsed = JSON.parse(text);
+      if (parsed && typeof parsed.detail === "string") detail = parsed.detail;
+    } catch {
+      // keep fallback detail
+    }
+    throw new Error(detail);
+  }
+  if (!response.body) throw new Error("OMNIS response did not support streaming");
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let pending = "";
+  while (true) {
+    const { done, value } = await reader.read();
+    pending += decoder.decode(value, { stream: !done });
+    const lines = pending.split(/\r?\n/);
+    pending = lines.pop() ?? "";
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      onEvent(JSON.parse(line) as Json);
+    }
+    if (done) break;
+  }
+  if (pending.trim()) onEvent(JSON.parse(pending) as Json);
+}
+
 export const api: ApiClient = {
   experience: (message, projectId, runtimeId) =>
     post<AgentResponse>("/experience/requests", {
@@ -654,6 +809,42 @@ export const api: ApiClient = {
   intelligenceModels: () => get<Json>(`/intelligence/models?user_id=${encodeURIComponent(userId())}`),
   intelligenceVerification: () => get<Json>(`/intelligence/verification?user_id=${encodeURIComponent(userId())}`),
   systemProfile: () => get<Json>("/system/profile"),
+  onboardingStatus: () =>
+    get<OnboardingStatusResponse>(`/system/onboarding/status?user_id=${encodeURIComponent(userId())}`),
+  saveOnboardingOwner: (payload) =>
+    request<Json>("/system/onboarding/owner", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ user_id: userId(), ...payload }),
+    }),
+  streamOnboardingScan: (onEvent, signal) =>
+    streamNdjsonPost("/system/onboarding/scan", { user_id: userId() }, onEvent, signal),
+  streamOnboardingModelInstall: (tier, customModels, onEvent, signal) =>
+    streamNdjsonPost(
+      "/system/onboarding/models/install",
+      { user_id: userId(), tier, custom_models: customModels },
+      onEvent,
+      signal,
+    ),
+  cancelOnboardingModelInstall: (modelName) =>
+    post<Json>("/system/onboarding/models/cancel", {
+      user_id: userId(),
+      ...(modelName ? { model_name: modelName } : {}),
+    }),
+  streamOnboardingModelRetry: (modelName, onEvent, signal) =>
+    streamNdjsonPost(
+      "/system/onboarding/models/retry",
+      { user_id: userId(), ...(modelName ? { model_name: modelName } : {}) },
+      onEvent,
+      signal,
+    ),
+  initializeOnboarding: (selectedTier, customModels) =>
+    post<OnboardingInitializeResponse>("/system/onboarding/initialize", {
+      user_id: userId(),
+      ...(selectedTier ? { selected_tier: selectedTier } : {}),
+      ...(customModels ? { custom_models: customModels } : {}),
+    }),
+  skipOnboarding: () => post<Json>("/system/onboarding/skip", { user_id: userId() }),
   mcpServers: () => get<Json[]>("/system/mcp/servers"),
   registerMcpServer: (payload) => post<Json>("/system/mcp/servers", payload),
   toggleMcpServer: (serverId, enabled) => post<Json>(`/system/mcp/servers/${encodeURIComponent(serverId)}/toggle`, { enabled }),
