@@ -18,6 +18,7 @@ if (Test-Path -LiteralPath $backendOutput) {
   Remove-Item -LiteralPath $backendOutput -Recurse -Force
 }
 
+$omnisUiPath = Join-Path $repositoryRoot "app\omnis_ui"
 $workPath = Join-Path $env:TEMP "omnis-pyinstaller-work"
 $specPath = Join-Path $env:TEMP "omnis-pyinstaller-spec"
 Push-Location $repositoryRoot
@@ -30,7 +31,7 @@ try {
     --distpath (Join-Path $repositoryRoot "desktop\backend-dist") `
     --workpath $workPath `
     --specpath $specPath `
-    --add-data "app\omnis_ui;app\omnis_ui" `
+    --add-data "${omnisUiPath};app\omnis_ui" `
     --collect-all fastapi `
     --collect-all pydantic `
     --collect-all pydantic_settings `
