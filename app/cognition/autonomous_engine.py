@@ -24,6 +24,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
+from urllib.parse import quote
 
 from app.cognition.project_synthesis import OmnisProjectSynthesisEngine, _detect_domain_archetype
 from app.config import get_settings
@@ -133,10 +134,18 @@ class AutonomousExecutionEngine:
 
     _AUTONOMOUS_PATTERNS: tuple[re.Pattern[str], ...] = (
         re.compile(
-            r"^(?:please\s+)?(?:autonomously\s+)?(?:build|create|generate|develop|implement|make)\s+"
+            r"^(?:please\s+)?autonomously\s+(?:b?uild|create|generate|develop|implement|make)\s+"
             r"(?:a|an|my|the)?\s*(?:[a-z0-9_+-]+\s+){0,8}"
             r"(?:landing\s+page|website|web\s+app|webapp|app|application|saas|crm|dashboard|portal|api|service|script|module|tool|automation|"
             r"game|tracker|calculator|simulator|visualizer|portfolio|store|shop|editor|timer|planner|kanban|clone|system|platform|engine)\b",
+            re.I,
+        ),
+        re.compile(
+            r"^(?:please\s+)?(?:b?uild|create|generate|develop|implement|make)\s+"
+            r"(?:a|an|my|the)?\s*(?:saas\s+landing\s+page|professional\s+company\s+website|"
+            r"animated\s+brick\s+breaker\s+game|daily\s+habit\s+(?:streak\s+)?tracker|"
+            r"compound\s+interest\s+calculator|personal\s+developer\s+portfolio|"
+            r"inventory\s+management\s+system)\b",
             re.I,
         ),
         re.compile(
@@ -250,6 +259,7 @@ class AutonomousExecutionEngine:
             return False
         if re.match(r"^(?:please\s+)?create\s+(?:a\s+)?(?:new\s+)?project(?:\s+called|\s+named)?\b", text, re.I):
             return False
+        # Generic build requests stay on the readiness and approval workflow.
         return any(pat.search(text) for pat in self._AUTONOMOUS_PATTERNS) or self.is_iterative_modification(text)
 
     def classify_risk_tier(self, objective: str) -> str:
@@ -260,7 +270,7 @@ class AutonomousExecutionEngine:
     @staticmethod
     def _extract_project_name(objective: str) -> str:
         cleaned = re.sub(
-            r"^(?:please\s+)?(?:autonomously\s+)?(?:build|create|generate|develop|implement|modify|perform)\s+",
+            r"^(?:please\s+)?(?:autonomously\s+)?(?:b?uild|create|generate|develop|implement|make|modify|perform)\s+",
             "",
             objective.strip().rstrip(".!?"),
             flags=re.I,
@@ -306,11 +316,13 @@ class AutonomousExecutionEngine:
         synthesis_blueprint: dict[str, Any] | None = None
         live_preview_url: str | None = None
         live_screenshot_url: str | None = None
+        resolved_project_name: str | None = None
         ui_pack_info: dict[str, Any] | None = wf.get("ui_pack") if isinstance(wf.get("ui_pack"), dict) else None
         proj_id = wf.get("project_id")
         if proj_id:
             try:
                 proj = self._projects.get(str(proj_id), str(wf["user_id"]))
+                resolved_project_name = proj.name
                 proot = Path(proj.root_path)
                 arch_path = proot / "architecture.json"
                 if arch_path.exists():
@@ -318,8 +330,12 @@ class AutonomousExecutionEngine:
                     if isinstance(loaded, dict) and "stage_1_objective" in loaded:
                         synthesis_blueprint = loaded
                 index_file = proot / "index.html"
+                preview_owner = quote(proj.user_id, safe="")
                 if index_file.exists():
-                    live_preview_url = f"/system/projects/{proj.id}/preview/index.html"
+                    live_preview_url = (
+                        f"/system/projects/{proj.id}/preview/__owner__/"
+                        f"{preview_owner}/index.html"
+                    )
                 if (proot / "omnis_ui" / "omnis-ui.css").is_file():
                     theme_val = None
                     if synthesis_blueprint and isinstance(synthesis_blueprint.get("stage_2_architecture"), dict):
@@ -339,14 +355,21 @@ class AutonomousExecutionEngine:
                         "offline": True,
                     }
                 if (proot / "dist" / "live-preview.png").exists():
-                    live_screenshot_url = f"/system/projects/{proj.id}/preview/dist/live-preview.png"
+                    live_screenshot_url = (
+                        f"/system/projects/{proj.id}/preview/__owner__/"
+                        f"{preview_owner}/dist/live-preview.png"
+                    )
                 elif (proot / "dist" / "visual-preview.svg").exists():
-                    live_screenshot_url = f"/system/projects/{proj.id}/preview/dist/visual-preview.svg"
+                    live_screenshot_url = (
+                        f"/system/projects/{proj.id}/preview/__owner__/"
+                        f"{preview_owner}/dist/visual-preview.svg"
+                    )
             except Exception:  # noqa: BLE001
                 pass
 
         return {
             **wf,
+            "project_name": resolved_project_name or wf.get("subject"),
             "plugin_executions": plugin_runs,
             "synthesis_blueprint": synthesis_blueprint,
             "ui_pack": ui_pack_info,
@@ -861,7 +884,7 @@ if __name__ == "__main__":
             (p for p in self._projects.list(user_id) if p.name.casefold() == project_name.casefold()),
             None,
         )
-        if existing_proj is None and wf.get("project_id"):
+        if existing_proj is None and wf.get("project_id") and bool(wf.get("is_iterative")):
             try:
                 existing_proj = self._projects.get(wf["project_id"], user_id)
             except LookupError:

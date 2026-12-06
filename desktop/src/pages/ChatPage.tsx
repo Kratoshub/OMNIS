@@ -61,8 +61,9 @@ export function ChatPage() {
     void api.dismissChatObservation?.(id, fp)?.catch(() => {});
   };
   useEffect(() => {
-    // The command bar hands text over as ?ask=... — prefill only; the user presses Send.
-    const ask = new URLSearchParams(window.location.search).get("ask");
+    // Support ?ask=... from Command Bar, ProjectsPage, and WorkflowCenterPage (both BrowserRouter & HashRouter)
+    const rawQuery = window.location.search || (window.location.hash.includes("?") ? window.location.hash.slice(window.location.hash.indexOf("?")) : "");
+    const ask = new URLSearchParams(rawQuery).get("ask");
     if (ask) setInput(ask);
   }, []);
   useEffect(() => {

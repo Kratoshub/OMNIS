@@ -18,7 +18,7 @@ import math
 import os
 import re
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -506,7 +506,13 @@ class ConversationalIntentRouter:
         (
             "projects",
             re.compile(
-                r"\b(?:projects?|workspaces?|which\s+project|what\s+project|project\s+needs\s+attention|unfinished\s+projects?|stalled\s+projects?)\b",
+                r"\b(?:my\s+(?:active\s+)?(?:projects?|workspaces?)|"
+                r"(?:registered|active|unfinished|stalled)\s+projects?|"
+                r"(?:which|what)\s+(?:project|workspace)|"
+                r"project\s+needs\s+attention|"
+                r"(?:list|show)\s+(?:my\s+)?projects?|"
+                r"projects?\s+(?:status|overview)|"
+                r"status\s+of\s+(?:my\s+)?projects?)\b",
                 re.I,
             ),
         ),
@@ -1269,15 +1275,28 @@ class ConversationBrain:
         re.compile(r"\bwhich\s+language\s+should\s+(?:you|i)\s+use\s+for\s+examples\b", re.I),
     )
 
-    def should_synthesize_directly(self, prompt: str, classification: dict[str, Any]) -> bool:
+    def should_synthesize_directly(
+        self,
+        prompt: str,
+        classification: dict[str, Any],
+        *,
+        has_attachments: bool = False,
+    ) -> bool:
         """Determine if ConversationBrain should answer directly from live OS & connected sources."""
+        if has_attachments:
+            return False
         text = prompt.strip()
         if any(p.search(text) for p in self._GUARDRAIL_EXCLUSIONS):
             return False
-        # Mutating action verbs should still route through ActionRouter / Google Command Gate / Coding
+        # Mutating action verbs and analytical/deep-reasoning prompts must go through ActionRouter / LLM Synthesis
         lower = text.lower()
         if re.match(
-            r"^(?:please\s+)?(?:create|generate|make|develop|build|fix|refactor|modify|edit|run|execute|schedule|reschedule|cancel|send|draft|append|automate)\b",
+            r"^(?:please\s+)?(?:create|generate|make|develop|build|fix|refactor|modify|edit|update|enhance|upgrade|run|execute|schedule|reschedule|cancel|send|draft|append|automate|analyze|analyse|explain|summarize|summarise|compare|review|evaluate|help\s+me\s+(?:understand|learn|master|study))\b",
+            lower,
+        ):
+            return False
+        if re.search(
+            r"\b(?:affects?\s+my|impact\s+(?:on|of)|what\s+do\s+you\s+know\s+about|tell\s+me\s+about\s+[a-z0-9]|how\s+does\s+.+\s+work)\b",
             lower,
         ):
             return False
@@ -1408,10 +1427,20 @@ class ConversationBrain:
                 )
                 app_count = len(state["pending_approvals"])
                 run_count = len(state["running_executions"])
+                wf_rows = (
+                    self._database.list_autonomous_workflows(user_id, limit=25)
+                    if hasattr(self._database, "list_autonomous_workflows")
+                    else []
+                )
+                completed_wfs = [w for w in wf_rows if w.get("state") == "COMPLETED"]
+                all_projs = self._projects.list(user_id) if hasattr(self._projects, "list") else []
+                mems_count = len(self._memory.list_all(user_id)) if hasattr(self._memory, "list_all") else 0
                 lines = [
                     "### Live OMNIS Operating State",
-                    f"- **Active Project**: {proj_line}",
+                    f"- **Active Project**: {proj_line} ({len(all_projs)} registered workspace(s) total)",
                     f"- **Active Mission**: {miss_line}",
+                    f"- **Autonomous Workflows**: **{len(completed_wfs)}** completed of **{len(wf_rows)}** total builds (`/workflows`)",
+                    f"- **Stored Memories**: **{mems_count}** held in consciousness (`/memory`)",
                     f"- **Pending Approvals**: **{app_count}** waiting"
                     + (
                         " (" + ", ".join(str(a.get("title") or a.get("kind")) for a in state["pending_approvals"][:3]) + ")"
@@ -1810,7 +1839,7 @@ class ConversationBrain:
                 "id": f"obs-arch-refreshed-{pname}",
                 "kind": "architecture_refreshed",
                 "message": f"The architecture graph for '{pname}' was refreshed.",
-                "ask_prompt": f"What project needs attention?",
+                "ask_prompt": "What project needs attention?",
                 "state_fingerprint": f"{fp}:graph",
             })
             break

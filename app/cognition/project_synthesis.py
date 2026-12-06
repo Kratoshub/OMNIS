@@ -60,11 +60,40 @@ def _strip_think_and_fences(raw: str) -> str:
 
 
 def _sanitize_browser_js(raw_js: str) -> str:
-    """Strip accidental ESM import/export syntax so classic <script src="..."> loads with 0 SyntaxErrors."""
+    """Sanitize ESM syntax, detached DOM method aliases, and scoped inline onclick handlers."""
     cleaned = re.sub(r"^\s*import\s+[^;\n]+;?\s*$", "", raw_js, flags=re.M)
     cleaned = re.sub(r"^\s*export\s+default\s+", "", cleaned, flags=re.M)
     cleaned = re.sub(r"^\s*export\s+(?=(?:function|class|const|let|var)\b)", "", cleaned, flags=re.M)
     cleaned = re.sub(r"^\s*export\s*\{[^}]*\}\s*;?\s*$", "", cleaned, flags=re.M)
+    # Prevent "TypeError: Illegal invocation" from unbound DOM method aliases (e.g. const el = document.getElementById;)
+    cleaned = re.sub(
+        r"=\s*document\.(getElementById|querySelector|querySelectorAll|createElement|getElementsByClassName|getElementsByTagName)\b(?!\s*[\(.])",
+        r"= document.\1.bind(document)",
+        cleaned,
+    )
+    cleaned = re.sub(
+        r"=\s*window\.(requestAnimationFrame|cancelAnimationFrame)\b(?!\s*[\(.])",
+        r"= window.\1.bind(window)",
+        cleaned,
+    )
+    # Expose inner functions referenced by inline HTML onclick="fn(...)" onto window
+    inline_handlers = set(
+        re.findall(r"\bon(?:click|change|input|submit)\s*=\s*['\"]([a-zA-Z_$][\w$]*)\s*\(", cleaned)
+    )
+    for fn_name in inline_handlers:
+        if f"window.{fn_name}" not in cleaned and re.search(rf"\bfunction\s+{re.escape(fn_name)}\s*\(", cleaned):
+            cleaned = re.sub(
+                rf"(\bfunction\s+{re.escape(fn_name)}\s*\()",
+                rf"window.{fn_name} = {fn_name}; \1",
+                cleaned,
+                count=1,
+            )
+    # Ensure function init() is invoked if declared without a call
+    if re.search(r"\bfunction\s+init\s*\(", cleaned) and not re.search(r"\binit\s*\(\s*\)\s*;", cleaned) and "addEventListener('DOMContentLoaded', init)" not in cleaned and 'addEventListener("DOMContentLoaded", init)' not in cleaned:
+        cleaned += "\nif (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();"
+    # Prevent unguarded native <form> submissions from reloading the SPA preview
+    if "__omnisPreventReload" not in cleaned:
+        cleaned += "\nif (!window.__omnisPreventReload) { window.__omnisPreventReload = true; document.addEventListener('submit', function(e) { e.preventDefault(); }); }"
     return cleaned.strip() + "\n"
 
 
@@ -162,8 +191,8 @@ class OmnisProjectSynthesisEngine:
         preferences_by_role: dict[str, list[str]] = {
             "architect": ["qwen2.5-coder:7b", "llama3.1:8b", "qwen2.5-coder:14b", "deepseek-r1:14b"],
             "coder": ["qwen2.5-coder:7b", "qwen2.5-coder:14b", "deepseek-coder:latest", "llama3.1:8b"],
-            "repair": ["qwen2.5-coder:7b", "llama3.1:8b", "qwen2.5-coder:14b", "deepseek-coder:latest"],
-            "repair_escalated": ["llama3.1:8b", "qwen2.5-coder:7b", "qwen2.5-coder:14b", "deepseek-r1:14b"],
+            "repair": ["qwen2.5-coder:7b", "qwen2.5-coder:14b", "llama3.1:8b", "deepseek-coder:latest"],
+            "repair_escalated": ["qwen2.5-coder:7b", "qwen2.5-coder:14b", "llama3.1:8b", "deepseek-r1:14b"],
         }
         prefs = preferences_by_role.get(role, preferences_by_role["coder"])
         for candidate in prefs:
@@ -523,7 +552,8 @@ HERE IS THE EXACT `index.html` THIS SCRIPT RUNS AGAINST:
 ```
 
 CRITICAL ENGINEERING RULES:
-- Use ONLY IDs and selectors that actually exist in `index.html` above (always guard `const el = document.getElementById(...)` against null so zero uncaught TypeErrors ever occur!).
+- Use ONLY IDs and selectors that actually exist in `index.html` above (always check `if (node)` before accessing properties, and check `typeof form.reset === 'function'` before calling `.reset()`).
+- Always parse `localStorage` JSON safely (`JSON.parse(localStorage.getItem(KEY) || '[]')` and verify `Array.isArray(...)`) before calling `.map()`, `.forEach()`, or `.filter()`.
 - Plain browser ES6 JavaScript ONLY: NO `import`/`export` module syntax, NO `require()`, NO external CDN imports.
 - `window.OmnisUI`, `window.gsap`, `window.lucide`, and `window.Chart` are pre-loaded offline! Use `if (window.OmnisUI) OmnisUI.toast("...", "success")` for crisp feedback on user actions, and `if (window.OmnisUI) OmnisUI.refreshIcons()` after dynamic DOM updates.
 - Wrap initialization cleanly so it runs safely once the DOM is parsed (`if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();`).
@@ -553,6 +583,7 @@ RULES:
         domain_py = _strip_think_and_fences(
             self._call_ollama(model=coder_model, prompt=py_prompt, max_tokens=1500, temperature=0.12)
         )
+        domain_py = self._ensure_python_stdlib_imports(domain_py)
 
         # 5. Generate unit test suite (tests/test_domain.py) given the EXACT domain_engine.py!
         if on_progress:
@@ -668,13 +699,25 @@ CRITICAL TEST RULES:
             else:
                 out = out.replace("</body>", f"{canvas_el}</body>", 1)
 
-        # Ensure every required contract DOM ID exists so contract check & JS hooks stay consistent
+        # Ensure every required contract DOM ID exists with semantic HTML tag matching its role
         missing_ids = [
             did for did in dom_ids
             if not re.search(rf'\bid=["\']{re.escape(did)}["\']', out)
         ]
         if missing_ids:
-            mount_nodes = "\n".join(f'    <div id="{did}" data-contract-slot="{did}"></div>' for did in missing_ids)
+            def _slot_markup(did: str) -> str:
+                low_id = did.lower()
+                if "form" in low_id:
+                    return f'    <form id="{did}" data-contract-slot="{did}"></form>'
+                if "canvas" in low_id or "chart" in low_id:
+                    return f'    <canvas id="{did}" width="640" height="300" data-contract-slot="{did}"></canvas>'
+                if any(k in low_id for k in ("input", "search", "query")):
+                    return f'    <input id="{did}" type="text" class="ui-input" aria-label="{did}" data-contract-slot="{did}" />'
+                if any(k in low_id for k in ("button", "-btn", "cta")):
+                    return f'    <button id="{did}" type="button" class="ui-btn ui-btn-secondary" data-contract-slot="{did}">{did.replace("-", " ").title()}</button>'
+                return f'    <div id="{did}" data-contract-slot="{did}"></div>'
+
+            mount_nodes = "\n".join(_slot_markup(did) for did in missing_ids)
             injection = f'\n  <div class="omnis-contract-mounts" aria-live="polite">\n{mount_nodes}\n  </div>\n'
             if "</main>" in out:
                 out = out.replace("</main>", f"{injection}</main>", 1)
@@ -822,6 +865,24 @@ python -m unittest discover -s tests -p "test_*.py"
 ```
 """
 
+    @staticmethod
+    def _ensure_python_stdlib_imports(py_code: str) -> str:
+        """Auto-prepend common stdlib imports when referenced without import in domain_engine.py."""
+        auto_lines: list[str] = []
+        if re.search(r"\bdatetime\.", py_code) and not re.search(r"\bimport\s+datetime\b|\bfrom\s+datetime\s+import\b", py_code):
+            auto_lines.append("from datetime import datetime, timedelta")
+        if re.search(r"\bmath\.", py_code) and "import math" not in py_code:
+            auto_lines.append("import math")
+        if re.search(r"\bjson\.", py_code) and "import json" not in py_code:
+            auto_lines.append("import json")
+        if re.search(r"\bre\.", py_code) and not re.search(r"\bimport\s+re\b", py_code):
+            auto_lines.append("import re")
+        if "@dataclass" in py_code and "dataclass" not in py_code.split("@dataclass")[0]:
+            auto_lines.append("from dataclasses import dataclass, field")
+        if not auto_lines:
+            return py_code
+        return "\n".join(auto_lines) + "\n\n" + py_code
+
     # =========================================================================
     # STAGE 7: SURGICAL FILE-SCOPED SELF-HEALING WITH SNAPSHOT ROLLBACK GUARD
     # =========================================================================
@@ -838,6 +899,11 @@ python -m unittest discover -s tests -p "test_*.py"
                 return "tests/test_domain.py"
             return "domain_engine.py"
         if gate == "tests" or "test_domain.py" in low_diag:
+            tb_files = re.findall(r'file ["\']([^"\']+\.py)["\']', low_diag)
+            if tb_files and tb_files[-1].replace("\\", "/").endswith("domain_engine.py") and any(
+                err in low_diag for err in ("nameerror:", "unboundlocalerror:", "syntaxerror:", "importerror:", "attributeerror:", "zerodivisionerror:")
+            ):
+                return "domain_engine.py"
             return "tests/test_domain.py"
         if entry_js.lower() in low_diag:
             return entry_js

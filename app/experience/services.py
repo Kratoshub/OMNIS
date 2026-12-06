@@ -1,6 +1,6 @@
 import re
 from collections.abc import Iterator
-from queue import Queue
+from queue import Empty, Queue
 from threading import Event, Thread
 from uuid import uuid4
 
@@ -12,8 +12,45 @@ from app.integration.services import IntegrationRequestError, OmnisAgent
 
 class ConversationManager:
     def __init__(self, database, memory):
+        self._database = database
         self._conversations = ConversationService(database)
         self._memory = memory
+
+    def recent_attachments(self, conversation_id: str, user_id: str, limit: int = 4) -> list[dict[str, str]]:
+        if not hasattr(self._database, "_db"):
+            return []
+        try:
+            rows = self._database._db().execute(
+                """SELECT name, kind, content_type, extracted_text, image_base64
+                   FROM conversation_attachments
+                   WHERE conversation_id = ? AND user_id = ?
+                   ORDER BY created_at DESC LIMIT ?""",
+                (conversation_id, user_id, limit),
+            ).fetchall()
+        except Exception:  # noqa: BLE001
+            return []
+        out: list[dict[str, str]] = []
+        seen: set[str] = set()
+        for r in rows:
+            nm = str(r["name"])
+            if nm in seen:
+                continue
+            seen.add(nm)
+            kind = str(r["kind"])
+            if kind == "image" and r["image_base64"]:
+                out.append({
+                    "name": nm,
+                    "kind": "image",
+                    "content_type": str(r["content_type"] or "image/png"),
+                    "image_base64": str(r["image_base64"]),
+                })
+            elif r["extracted_text"]:
+                out.append({
+                    "name": nm,
+                    "kind": "text",
+                    "text": str(r["extracted_text"]),
+                })
+        return out
 
     def append(self, conversation_id: str, user_id: str, role: str, content: str) -> int:
         return self._conversations.append(conversation_id, user_id, role, content)
@@ -175,6 +212,11 @@ class AgentExperienceService:
         self._context = context
         self._streaming = streaming
 
+    def recent_attachments_for_turn(self, conversation_id: str, user_id: str) -> list[dict[str, str]]:
+        if hasattr(self._conversations, "recent_attachments"):
+            return self._conversations.recent_attachments(conversation_id, user_id)
+        return []
+
     def handle(self, user_id: str, message: str, project_id: str | None = None,
                conversation_id: str | None = None, tool_input: dict | None = None,
                runtime_id: str | None = None,
@@ -197,9 +239,16 @@ class AgentExperienceService:
             self._conversations.suggest_user_facts(
                 conversation_id, user_id, message,
             )
+        effective_attachments = list(attachments) if attachments else []
+        if not effective_attachments and re.search(
+            r"\b(pdf|docx|doc|file|attachment|attached|document|manual|report|page|section|chapter|summary|summarize|summarise|analyse|analyze)\b",
+            message,
+            re.I,
+        ):
+            effective_attachments = self.recent_attachments_for_turn(conversation_id, user_id)
         options = {}
-        if attachments:
-            options["attachments"] = attachments
+        if effective_attachments:
+            options["attachments"] = effective_attachments
         if response_instruction:
             options["response_instruction"] = response_instruction
         response = self._agent.handle(
@@ -250,9 +299,16 @@ class AgentExperienceService:
 
         def run() -> None:
             try:
+                effective_attachments = list(attachments) if attachments else []
+                if not effective_attachments and re.search(
+                    r"\b(pdf|docx|doc|file|attachment|attached|document|manual|report|page|section|chapter|summary|summarize|summarise|analyse|analyze)\b",
+                    message,
+                    re.I,
+                ):
+                    effective_attachments = self.recent_attachments_for_turn(conversation_id, user_id)
                 options = {}
-                if attachments:
-                    options["attachments"] = attachments
+                if effective_attachments:
+                    options["attachments"] = effective_attachments
                 if response_instruction:
                     options["response_instruction"] = response_instruction
                 response = self._agent.handle(
@@ -278,7 +334,13 @@ class AgentExperienceService:
         Thread(target=run, daemon=True).start()
         try:
             while True:
-                event = events.get()
+                try:
+                    event = events.get(timeout=10.0)
+                except Empty:
+                    # Keep long-running autonomous builds alive so idle HTTP
+                    # connections are not dropped before the final response.
+                    yield StreamEvent("heartbeat", "", {})
+                    continue
                 if event is None:
                     return
                 yield event

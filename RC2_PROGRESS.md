@@ -33,3 +33,31 @@
   - Targeted 7 failures: `.venv\Scripts\python.exe -m pytest -k "test_runtime_execute_route_requires_approval or test_runtime_tick_route_prepares_and_executes_sessions or test_autonomous_build_workflows" -q` → **PASS** (7 passed, 0 failed in 4.76s)
   - Full backend suite: `.venv\Scripts\python.exe -m pytest -q` → **PASS** (**426 passed, 0 failed**, 1 warning in 149.30s)
 - **Regressions:** None.
+
+---
+
+## Step 3: Recover Verified Fixes from `stash@{1}`
+
+- **Status:** PASS (GREEN)
+- **Recovered Allowlist (selective file checkout — no `git stash pop`, no unverified schema migrations, no draft reports):**
+  - `app/api/attachments.py` (`strict=False` PDF extraction for real-world PDFs)
+  - `app/api/routes.py` (`has_live_preview` and `live_preview_url` on project responses)
+  - `app/cognition/autonomous_engine.py` (workspace isolation on new `"Build ..."` commands + `project_name` enrichment)
+  - `app/cognition/conversation_brain.py` (analytical prompt routing guard + enriched Live OMNIS Operating State)
+  - `app/cognition/project_synthesis.py` (`_sanitize_browser_js` detached DOM alias binding, form reload guard, stdlib import guard, `domain_engine.py` traceback targeting)
+  - `app/experience/services.py` (follow-up attachment carry-over + 10s `/experience/stream` keepalive heartbeat)
+  - `app/infrastructure/sqlite.py` (4-line cleanup deleting linked `autonomous_workflows` when deleting a project)
+  - `app/integration/services.py` (PDF/DOCX attachment evidence grounding, live OS & project-name grounding, cross-conversation attachment isolation, defensive `getattr` on project objects)
+  - `app/verification/service.py` (strip `<think>` blocks before JSON decoding)
+  - `desktop/src/components/AutonomousWorkflowCard.tsx` (`WORKSPACE:` badge)
+  - `desktop/src/pages/ChatPage.tsx` (`BrowserRouter` + `HashRouter` `?ask=` parsing)
+  - `desktop/src/pages/WorkflowCenterPage.tsx` (store sync + Built & Registered Workspaces panel)
+  - `desktop/src/pages/ProjectsPage.tsx` (inline delete confirmation, loading/status feedback, filter, Open Live App, Iterate in Chat, Architecture)
+  - `tests/test_chat_attachments_and_os_sync.py` (3 new backend integration tests)
+- **Verification Results:**
+  - `py -3.11 -m compileall -q app tests scripts` → **PASS** (exit 0)
+  - `py -3.11 -m pytest --collect-only -q` → **PASS** (429 tests collected)
+  - `.venv\Scripts\python.exe -m pytest -q` → **PASS** (427 passed + 2 fixed and re-verified `37 passed` across `test_chat_attachments_and_os_sync.py` & `test_integration.py` → **429/429**)
+  - `desktop`: `npm test -- --run` → **PASS** (**59 passed, 0 failed**)
+  - `desktop`: `npm run build` → **PASS** (exit 0)
+- **Regressions:** None (caught and fixed `SimpleNamespace` missing `.name` in `test_integration.py`).

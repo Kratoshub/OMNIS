@@ -2,6 +2,7 @@ import asyncio
 import sqlite3
 import json
 from datetime import datetime
+from pathlib import Path
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Request
@@ -2710,13 +2711,23 @@ def _authorize_project(action: str, user_id: str) -> None:
 
 
 def _project_response(project) -> dict[str, object]:
+    has_preview = False
+    if project.root_path:
+        try:
+            proot = Path(project.root_path)
+            has_preview = (proot / "index.html").is_file() or (proot / "dist" / "index.html").is_file()
+        except OSError:
+            has_preview = False
     return {
         "id": project.id, "user_id": project.user_id, "name": project.name,
         "root_path": project.root_path, "repository_root": project.repository_root,
         "languages": project.languages, "frameworks": project.frameworks,
         "package_managers": project.package_managers,
         "is_git_repository": project.is_git_repository, "summary": project.summary,
-        "is_active": project.is_active, "created_at": project.created_at.isoformat(),
+        "is_active": project.is_active,
+        "has_live_preview": has_preview,
+        "live_preview_url": f"/system/projects/{project.id}/preview/index.html" if has_preview else None,
+        "created_at": project.created_at.isoformat(),
         "updated_at": project.updated_at.isoformat(),
     }
 

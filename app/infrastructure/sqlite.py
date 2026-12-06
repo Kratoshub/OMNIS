@@ -2275,6 +2275,11 @@ class SQLiteDatabase:
             cursor = self._db().execute(
                 "DELETE FROM projects WHERE id=? AND user_id=?", (project_id, user_id)
             )
+            if cursor.rowcount == 1:
+                self._db().execute(
+                    "DELETE FROM autonomous_workflows WHERE project_id=? AND user_id=?",
+                    (project_id, user_id),
+                )
             if cursor.rowcount == 1 and project and project["is_active"]:
                 replacement = self._db().execute(
                     "SELECT id FROM projects WHERE user_id=? ORDER BY name, id LIMIT 1",

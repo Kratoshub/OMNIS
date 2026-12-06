@@ -23,6 +23,7 @@ export function AutonomousWorkflowCard({
 
   const wfId = String(wf.id ?? "");
   const objective = String(wf.objective ?? "Autonomous Objective");
+  const projectName = wf.project_name ? String(wf.project_name) : "";
   const state = String(wf.state ?? "RUNNING");
   const currentStage = String(wf.current_stage ?? "Planning");
   const currentSubtask = String(wf.current_subtask ?? "");
@@ -91,7 +92,7 @@ export function AutonomousWorkflowCard({
     <section className="awf-card" aria-label="Workflow Progress Center">
       <div className="awf-header">
         <div>
-          <span className="eyebrow">AUTONOMOUS EXECUTION ENGINE</span>
+          <span className="eyebrow">AUTONOMOUS EXECUTION ENGINE{projectName ? ` · WORKSPACE: ${projectName.toUpperCase()}` : ""}</span>
           <h3>{objective}</h3>
         </div>
         <div className="awf-header-right">
@@ -245,7 +246,7 @@ export function AutonomousWorkflowCard({
             src={liveScreenshotUrl}
             alt={`Verified browser preview of ${objective}`}
             className="awf-preview-img"
-            loading="lazy"
+            loading="eager"
           />
         </div>
       )}

@@ -94,7 +94,7 @@ def _extract_pdf(name: str, content: bytes) -> str:
     try:
         from pypdf import PdfReader
 
-        reader = PdfReader(io.BytesIO(content), strict=True)
+        reader = PdfReader(io.BytesIO(content), strict=False)
         if reader.is_encrypted:
             raise ValueError(f"{name}: encrypted PDFs are not supported")
         text = "\n".join(page.extract_text() or "" for page in reader.pages)

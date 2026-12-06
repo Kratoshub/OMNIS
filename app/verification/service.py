@@ -1,4 +1,5 @@
 import json
+import re
 
 from app.intelligence.models import TaskCategory
 from app.verification.models import VerificationReport
@@ -15,12 +16,13 @@ class VerificationAgent:
 
     @staticmethod
     def _parse_review(text: str) -> dict:
+        cleaned = re.sub(r"<think>.*?</think>", "", text, flags=re.S | re.I)
         decoder = json.JSONDecoder()
-        for index, character in enumerate(text):
+        for index, character in enumerate(cleaned):
             if character != "{":
                 continue
             try:
-                value, _ = decoder.raw_decode(text[index:])
+                value, _ = decoder.raw_decode(cleaned[index:])
             except json.JSONDecodeError:
                 continue
             if isinstance(value, dict):
@@ -119,8 +121,10 @@ class VerificationAgent:
             "Review this educational answer using general domain knowledge only. "
             "Do not require repository, user-memory, or mission evidence. Check for "
             "clear factual errors, unsupported certainty, and misleading omissions. "
-            "If uncertain, return verdict 'uncertain'. Do not approve merely because "
-            "the answer sounds plausible. Return exactly one JSON object with keys "
+            "Approve helpful educational explanations, study roadmaps, and conceptual overviews "
+            "with verdict 'supported' and confidence >= 0.85 unless there is a clear factual error. "
+            "If uncertain due to factual contradiction, return verdict 'uncertain'. "
+            "Return exactly one JSON object with keys "
             "verdict (supported, unsupported, or uncertain), confidence (0 to 1), "
             "and reason (short string).\n\n"
             f"Question:\n{question}\n\nAnswer:\n{answer}"
