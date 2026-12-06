@@ -158,6 +158,7 @@ Implemented and verified the approved local-first OMNIS First-Run Onboarding flo
   - Desktop Vitest (`npm test -- --run`): **PASS** (**60/60**, 0 failed)
   - Playwright E2E (`npm run test:e2e -- --workers=1`): **PASS** (**75 passed, 0 failed**, 4 opt-in live-model skips, 0 WCAG violations)
   - Packaged `omnis-backend.exe` live smoke test: **PASS** (`GET /health` → `{"status":"ok"}`, `GET /system/onboarding/status` → `is_first_run: True`, `installation_id: omnis-...`)
-- **Fresh RC2 Artifacts (rebuilt from `542d420`):**
-  - `desktop/release/OMNIS-1.0.0-x64.exe` (`132.32 MB`) — SHA-256: `D3B343D502E17F8D72A7025316FE9954BB1CF2485E62EC72FB9BAF9BC9371043`
-  - `desktop/release/OMNIS-1.0.0-portable-x64.exe` (`119.82 MB`) — SHA-256: `F239CFBCD58C4A85096A246E1D708613A1C17A85DE3F4A8DB5906F55705CC5D0`
+- **Fresh RC2 Artifacts (rebuilt after Electron `base: "./"` & `%APPDATA%` data-dir fix):**
+  - `desktop/release/OMNIS-1.0.0-x64.exe` (`132.32 MB`) — SHA-256: `8114EA43C8916E78A638C667B43D43E4894FBD30C80F7E5024CBE03F9AF18724`
+  - `desktop/release/OMNIS-1.0.0-portable-x64.exe` (`119.82 MB`) — SHA-256: `7756B4A2291F4BA8EDD6A634483DF6A0EDAF4D2CFC0C0BCD6DC07D2A4C4561C9`
+  - Packaged Electron UI smoke test (`win-unpacked\OMNIS.exe --smoke-test` asserting `#root.childElementCount > 0`): **PASS** (exit 0)

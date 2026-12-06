@@ -58,8 +58,17 @@ async function ensureLocalBackendRunning(): Promise<void> {
   const startScript = path.join(repoRoot, "scripts", "start_backend.py");
 
   if (sidecarExe && fs.existsSync(sidecarExe)) {
+    const userDataDir = app.getPath("userData");
+    const defaultDbPath = path.join(userDataDir, "omnis.db");
+    const defaultProjectsRoot = path.join(userDataDir, "projects");
+    fs.mkdirSync(defaultProjectsRoot, { recursive: true });
     managedBackend = spawn(sidecarExe, [], {
-      cwd: path.dirname(sidecarExe),
+      cwd: userDataDir,
+      env: {
+        ...process.env,
+        OMNIS_DATABASE_PATH: process.env.OMNIS_DATABASE_PATH || defaultDbPath,
+        OMNIS_PROJECTS_ROOT: process.env.OMNIS_PROJECTS_ROOT || defaultProjectsRoot,
+      },
       windowsHide: true,
       stdio: "ignore",
     });
@@ -405,9 +414,23 @@ app.whenReady().then(async () => {
   await ensureLocalBackendRunning();
   const window = createWindow();
   if (process.argv.includes("--smoke-test")) {
-    window.webContents.once("did-finish-load", () => {
-      isQuitting = true;
-      app.quit();
+    window.webContents.once("did-finish-load", async () => {
+      try {
+        await new Promise((r) => setTimeout(r, 800));
+        const mounted = await window.webContents.executeJavaScript(
+          "Boolean(document.getElementById('root') && document.getElementById('root').childElementCount > 0)",
+        );
+        if (!mounted) {
+          console.error("Smoke test failed: #root did not mount any UI");
+          app.exit(1);
+          return;
+        }
+        isQuitting = true;
+        app.quit();
+      } catch (err) {
+        console.error("Smoke test error:", err);
+        app.exit(1);
+      }
     });
     window.webContents.once("did-fail-load", () => app.exit(1));
   } else {
