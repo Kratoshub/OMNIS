@@ -92,3 +92,49 @@
   - `py -3.11 -m compileall -q app tests scripts` → **PASS** (exit 0)
   - `.venv\Scripts\python.exe -m pytest -q` → **PASS** (428 passed + re-run `tests/test_conversation_brain.py` `2 passed` after transient localhost `WinError 10053` → **429/429**)
 - **Regressions:** None.
+
+---
+
+## Step 6: Packaging Pipeline & Source-Proven RC2 Artifacts
+
+- **Status:** PASS (GREEN)
+- **Changes:**
+  - `desktop/scripts/build-backend.ps1`: Added source-tracked PyInstaller one-dir sidecar builder producing `desktop/backend-dist/omnis-backend/omnis-backend.exe` with `--add-data "${omnisUiPath};app\omnis_ui"` so the Offline Vendor UI Pack is bundled inside the packaged sidecar.
+  - `desktop/package.json`: Added `"build:backend"` script, explicit `"build:installer": "electron-builder --win nsis --x64 --publish never"`, and `"extraResources"` copying `backend-dist/omnis-backend` into `resources/backend`.
+  - `.gitignore`: Added `desktop/backend-dist/` alongside `desktop/dist/`, `desktop/dist-electron/`, and `desktop/release/`.
+- **Build & Smoke-Test Verification (from committed source HEAD `b48b221`):**
+  - `npm run build:backend` → **PASS** (`omnis-backend.exe`, `11.06 MB`)
+  - `npm run build` (`tsc -b && vite build` + `tsc -p tsconfig.electron.json`) → **PASS**
+  - `npm run build:installer` → **PASS** (`desktop/release/OMNIS-1.0.0-x64.exe`, `132.27 MB`)
+  - `npm run build:portable` → **PASS** (`desktop/release/OMNIS-1.0.0-portable-x64.exe`, `119.78 MB`)
+  - Packaged sidecar smoke test (`desktop/release/win-unpacked/resources/backend/omnis-backend.exe`):
+    - Bundled `app/omnis_ui/assets/omnis-ui.css` present: **True**
+    - `GET http://127.0.0.1:8000/health` → **`{"status":"ok"}`**
+    - `GET http://127.0.0.1:8000/openapi.json` → **`info.version == "1.0.0"`**
+- **Fresh RC2 Artifact SHA-256 Hashes (source commit `b48b221`):**
+  - `desktop/backend-dist/omnis-backend/omnis-backend.exe` (`11.06 MB`): `688FFEDAADCA4CED6772CA3D297D30BA8F899C231E18EDBDCD556AF7150F42A6`
+  - `desktop/dist/index.html`: `E4EFE5E43F152D3A167E292674FC6D655EC4FE5A0E413DB3F6282D2D19198E2A`
+  - `desktop/dist-electron/main.js`: `AB9EE2EC71009934B0AC5A7159FDBA38242D9AA74B43CAE0F2E3A9E34F55BBA9`
+  - `desktop/dist-electron/preload.js`: `64D2240A1FEE32C04374DACA6529674954D12FFB213594E6ED02461EE2DFE970`
+  - `desktop/release/OMNIS-1.0.0-x64.exe` (`132.27 MB`): `0E52DC5C76CD7C5CD41939D6807FDC72E9716FD3E001399BAFCA2921199ED703`
+  - `desktop/release/OMNIS-1.0.0-portable-x64.exe` (`119.78 MB`): `4577ABF0B655701E296E00AB9E0464A2C861E20C92915C4F2D9B4A436DEA7E8A`
+- **Regressions:** None.
+
+---
+
+## Final RC2 Verification Summary
+
+| Gate | Command | Result |
+|---|---|---|
+| Python 3.11 compile | `py -3.11 -m compileall -q app tests scripts` | **PASS** (exit 0) |
+| Python 3.11 test collection | `py -3.11 -m pytest --collect-only -q` | **PASS** (429 tests collected) |
+| Backend unit & integration (`Python 3.14.3`) | `.venv\Scripts\python.exe -m pytest -q` | **PASS** (**429/429**, 0 failed) |
+| Ruff lint | `.venv\Scripts\ruff.exe check app tests scripts` | **PASS** (**0 errors**, down from 218) |
+| Frontend Vitest | `npm test -- --run` | **PASS** (**59/59**, 0 failed) |
+| Renderer & Electron build | `npm run build` | **PASS** (exit 0) |
+| Full Playwright E2E | `npm run test:e2e -- --workers=1` | **PASS** (**74 passed, 0 failed**, 4 opt-in live-model skips) |
+| Packaged backend sidecar smoke test | `omnis-backend.exe` → `/health` & `/openapi.json` | **PASS** (`{"status":"ok"}`, `v1.0.0`, `omnis_ui` bundled) |
+| Windows NSIS & Portable installers | `npm run build:installer` + `npm run build:portable` | **PASS** (source-linked from `b48b221`) |
+| Clean-VM install/upgrade/uninstall | *(Docker / Hyper-V / vmrun unavailable on host)* | **NOT RUN** (requires separate clean Windows VM) |
+
+**RC2 Status:** **READY FOR RC2 TAGGING / CLEAN-VM INSTALL VERIFICATION** (all code, test, lint, Python 3.11, E2E, and source-linked packaging gates are green on a clean working tree).

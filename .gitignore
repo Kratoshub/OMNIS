@@ -29,6 +29,7 @@ projects/
 desktop/node_modules/
 desktop/dist/
 desktop/dist-electron/
+desktop/backend-dist/
 desktop/release/
 desktop/coverage/
 desktop/playwright-report/
