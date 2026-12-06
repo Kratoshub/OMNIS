@@ -139,6 +139,7 @@ export function FirstRunOnboarding({ initialStatus, onClose }: Props) {
   const [liveTelemetry, setLiveTelemetry] = useState<Record<string, { speedBps?: number; etaSeconds?: number | null }>>({});
   const [installing, setInstalling] = useState(false);
   const [installDone, setInstallDone] = useState(false);
+  const [recheckingOllama, setRecheckingOllama] = useState(false);
   const pullAbortRef = useRef<AbortController | null>(null);
 
   // Step 5: Workspace Initialization
@@ -154,7 +155,7 @@ export function FirstRunOnboarding({ initialStatus, onClose }: Props) {
         if (!active) return;
         if (res.ok) {
           setHandshakeReady(true);
-          setHandshakeText("Local OMNIS core verified · 100% offline-capable");
+          setHandshakeText(`Local OMNIS core verified (${apiBaseUrl}) · 100% offline-capable`);
         } else {
           setHandshakeText(`Local core responded with HTTP ${res.status}`);
         }
@@ -168,6 +169,22 @@ export function FirstRunOnboarding({ initialStatus, onClose }: Props) {
     void verify();
     return () => { active = false; };
   }, [step]);
+
+  const handleRecheckOllama = async () => {
+    setError("");
+    setRecheckingOllama(true);
+    try {
+      const status = await api.onboardingStatus();
+      setOllamaReachable(status.ollama.reachable);
+      if (status.ollama.reachable) {
+        await runHardwareScan();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to check local Ollama daemon.");
+    } finally {
+      setRecheckingOllama(false);
+    }
+  };
 
   // Step 3 real streamed hardware scan
   const runHardwareScan = async () => {
@@ -609,12 +626,48 @@ export function FirstRunOnboarding({ initialStatus, onClose }: Props) {
             ))}
 
             {!ollamaReachable && (
-              <div className="notice" style={{ marginTop: 12 }}>
-                Local Ollama daemon was not detected at <code>127.0.0.1:11434</code>. You can
-                install Ollama from <strong>ollama.com</strong> and pull models later, or continue
-                to initialize your workspace now.
+              <div className="notice" style={{ marginTop: 12 }} data-testid="ollama-guided-setup">
+                <strong>Guided Local Ollama Setup</strong>
+                <p style={{ margin: "6px 0 8px" }}>
+                  Local Ollama was not detected at <code>127.0.0.1:11434</code>. OMNIS runs 100%
+                  locally using Ollama for private AI inference:
+                </p>
+                <ol style={{ margin: "0 0 10px", paddingLeft: 20 }}>
+                  <li>
+                    Download &amp; install Ollama from{" "}
+                    <a
+                      href="https://ollama.com/download"
+                      target="_blank"
+                      rel="noreferrer"
+                      style={{ color: "var(--cyan)" }}
+                    >
+                      ollama.com/download
+                    </a>
+                  </li>
+                  <li>Launch Ollama (or run <code>ollama serve</code> in a terminal).</li>
+                  <li>Click <strong>Re-check Ollama</strong> below to install models automatically, or continue and configure models later in System Setup.</li>
+                </ol>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  disabled={recheckingOllama}
+                  onClick={() => void handleRecheckOllama()}
+                >
+                  {recheckingOllama ? "Checking Ollama…" : "Re-check Ollama"}
+                </button>
               </div>
             )}
+
+            {ollamaReachable &&
+              selectedTier !== "custom" &&
+              tiers[selectedTier] &&
+              tiers[selectedTier].missing.length === 0 && (
+                <div className="notice" role="status" style={{ marginTop: 12 }}>
+                  <strong>All models ready locally</strong> — every model in the{" "}
+                  <code>{selectedTier}</code> tier is already installed in Ollama. No download is
+                  needed.
+                </div>
+              )}
 
             <div className="onboarding-tier-grid" role="radiogroup" aria-label="Model tier">
               {(["lite", "standard", "plus", "workstation", "custom"] as const).map((tierKey) => {
@@ -741,22 +794,37 @@ export function FirstRunOnboarding({ initialStatus, onClose }: Props) {
                     Resume Downloads
                   </button>
                 )}
-                {ollamaReachable && !installing && !installDone && (
-                  <button
-                    type="button"
-                    className="secondary-button"
-                    onClick={() => void handleInstallModels()}
-                  >
-                    Install Selected Models
-                  </button>
-                )}
+                {ollamaReachable &&
+                  !installing &&
+                  !installDone &&
+                  !(
+                    selectedTier !== "custom" &&
+                    tiers[selectedTier] &&
+                    tiers[selectedTier].missing.length === 0
+                  ) && (
+                    <button
+                      type="button"
+                      className="secondary-button"
+                      onClick={() => void handleInstallModels()}
+                    >
+                      {recommendation && selectedTier === recommendation.recommended_tier
+                        ? "Install Recommended Models"
+                        : "Install Selected Models"}
+                    </button>
+                  )}
                 <button
                   type="button"
                   className="primary-button"
                   disabled={installing}
                   onClick={() => setStep("initialize")}
                 >
-                  {installDone ? "Continue to Launch →" : "Continue →"}
+                  {installDone ||
+                  (ollamaReachable &&
+                    selectedTier !== "custom" &&
+                    tiers[selectedTier] &&
+                    tiers[selectedTier].missing.length === 0)
+                    ? "Continue to Launch →"
+                    : "Continue →"}
                 </button>
               </div>
             </div>

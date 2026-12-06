@@ -465,7 +465,14 @@ export interface ApiClient {
 }
 
 const userId = () => localStorage.getItem("omnis.user_id") ?? "desktop-user";
-export const apiBaseUrl = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000";
+
+export function getApiBaseUrl(): string {
+  const fromElectron =
+    typeof window !== "undefined" ? window.omnisDesktop?.getBackendUrl?.() : undefined;
+  return fromElectron || import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
+}
+
+export const apiBaseUrl = getApiBaseUrl();
 
 function parseStreamEvent(line: string): ExperienceStreamEvent {
   const parsed: unknown = JSON.parse(line);

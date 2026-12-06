@@ -1,6 +1,8 @@
 import { contextBridge, ipcRenderer } from "electron";
 
 contextBridge.exposeInMainWorld("omnisDesktop", {
+  getBackendUrl: () => ipcRenderer.sendSync("omnis:get-backend-url") as string,
+  getStartupDiagnostics: () => ipcRenderer.invoke("omnis:get-startup-diagnostics"),
   request: (url: string, init?: RequestInit, requestId?: string) =>
     ipcRenderer.invoke("omnis:request", { url, init, requestId }),
   cancel: (requestId: string) => ipcRenderer.send("omnis:cancel", requestId),

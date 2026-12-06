@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { api, type Json } from "../api/client";
+import { api, apiBaseUrl, type Json } from "../api/client";
 import { PageHeader, StatCard, useAppStore } from "../components/Shell";
 
 type Rec = Record<string, unknown>;
@@ -581,7 +581,7 @@ export function GoogleSuitePage() {
             Your OAuth tokens are stored exclusively on your local machine in SQLite and talk directly to{" "}
             <code>googleapis.com</code>. Enable <strong>Calendar, Gmail, Drive, Google Docs, and Tasks APIs</strong> in
             your Google Cloud project, create a <strong>Desktop App</strong> OAuth Client ID (with redirect URI{" "}
-            <code>http://127.0.0.1:8000/system/google/oauth/callback</code>), and sign in below:
+            <code>{`${apiBaseUrl}/system/google/oauth/callback`}</code>), and sign in below:
           </p>
           <form className="google-stack-form" onSubmit={(e) => void startGoogleSignIn(e)}>
             <textarea

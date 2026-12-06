@@ -12,9 +12,29 @@ import {
 } from "electron";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
+import net from "node:net";
 import path from "node:path";
 
-const apiBase = process.env.OMNIS_API_URL ?? "http://127.0.0.1:8000";
+const PORT_CONFLICT_EXIT_CODE = 48;
+const MAX_BACKEND_START_ATTEMPTS = 3;
+const BACKEND_HEALTH_MAX_POLLS = 100; // 100 * 300ms = 30s cold-start tolerance
+const BACKEND_HEALTH_POLL_MS = 300;
+const MAX_LOG_BYTES = 5 * 1024 * 1024;
+
+interface BackendStartupDiagnostics {
+  status: "ready" | "starting" | "crashed" | "port_conflict" | "launch_failed" | "external";
+  backendUrl: string;
+  port: number | null;
+  pid: number | null;
+  logPath: string;
+  attempts: number;
+  startupMs: number;
+  exitCode: number | null;
+  lastError: string;
+  recentLogLines: string[];
+}
+
+let activeApiBase = process.env.OMNIS_API_URL ?? "";
 const globalHotkey = process.env.OMNIS_GLOBAL_HOTKEY ?? "CommandOrControl+Shift+Space";
 const activeRequests = new Map<string, AbortController>();
 let mainWindow: BrowserWindow | null = null;
@@ -23,13 +43,79 @@ let wakeupTimer: NodeJS.Timeout | null = null;
 let managedBackend: ChildProcess | null = null;
 let latestDigestHeadline = "Personal Intelligence OS";
 let isQuitting = false;
+const recentLogLines: string[] = [];
 
-async function isBackendHealthy(timeoutMs = 1200): Promise<boolean> {
+const startupDiagnostics: BackendStartupDiagnostics = {
+  status: "starting",
+  backendUrl: activeApiBase,
+  port: null,
+  pid: null,
+  logPath: "",
+  attempts: 0,
+  startupMs: 0,
+  exitCode: null,
+  lastError: "",
+  recentLogLines: [],
+};
+
+function getBackendLogPath(): string {
+  const logsDir = path.join(app.getPath("userData"), "logs");
+  fs.mkdirSync(logsDir, { recursive: true });
+  return path.join(logsDir, "backend.log");
+}
+
+function appendBackendLog(line: string): void {
+  const stamp = new Date().toISOString();
+  const formatted = `[${stamp}] ${line}`;
+  recentLogLines.push(formatted);
+  if (recentLogLines.length > 40) {
+    recentLogLines.splice(0, recentLogLines.length - 40);
+  }
+  try {
+    const logPath = startupDiagnostics.logPath || getBackendLogPath();
+    startupDiagnostics.logPath = logPath;
+    if (fs.existsSync(logPath) && fs.statSync(logPath).size > MAX_LOG_BYTES) {
+      fs.writeFileSync(logPath, `[${stamp}] [launcher] rotated backend.log (>5MB)\n`, "utf-8");
+    }
+    fs.appendFileSync(logPath, `${formatted}\n`, "utf-8");
+  } catch {
+    // Logging must never crash Electron startup.
+  }
+}
+
+function findFreeLocalPort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.unref();
+    server.on("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const addr = server.address();
+      if (!addr || typeof addr === "string") {
+        server.close(() => reject(new Error("Unable to allocate free localhost port")));
+        return;
+      }
+      const { port } = addr;
+      server.close((closeErr) => {
+        if (closeErr) reject(closeErr);
+        else resolve(port);
+      });
+    });
+  });
+}
+
+async function isVerifiedOmnisBackend(baseUrl: string, timeoutMs = 1500): Promise<boolean> {
+  if (!baseUrl) return false;
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    const res = await fetch(`${apiBase}/health`, { signal: ctrl.signal });
-    return res.ok;
+    const healthRes = await fetch(`${baseUrl}/health`, { signal: ctrl.signal });
+    if (!healthRes.ok) return false;
+    const healthJson = (await healthRes.json()) as { status?: unknown };
+    if (healthJson?.status !== "ok") return false;
+    const specRes = await fetch(`${baseUrl}/openapi.json`, { signal: ctrl.signal });
+    if (!specRes.ok) return false;
+    const specJson = (await specRes.json()) as { info?: { title?: unknown } };
+    return specJson?.info?.title === "OMNIS";
   } catch {
     return false;
   } finally {
@@ -38,11 +124,30 @@ async function isBackendHealthy(timeoutMs = 1200): Promise<boolean> {
 }
 
 async function ensureLocalBackendRunning(): Promise<void> {
+  const startedAt = Date.now();
+  startupDiagnostics.logPath = getBackendLogPath();
+  startupDiagnostics.attempts = 0;
+  startupDiagnostics.exitCode = null;
+  startupDiagnostics.lastError = "";
+
   if (process.argv.includes("--smoke-test") || process.env.OMNIS_DISABLE_AUTO_BACKEND === "1") {
+    if (!activeApiBase) activeApiBase = "http://127.0.0.1:0";
+    startupDiagnostics.backendUrl = activeApiBase;
+    startupDiagnostics.status = "external";
     return;
   }
-  if (await isBackendHealthy()) {
-    return;
+
+  // If caller explicitly specified OMNIS_API_URL (e.g. dev server or custom remote), honor it.
+  if (process.env.OMNIS_API_URL) {
+    activeApiBase = process.env.OMNIS_API_URL.replace(/\/+$/, "");
+    startupDiagnostics.backendUrl = activeApiBase;
+    if (await isVerifiedOmnisBackend(activeApiBase, 2000)) {
+      startupDiagnostics.status = "external";
+      startupDiagnostics.startupMs = Date.now() - startedAt;
+      appendBackendLog(`[launcher] Connected to external OMNIS backend at ${activeApiBase}`);
+      return;
+    }
+    appendBackendLog(`[launcher] External OMNIS_API_URL=${activeApiBase} not healthy yet; attempting managed spawn`);
   }
 
   const isWin = process.platform === "win32";
@@ -57,40 +162,141 @@ async function ensureLocalBackendRunning(): Promise<void> {
     : path.join(repoRoot, ".venv", "bin", "python");
   const startScript = path.join(repoRoot, "scripts", "start_backend.py");
 
-  if (sidecarExe && fs.existsSync(sidecarExe)) {
+  const hasSidecar = Boolean(sidecarExe && fs.existsSync(sidecarExe));
+  const hasVenv = fs.existsSync(venvPython);
+  if (!hasSidecar && !hasVenv) {
+    startupDiagnostics.status = "launch_failed";
+    startupDiagnostics.lastError = `Backend executable not found at ${sidecarExe}`;
+    startupDiagnostics.startupMs = Date.now() - startedAt;
+    appendBackendLog(`[launcher] ERROR: ${startupDiagnostics.lastError}`);
+    return;
+  }
+
+  for (let attempt = 1; attempt <= MAX_BACKEND_START_ATTEMPTS; attempt += 1) {
+    startupDiagnostics.attempts = attempt;
+    let port: number;
+    try {
+      port = await findFreeLocalPort();
+    } catch (err) {
+      startupDiagnostics.status = "launch_failed";
+      startupDiagnostics.lastError = err instanceof Error ? err.message : "Port allocation failed";
+      appendBackendLog(`[launcher] ERROR allocating port: ${startupDiagnostics.lastError}`);
+      return;
+    }
+
+    const candidateUrl = `http://127.0.0.1:${port}`;
+    activeApiBase = candidateUrl;
+    startupDiagnostics.backendUrl = candidateUrl;
+    startupDiagnostics.port = port;
+    startupDiagnostics.status = "starting";
+    startupDiagnostics.exitCode = null;
+    appendBackendLog(`[launcher] Attempt ${attempt}/${MAX_BACKEND_START_ATTEMPTS}: starting backend on ${candidateUrl}`);
+
     const userDataDir = app.getPath("userData");
     const defaultDbPath = path.join(userDataDir, "omnis.db");
     const defaultProjectsRoot = path.join(userDataDir, "projects");
     fs.mkdirSync(defaultProjectsRoot, { recursive: true });
-    managedBackend = spawn(sidecarExe, [], {
-      cwd: userDataDir,
-      env: {
-        ...process.env,
-        OMNIS_DATABASE_PATH: process.env.OMNIS_DATABASE_PATH || defaultDbPath,
-        OMNIS_PROJECTS_ROOT: process.env.OMNIS_PROJECTS_ROOT || defaultProjectsRoot,
-      },
-      windowsHide: true,
-      stdio: "ignore",
-    });
-  } else if (fs.existsSync(venvPython)) {
-    const args = fs.existsSync(startScript)
-      ? [startScript]
-      : ["-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8000"];
-    managedBackend = spawn(venvPython, args, {
-      cwd: repoRoot,
-      windowsHide: true,
-      stdio: "ignore",
-    });
-  }
 
-  if (!managedBackend) return;
-  managedBackend.on("exit", () => {
-    managedBackend = null;
-  });
+    const childEnv: NodeJS.ProcessEnv = {
+      ...process.env,
+      OMNIS_BACKEND_PORT: String(port),
+      OMNIS_BACKEND_HOST: "127.0.0.1",
+      OMNIS_DATABASE_PATH: process.env.OMNIS_DATABASE_PATH || defaultDbPath,
+      OMNIS_PROJECTS_ROOT: process.env.OMNIS_PROJECTS_ROOT || defaultProjectsRoot,
+    };
 
-  for (let i = 0; i < 25; i += 1) {
-    if (await isBackendHealthy(800)) return;
-    await new Promise((r) => setTimeout(r, 300));
+    let exitedEarly = false;
+    let earlyExitCode: number | null = null;
+    let sawPortConflict = false;
+    let spawnErrorMsg = "";
+
+    try {
+      if (hasSidecar) {
+        managedBackend = spawn(sidecarExe, [], {
+          cwd: userDataDir,
+          env: childEnv,
+          windowsHide: true,
+          stdio: ["ignore", "pipe", "pipe"],
+        });
+      } else {
+        const args = fs.existsSync(startScript)
+          ? [startScript, "--port", String(port)]
+          : ["-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", String(port)];
+        managedBackend = spawn(venvPython, args, {
+          cwd: repoRoot,
+          env: childEnv,
+          windowsHide: true,
+          stdio: ["ignore", "pipe", "pipe"],
+        });
+      }
+    } catch (err) {
+      startupDiagnostics.status = "launch_failed";
+      startupDiagnostics.lastError = err instanceof Error ? err.message : String(err);
+      appendBackendLog(`[launcher] Spawn exception: ${startupDiagnostics.lastError}`);
+      continue;
+    }
+
+    startupDiagnostics.pid = managedBackend.pid ?? null;
+
+    const handleChunk = (streamName: string, chunk: Buffer) => {
+      const text = chunk.toString("utf-8");
+      for (const rawLine of text.split(/\r?\n/)) {
+        const line = rawLine.trim();
+        if (!line) continue;
+        appendBackendLog(`[${streamName}] ${line}`);
+        if (line.includes("10048") || line.includes("PORT_CONFLICT") || line.toLowerCase().includes("address already in use")) {
+          sawPortConflict = true;
+        }
+      }
+    };
+    managedBackend.stdout?.on("data", (d: Buffer) => handleChunk("stdout", d));
+    managedBackend.stderr?.on("data", (d: Buffer) => handleChunk("stderr", d));
+    managedBackend.on("error", (err: Error) => {
+      spawnErrorMsg = err.message;
+      exitedEarly = true;
+      appendBackendLog(`[launcher] Child process error: ${err.message}`);
+    });
+    managedBackend.on("exit", (code: number | null, signal: NodeJS.Signals | null) => {
+      exitedEarly = true;
+      earlyExitCode = code;
+      startupDiagnostics.exitCode = code;
+      appendBackendLog(`[launcher] Backend exited (code=${String(code)}, signal=${String(signal)})`);
+      managedBackend = null;
+    });
+
+    for (let poll = 0; poll < BACKEND_HEALTH_MAX_POLLS; poll += 1) {
+      if (exitedEarly) break;
+      if (await isVerifiedOmnisBackend(candidateUrl, 1000)) {
+        startupDiagnostics.status = "ready";
+        startupDiagnostics.startupMs = Date.now() - startedAt;
+        startupDiagnostics.lastError = "";
+        appendBackendLog(`[launcher] Backend healthy at ${candidateUrl} in ${startupDiagnostics.startupMs}ms`);
+        return;
+      }
+      await new Promise((r) => setTimeout(r, BACKEND_HEALTH_POLL_MS));
+    }
+
+    if (sawPortConflict || earlyExitCode === PORT_CONFLICT_EXIT_CODE) {
+      startupDiagnostics.status = "port_conflict";
+      startupDiagnostics.lastError = `Port ${port} conflict detected; retrying on another free port`;
+      appendBackendLog(`[launcher] ${startupDiagnostics.lastError}`);
+      stopManagedBackend();
+      continue;
+    }
+
+    if (spawnErrorMsg) {
+      startupDiagnostics.status = "launch_failed";
+      startupDiagnostics.lastError = spawnErrorMsg;
+    } else if (exitedEarly) {
+      startupDiagnostics.status = "crashed";
+      startupDiagnostics.lastError = `Backend process exited unexpectedly with code ${String(earlyExitCode)}`;
+    } else {
+      startupDiagnostics.status = "crashed";
+      startupDiagnostics.lastError = `Backend did not pass /health check at ${candidateUrl} within ${(BACKEND_HEALTH_MAX_POLLS * BACKEND_HEALTH_POLL_MS) / 1000}s`;
+    }
+    startupDiagnostics.startupMs = Date.now() - startedAt;
+    appendBackendLog(`[launcher] Attempt ${attempt} failed: ${startupDiagnostics.lastError}`);
+    stopManagedBackend();
   }
 }
 
@@ -117,7 +323,7 @@ async function requestApi(
   try {
     for (let attempt = 0; attempt < 10; attempt += 1) {
       try {
-        response = await fetch(`${apiBase}${url}`, requestInit);
+        response = await fetch(`${activeApiBase}${url}`, requestInit);
         break;
       } catch (error) {
         if (controller?.signal.aborted) throw error;
@@ -125,7 +331,9 @@ async function requestApi(
       }
     }
     if (!response) {
-      throw new Error(`OMNIS backend is unavailable at ${apiBase}. Start it with: uvicorn app.main:app --host 127.0.0.1 --port 8000`);
+      const logHint = startupDiagnostics.logPath ? ` See log: ${startupDiagnostics.logPath}` : "";
+      const detail = startupDiagnostics.lastError ? ` (${startupDiagnostics.lastError})` : "";
+      throw new Error(`OMNIS backend is unavailable at ${activeApiBase}${detail}.${logHint}`);
     }
     const text = await response.text();
     let body: unknown = null;
@@ -167,7 +375,7 @@ async function streamApi(
     let response: Response | undefined;
     for (let attempt = 0; attempt < 10; attempt += 1) {
       try {
-        response = await fetch(`${apiBase}${request.url}`, {
+        response = await fetch(`${activeApiBase}${request.url}`, {
           ...request.init,
           signal: controller.signal,
         });
@@ -178,7 +386,10 @@ async function streamApi(
         await new Promise((resolve) => setTimeout(resolve, 500));
       }
     }
-    if (!response) throw new Error(`OMNIS backend is unavailable at ${apiBase}`);
+    if (!response) {
+      const logHint = startupDiagnostics.logPath ? ` See log: ${startupDiagnostics.logPath}` : "";
+      throw new Error(`OMNIS backend is unavailable at ${activeApiBase}.${logHint}`);
+    }
     if (!response.ok) {
       const text = await response.text();
       let message = `OMNIS API returned ${response.status}`;
@@ -388,6 +599,13 @@ function createWindow(): BrowserWindow {
   return window;
 }
 
+ipcMain.on("omnis:get-backend-url", (event) => {
+  event.returnValue = activeApiBase;
+});
+ipcMain.handle("omnis:get-startup-diagnostics", () => ({
+  ...startupDiagnostics,
+  recentLogLines: [...recentLogLines],
+}));
 ipcMain.handle(
   "omnis:request",
   (_event, request: { url: string; init?: RequestInit; requestId?: string }) =>
