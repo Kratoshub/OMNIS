@@ -25,7 +25,7 @@ class Settings(BaseSettings):
     embedding_model: str = "mxbai-embed-large"
     # "standard" keeps the shipped defaults. "auto" detects RAM/VRAM and picks lite/standard/plus.
     # Explicitly configured OMNIS_DEFAULT_*_MODEL values always win over the tier profile.
-    model_tier: Literal["auto", "lite", "standard", "plus"] = "standard"
+    model_tier: Literal["auto", "lite", "standard", "plus", "workstation", "custom"] = "standard"
     # Escalate weak, complex answers from the small model to the larger coding/reasoning model.
     cascade_enabled: bool = True
     memory_vector_backend: Literal["semantic", "in_memory"] = "semantic"

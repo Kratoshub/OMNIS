@@ -736,6 +736,57 @@ class SQLiteDatabase:
                 except sqlite3.OperationalError as exc:
                     if "duplicate column name" not in str(exc).lower():
                         raise
+            self._connection.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS system_installation (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    installation_id TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS onboarding_state (
+                    user_id TEXT PRIMARY KEY,
+                    installation_id TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'not_started',
+                    current_step TEXT NOT NULL DEFAULT 'awakening',
+                    selected_tier TEXT,
+                    custom_models_json TEXT,
+                    hardware_snapshot_json TEXT,
+                    first_conversation_id TEXT,
+                    started_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    completed_at TEXT
+                );
+                CREATE TABLE IF NOT EXISTS owner_profiles (
+                    user_id TEXT PRIMARY KEY,
+                    display_name TEXT NOT NULL,
+                    preferred_title TEXT NOT NULL DEFAULT '',
+                    primary_role TEXT NOT NULL,
+                    communication_style TEXT NOT NULL,
+                    primary_focus TEXT NOT NULL DEFAULT '',
+                    timezone TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS model_download_jobs (
+                    id TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL,
+                    model_name TEXT NOT NULL,
+                    role TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    digest TEXT NOT NULL DEFAULT '',
+                    total_bytes INTEGER NOT NULL DEFAULT 0,
+                    completed_bytes INTEGER NOT NULL DEFAULT 0,
+                    status_detail TEXT NOT NULL DEFAULT '',
+                    error_message TEXT NOT NULL DEFAULT '',
+                    attempt_count INTEGER NOT NULL DEFAULT 0,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    completed_at TEXT
+                );
+                CREATE INDEX IF NOT EXISTS idx_model_download_jobs_user
+                    ON model_download_jobs(user_id, model_name);
+                """
+            )
 
     def recover_interrupted_work(self) -> None:
         with self._lock, self._db() as connection:
@@ -751,6 +802,13 @@ class SQLiteDatabase:
                    SET state='FAILED', failure_reason='interrupted by application restart',
                        updated_at=CURRENT_TIMESTAMP, completed_at=CURRENT_TIMESTAMP
                    WHERE state='RUNNING'"""
+            )
+            connection.execute(
+                """UPDATE model_download_jobs
+                   SET status='paused',
+                       status_detail='Interrupted by application restart — ready to resume',
+                       updated_at=CURRENT_TIMESTAMP
+                   WHERE status='pulling'"""
             )
         self._migrate_memory_columns()
         self._migrate_tool_audit_columns()
@@ -5108,6 +5166,288 @@ class SQLiteDatabase:
                 ),
             )
         return self.get_plugin_pending_approval(proposal_id, user_id)
+
+    # ---- RC2 First-Run Onboarding, Installation ID, Owner Profile & Model Pull Jobs ----
+
+    def get_or_create_installation_id(self) -> str:
+        now_iso = datetime.now(UTC).isoformat(timespec="seconds")
+        with self._lock, self._db() as connection:
+            row = connection.execute(
+                "SELECT installation_id FROM system_installation WHERE id=1",
+            ).fetchone()
+            if row and row["installation_id"]:
+                return str(row["installation_id"])
+            install_id = f"omnis-{uuid4().hex[:16]}"
+            connection.execute(
+                """INSERT OR IGNORE INTO system_installation (id, installation_id, created_at)
+                   VALUES (1, ?, ?)""",
+                (install_id, now_iso),
+            )
+            row2 = connection.execute(
+                "SELECT installation_id FROM system_installation WHERE id=1",
+            ).fetchone()
+            return str(row2["installation_id"]) if row2 else install_id
+
+    def user_has_existing_activity(self, user_id: str) -> bool:
+        with self._lock:
+            db = self._db()
+            for table in ("conversations", "projects", "memories"):
+                row = db.execute(
+                    f"SELECT 1 FROM {table} WHERE user_id=? LIMIT 1",
+                    (user_id,),
+                ).fetchone()
+                if row is not None:
+                    return True
+        return False
+
+    def get_onboarding_state(self, user_id: str) -> dict | None:
+        with self._lock:
+            row = self._db().execute(
+                "SELECT * FROM onboarding_state WHERE user_id=?",
+                (user_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        return {
+            "user_id": row["user_id"],
+            "installation_id": row["installation_id"],
+            "status": row["status"],
+            "current_step": row["current_step"],
+            "selected_tier": row["selected_tier"],
+            "custom_models": json.loads(row["custom_models_json"]) if row["custom_models_json"] else {},
+            "hardware_snapshot": json.loads(row["hardware_snapshot_json"]) if row["hardware_snapshot_json"] else None,
+            "first_conversation_id": row["first_conversation_id"],
+            "started_at": row["started_at"],
+            "updated_at": row["updated_at"],
+            "completed_at": row["completed_at"],
+        }
+
+    def upsert_onboarding_state(
+        self,
+        user_id: str,
+        *,
+        status: str | None = None,
+        current_step: str | None = None,
+        selected_tier: str | None = None,
+        custom_models: dict[str, str] | None = None,
+        hardware_snapshot: dict[str, object] | None = None,
+        first_conversation_id: str | None = None,
+        completed_at: str | None = None,
+    ) -> dict:
+        now_iso = datetime.now(UTC).isoformat(timespec="seconds")
+        install_id = self.get_or_create_installation_id()
+        existing = self.get_onboarding_state(user_id)
+        next_status = status if status is not None else (existing["status"] if existing else "not_started")
+        next_step = current_step if current_step is not None else (existing["current_step"] if existing else "awakening")
+        next_tier = selected_tier if selected_tier is not None else (existing["selected_tier"] if existing else None)
+        next_custom = custom_models if custom_models is not None else (existing["custom_models"] if existing else {})
+        next_hw = hardware_snapshot if hardware_snapshot is not None else (existing["hardware_snapshot"] if existing else None)
+        next_conv = (
+            first_conversation_id
+            if first_conversation_id is not None
+            else (existing["first_conversation_id"] if existing else None)
+        )
+        next_started = existing["started_at"] if existing else now_iso
+        next_completed = completed_at if completed_at is not None else (existing["completed_at"] if existing else None)
+
+        with self._lock, self._db():
+            self._db().execute(
+                """INSERT INTO onboarding_state (
+                       user_id, installation_id, status, current_step, selected_tier,
+                       custom_models_json, hardware_snapshot_json, first_conversation_id,
+                       started_at, updated_at, completed_at
+                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(user_id) DO UPDATE SET
+                       status=excluded.status,
+                       current_step=excluded.current_step,
+                       selected_tier=excluded.selected_tier,
+                       custom_models_json=excluded.custom_models_json,
+                       hardware_snapshot_json=excluded.hardware_snapshot_json,
+                       first_conversation_id=excluded.first_conversation_id,
+                       updated_at=excluded.updated_at,
+                       completed_at=excluded.completed_at""",
+                (
+                    user_id,
+                    install_id,
+                    next_status,
+                    next_step,
+                    next_tier,
+                    json.dumps(next_custom) if next_custom else None,
+                    json.dumps(next_hw) if next_hw is not None else None,
+                    next_conv,
+                    next_started,
+                    now_iso,
+                    next_completed,
+                ),
+            )
+        result = self.get_onboarding_state(user_id)
+        assert result is not None
+        return result
+
+    def get_owner_profile(self, user_id: str) -> dict | None:
+        with self._lock:
+            row = self._db().execute(
+                "SELECT * FROM owner_profiles WHERE user_id=?",
+                (user_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        return {
+            "user_id": row["user_id"],
+            "display_name": row["display_name"],
+            "preferred_title": row["preferred_title"],
+            "primary_role": row["primary_role"],
+            "communication_style": row["communication_style"],
+            "primary_focus": row["primary_focus"],
+            "timezone": row["timezone"],
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+        }
+
+    def upsert_owner_profile(
+        self,
+        user_id: str,
+        *,
+        display_name: str,
+        primary_role: str,
+        communication_style: str,
+        preferred_title: str = "",
+        primary_focus: str = "",
+        timezone: str = "",
+    ) -> dict:
+        now_iso = datetime.now(UTC).isoformat(timespec="seconds")
+        existing = self.get_owner_profile(user_id)
+        created_at = existing["created_at"] if existing else now_iso
+        with self._lock, self._db():
+            self._db().execute(
+                """INSERT INTO owner_profiles (
+                       user_id, display_name, preferred_title, primary_role,
+                       communication_style, primary_focus, timezone, created_at, updated_at
+                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(user_id) DO UPDATE SET
+                       display_name=excluded.display_name,
+                       preferred_title=excluded.preferred_title,
+                       primary_role=excluded.primary_role,
+                       communication_style=excluded.communication_style,
+                       primary_focus=excluded.primary_focus,
+                       timezone=excluded.timezone,
+                       updated_at=excluded.updated_at""",
+                (
+                    user_id,
+                    display_name.strip(),
+                    preferred_title.strip(),
+                    primary_role.strip(),
+                    communication_style.strip(),
+                    primary_focus.strip(),
+                    timezone.strip(),
+                    created_at,
+                    now_iso,
+                ),
+            )
+        result = self.get_owner_profile(user_id)
+        assert result is not None
+        return result
+
+    def list_model_download_jobs(self, user_id: str) -> list[dict]:
+        with self._lock:
+            rows = self._db().execute(
+                """SELECT * FROM model_download_jobs
+                   WHERE user_id=?
+                   ORDER BY created_at ASC, id ASC""",
+                (user_id,),
+            ).fetchall()
+        return [
+            {
+                "id": r["id"],
+                "user_id": r["user_id"],
+                "model_name": r["model_name"],
+                "role": r["role"],
+                "status": r["status"],
+                "digest": r["digest"],
+                "total_bytes": int(r["total_bytes"] or 0),
+                "completed_bytes": int(r["completed_bytes"] or 0),
+                "status_detail": r["status_detail"],
+                "error_message": r["error_message"],
+                "attempt_count": int(r["attempt_count"] or 0),
+                "created_at": r["created_at"],
+                "updated_at": r["updated_at"],
+                "completed_at": r["completed_at"],
+            }
+            for r in rows
+        ]
+
+    def upsert_model_download_job(
+        self,
+        *,
+        job_id: str,
+        user_id: str,
+        model_name: str,
+        role: str,
+        status: str,
+        digest: str = "",
+        total_bytes: int = 0,
+        completed_bytes: int = 0,
+        status_detail: str = "",
+        error_message: str = "",
+        attempt_count: int = 0,
+        completed_at: str | None = None,
+    ) -> dict:
+        now_iso = datetime.now(UTC).isoformat(timespec="seconds")
+        with self._lock, self._db():
+            self._db().execute(
+                """INSERT INTO model_download_jobs (
+                       id, user_id, model_name, role, status, digest,
+                       total_bytes, completed_bytes, status_detail, error_message,
+                       attempt_count, created_at, updated_at, completed_at
+                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(id) DO UPDATE SET
+                       status=excluded.status,
+                       digest=excluded.digest,
+                       total_bytes=excluded.total_bytes,
+                       completed_bytes=excluded.completed_bytes,
+                       status_detail=excluded.status_detail,
+                       error_message=excluded.error_message,
+                       attempt_count=excluded.attempt_count,
+                       updated_at=excluded.updated_at,
+                       completed_at=excluded.completed_at""",
+                (
+                    job_id,
+                    user_id,
+                    model_name,
+                    role,
+                    status,
+                    digest,
+                    int(total_bytes),
+                    int(completed_bytes),
+                    status_detail,
+                    error_message,
+                    int(attempt_count),
+                    now_iso,
+                    now_iso,
+                    completed_at,
+                ),
+            )
+            row = self._db().execute(
+                "SELECT * FROM model_download_jobs WHERE id=?",
+                (job_id,),
+            ).fetchone()
+        assert row is not None
+        return {
+            "id": row["id"],
+            "user_id": row["user_id"],
+            "model_name": row["model_name"],
+            "role": row["role"],
+            "status": row["status"],
+            "digest": row["digest"],
+            "total_bytes": int(row["total_bytes"] or 0),
+            "completed_bytes": int(row["completed_bytes"] or 0),
+            "status_detail": row["status_detail"],
+            "error_message": row["error_message"],
+            "attempt_count": int(row["attempt_count"] or 0),
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+            "completed_at": row["completed_at"],
+        }
 
     def close(self) -> None:
         if self._connection is not None:
