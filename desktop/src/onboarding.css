@@ -399,7 +399,7 @@
   gap: 10px;
 }
 
-.secondary-button {
+.onboarding-backdrop .secondary-button {
   background: #13253e;
   color: #d6e4f7;
   border: 1px solid #2a466d;
@@ -409,12 +409,12 @@
   font-weight: 600;
 }
 
-.secondary-button:hover:not(:disabled) {
+.onboarding-backdrop .secondary-button:hover:not(:disabled) {
   background: #1a3152;
   border-color: #446ca3;
 }
 
-.ghost-button {
+.onboarding-backdrop .ghost-button {
   background: transparent;
   color: var(--muted);
   border: 0;
@@ -422,7 +422,7 @@
   font-size: 12px;
 }
 
-.ghost-button:hover {
+.onboarding-backdrop .ghost-button:hover {
   color: #dce8f8;
 }
 

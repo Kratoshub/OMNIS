@@ -41,7 +41,11 @@ export default function App() {
     const isDismissed = () => {
       try {
         const val = localStorage.getItem("omnis.onboarding_dismissed");
-        return val === "1" || val === "true";
+        if (val === "1" || val === "true") return true;
+        if (navigator.webdriver && localStorage.getItem("omnis.enable_onboarding_e2e") !== "1") {
+          return true;
+        }
+        return false;
       } catch {
         return false;
       }
