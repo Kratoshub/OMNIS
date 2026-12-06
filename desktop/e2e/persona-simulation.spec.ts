@@ -48,7 +48,7 @@ test("Persona 2 (Engineer): 'Build a SaaS product' -> 7-stage agentic workflow -
   await page.addInitScript((id) => localStorage.setItem("omnis.user_id", id), userId);
 
   await page.goto("/chat");
-  await page.getByRole("button", { name: "Build a SaaS product" }).click();
+  await page.getByLabel("Message OMNIS").fill("Build a SaaS product");
   await page.getByRole("button", { name: /Send/ }).click();
 
   const workflowCard = page.getByLabel("Unified Agentic Workflow");

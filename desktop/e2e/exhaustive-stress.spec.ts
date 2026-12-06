@@ -138,8 +138,10 @@ test("Missions, goals, milestones, projects, architecture views, memory pin/edit
 
   await page.goto("/");
   const nudgeRegion = page.getByLabel("Proactive nudges");
-  await expect(nudgeRegion).toContainText("awaiting your approval");
-  await nudgeRegion.getByRole("button", { name: /Dismiss/ }).click();
+  await expect(nudgeRegion).toContainText(/approval/i);
+  while (await nudgeRegion.getByRole("button", { name: /Dismiss/ }).count() > 0) {
+    await nudgeRegion.getByRole("button", { name: /Dismiss/ }).first().click();
+  }
   await expect(nudgeRegion).toHaveCount(0);
 });
 

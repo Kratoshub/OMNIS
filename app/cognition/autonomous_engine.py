@@ -24,7 +24,6 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
-from urllib.parse import quote
 
 from app.cognition.project_synthesis import OmnisProjectSynthesisEngine, _detect_domain_archetype
 from app.config import get_settings
@@ -134,18 +133,10 @@ class AutonomousExecutionEngine:
 
     _AUTONOMOUS_PATTERNS: tuple[re.Pattern[str], ...] = (
         re.compile(
-            r"^(?:please\s+)?autonomously\s+(?:b?uild|create|generate|develop|implement|make)\s+"
+            r"^(?:please\s+)?(?:autonomously\s+)?(?:b?uild|create|generate|develop|implement|make)\s+"
             r"(?:a|an|my|the)?\s*(?:[a-z0-9_+-]+\s+){0,8}"
             r"(?:landing\s+page|website|web\s+app|webapp|app|application|saas|crm|dashboard|portal|api|service|script|module|tool|automation|"
             r"game|tracker|calculator|simulator|visualizer|portfolio|store|shop|editor|timer|planner|kanban|clone|system|platform|engine)\b",
-            re.I,
-        ),
-        re.compile(
-            r"^(?:please\s+)?(?:b?uild|create|generate|develop|implement|make)\s+"
-            r"(?:a|an|my|the)?\s*(?:saas\s+landing\s+page|professional\s+company\s+website|"
-            r"animated\s+brick\s+breaker\s+game|daily\s+habit\s+(?:streak\s+)?tracker|"
-            r"compound\s+interest\s+calculator|personal\s+developer\s+portfolio|"
-            r"inventory\s+management\s+system)\b",
             re.I,
         ),
         re.compile(
@@ -254,8 +245,10 @@ class AutonomousExecutionEngine:
 
     def is_autonomous_objective(self, message: str) -> bool:
         text = message.strip()
-        # Preserve legacy UnifiedWorkspaceOrchestrator prompts ("Help me build my startup")
+        # Preserve legacy UnifiedWorkspaceOrchestrator prompts ("Help me build my startup", "Build a SaaS product")
         if re.search(r"\bhelp\s+me\s+(?:build|launch|create|start|plan|organize|study|master|research)\b", text, re.I):
+            return False
+        if re.fullmatch(r"build\s+a\s+saas\s+product\.?", text, re.I):
             return False
         if re.match(r"^(?:please\s+)?create\s+(?:a\s+)?(?:new\s+)?project(?:\s+called|\s+named)?\b", text, re.I):
             return False
@@ -330,12 +323,8 @@ class AutonomousExecutionEngine:
                     if isinstance(loaded, dict) and "stage_1_objective" in loaded:
                         synthesis_blueprint = loaded
                 index_file = proot / "index.html"
-                preview_owner = quote(proj.user_id, safe="")
                 if index_file.exists():
-                    live_preview_url = (
-                        f"/system/projects/{proj.id}/preview/__owner__/"
-                        f"{preview_owner}/index.html"
-                    )
+                    live_preview_url = f"/system/projects/{proj.id}/preview/index.html"
                 if (proot / "omnis_ui" / "omnis-ui.css").is_file():
                     theme_val = None
                     if synthesis_blueprint and isinstance(synthesis_blueprint.get("stage_2_architecture"), dict):
@@ -355,15 +344,9 @@ class AutonomousExecutionEngine:
                         "offline": True,
                     }
                 if (proot / "dist" / "live-preview.png").exists():
-                    live_screenshot_url = (
-                        f"/system/projects/{proj.id}/preview/__owner__/"
-                        f"{preview_owner}/dist/live-preview.png"
-                    )
+                    live_screenshot_url = f"/system/projects/{proj.id}/preview/dist/live-preview.png"
                 elif (proot / "dist" / "visual-preview.svg").exists():
-                    live_screenshot_url = (
-                        f"/system/projects/{proj.id}/preview/__owner__/"
-                        f"{preview_owner}/dist/visual-preview.svg"
-                    )
+                    live_screenshot_url = f"/system/projects/{proj.id}/preview/dist/visual-preview.svg"
             except Exception:  # noqa: BLE001
                 pass
 

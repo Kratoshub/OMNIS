@@ -32,8 +32,8 @@ test("project can be created, activated, read back, and deleted", async ({ page 
   await retainedCard.getByRole("button", { name: "Set active" }).click();
   await expect(retainedCard).toHaveClass(/active/);
 
-  page.once("dialog", (dialog) => dialog.accept());
   await card.getByRole("button", { name: "Delete" }).click();
+  await card.getByRole("button", { name: "Confirm delete" }).click();
   await expect(card).toHaveCount(0);
   const afterDelete = await page.request.get(`${apiBase}/projects?user_id=${userId}`);
   expect((await afterDelete.json() as Array<{ id: string }>).some((item) => item.id === project?.id)).toBe(false);

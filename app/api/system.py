@@ -878,9 +878,11 @@ def serve_synthesized_project_preview(
     try:
         proj = request.app.state.project_service.get(project_id, user_id)
     except LookupError:
-        row = request.app.state.database._db().execute(
-            "SELECT root_path FROM projects WHERE id=?", (project_id,),
-        ).fetchone()
+        db = request.app.state.database
+        with db._lock:
+            row = db._db().execute(
+                "SELECT root_path FROM projects WHERE id=?", (project_id,),
+            ).fetchone()
         if row is None:
             raise HTTPException(status_code=404, detail="Project not found")
         root = Path(str(row["root_path"])).resolve()

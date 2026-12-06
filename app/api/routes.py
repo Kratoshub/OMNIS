@@ -568,9 +568,17 @@ def event_stream(request: Request, since_id: int = 0) -> StreamingResponse:
         event_bus = request.app.state.event_bus
         loop = asyncio.get_running_loop()
         last_heartbeat = loop.time()
+        sleep_fn = getattr(asyncio, "sleep", None)
+        cancelled_err = getattr(asyncio, "CancelledError", Exception)
         try:
             while not await request.is_disconnected():
-                batch = await asyncio.to_thread(event_bus.wait_since, cursor, 1.0)
+                if sleep_fn is not None and hasattr(event_bus, "since"):
+                    batch = event_bus.since(cursor)
+                    if not batch:
+                        await sleep_fn(0.25)
+                        batch = event_bus.since(cursor)
+                else:
+                    batch = await asyncio.to_thread(event_bus.wait_since, cursor, 1.0)
                 if await request.is_disconnected():
                     return
                 if not batch:
@@ -581,7 +589,7 @@ def event_stream(request: Request, since_id: int = 0) -> StreamingResponse:
                 for event in batch:
                     cursor = max(cursor, int(event["id"]))
                     yield f"id: {event['id']}\ndata: {json.dumps(event)}\n\n"
-        except (asyncio.CancelledError, GeneratorExit):
+        except (cancelled_err, GeneratorExit):
             return
 
     return StreamingResponse(generate(), media_type="text/event-stream",

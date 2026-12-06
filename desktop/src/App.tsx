@@ -45,10 +45,24 @@ export default function App() {
       };
     }
     const eventSource = new EventSource(`${apiBaseUrl}/events/stream`);
+    let pendingEvents: Record<string, unknown>[] = [];
+    let flushTimer: number | undefined;
+    const flushEvents = () => {
+      flushTimer = undefined;
+      if (pendingEvents.length === 0) return;
+      const batch = pendingEvents;
+      pendingEvents = [];
+      useAppStore.getState().applyEvents(batch);
+    };
     eventSource.onmessage = (event) => {
       try {
         const received: unknown = JSON.parse(event.data);
-        useAppStore.getState().applyEvents([received as Record<string, unknown>]);
+        if (received && typeof received === "object") {
+          pendingEvents.push(received as Record<string, unknown>);
+          if (flushTimer === undefined) {
+            flushTimer = window.setTimeout(flushEvents, 80);
+          }
+        }
         if (
           received && typeof received === "object" && "type" in received
           && received.type === "approval.expired" && "data" in received
@@ -72,6 +86,7 @@ export default function App() {
       if (eventSource.readyState !== EventSource.OPEN) void refresh();
     }, 10000);
     return () => {
+      if (flushTimer !== undefined) window.clearTimeout(flushTimer);
       eventSource.close();
       window.clearInterval(timer);
       window.clearInterval(approvalsTimer);

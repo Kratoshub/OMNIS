@@ -28,8 +28,8 @@ test("active and inactive project deletion always selects a valid remaining proj
   const beta = await createProject(page, betaName);
   await expect(alpha).toHaveClass(/active/);
 
-  page.once("dialog", (dialog) => dialog.accept());
   await beta.getByRole("button", { name: "Delete" }).click();
+  await beta.getByRole("button", { name: "Confirm delete" }).click();
   await expect(beta).toHaveCount(0);
   await expect(alpha).toHaveClass(/active/);
 
@@ -40,8 +40,8 @@ test("active and inactive project deletion always selects a valid remaining proj
   const gamma = await createProject(page, gammaName);
   await alpha.getByRole("button", { name: "Set active", exact: true }).click();
   await expect(alpha).toHaveClass(/active/);
-  page.once("dialog", (dialog) => dialog.accept());
   await alpha.getByRole("button", { name: "Delete" }).click();
+  await alpha.getByRole("button", { name: "Confirm delete" }).click();
   await expect(alpha).toHaveCount(0);
   await expect(gamma).toHaveClass(/active/);
 
@@ -54,8 +54,8 @@ test("active and inactive project deletion always selects a valid remaining proj
   expect(remainingAfterActiveDelete).toHaveLength(1);
   expect(remainingAfterActiveDelete[0]).toMatchObject({ name: gammaName, is_active: true });
 
-  page.once("dialog", (dialog) => dialog.accept());
   await gamma.getByRole("button", { name: "Delete" }).click();
+  await gamma.getByRole("button", { name: "Confirm delete" }).click();
   await expect(gamma).toHaveCount(0);
   await expect(page.getByText("A workspace gives OMNIS something to understand")).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem("omnis.active_project_id"))).toBeNull();
@@ -72,8 +72,8 @@ test("deleting the only project leaves a null active selection", async ({ page }
   const only = await createProject(page, name);
   await only.getByRole("button", { name: "Set active", exact: true }).click();
   await expect(only).toHaveClass(/active/);
-  page.once("dialog", (dialog) => dialog.accept());
   await only.getByRole("button", { name: "Delete" }).click();
+  await only.getByRole("button", { name: "Confirm delete" }).click();
 
   await expect(only).toHaveCount(0);
   await expect(page.getByText("A workspace gives OMNIS something to understand")).toBeVisible();
@@ -116,8 +116,8 @@ test("deleting the active project aborts its in-flight plan request", async ({ p
   try {
     await project.getByRole("button", { name: "Set active", exact: true }).click();
     await planRequestStarted;
-    page.once("dialog", (dialog) => dialog.accept());
     await project.getByRole("button", { name: "Delete" }).click();
+    await project.getByRole("button", { name: "Confirm delete" }).click();
     await expect(project).toHaveCount(0);
     await expect(page.getByText("A workspace gives OMNIS something to understand")).toBeVisible();
   } finally {

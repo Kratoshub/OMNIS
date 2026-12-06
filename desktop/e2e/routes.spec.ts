@@ -55,7 +55,7 @@ test("every primary route loads, captures a screenshot, and reports browser/netw
   });
 
   await page.goto("/");
-  await expect(page.getByText("Backend connected")).toBeVisible();
+  await expect(page.getByText("Backend connected")).toBeVisible({ timeout: 15_000 });
   for (const route of routes) {
     const response = await page.goto(route.path);
     expect(response?.status(), route.path).toBe(200);

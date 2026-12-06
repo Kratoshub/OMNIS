@@ -61,3 +61,21 @@
   - `desktop`: `npm test -- --run` → **PASS** (**59 passed, 0 failed**)
   - `desktop`: `npm run build` → **PASS** (exit 0)
 - **Regressions:** None (caught and fixed `SimpleNamespace` missing `.name` in `test_integration.py`).
+
+---
+
+## Step 4: Playwright E2E Failures
+
+- **Status:** PASS (GREEN)
+- **Root Causes Fixed:**
+  - `desktop/src/App.tsx`: Coalesced `/events/stream` SSE `onmessage` bursts over an 80ms batch window so replaying buffered `EventBus` events on page load triggers 1 `applyEvents(batch)` refresh instead of up to 500 concurrent refreshes (eliminating Chromium `net::ERR_INSUFFICIENT_RESOURCES` and late-run `"Backend offline"` failures).
+  - `app/api/routes.py`: Switched `/events/stream` to non-blocking in-memory `event_bus.since(cursor)` + `asyncio.sleep(0.25)` (with monkeypatch-safe fallback), eliminating OS threadpool saturation across long-lived SSE connections.
+  - `app/api/system.py`: Locked the cross-user fallback SQLite query in `serve_synthesized_project_preview` with `db._lock` to prevent concurrent `sqlite3.ProgrammingError` 500s on live preview asset loads.
+  - `app/main.py`: Added `GET /favicon.ico` (`204 No Content`) to eliminate spurious preview-tab 404 console errors.
+  - `app/cognition/autonomous_engine.py` & `app/cognition/unified_orchestrator.py`: Restored optional `(?:autonomously\s+)?` matching for autonomous app builds, aligned `live_preview_url` / `live_screenshot_url` with `routes.py`, and preserved `"Build a SaaS product"` for Persona 2's unified workflow.
+  - `desktop/src/pages/ProjectsPage.tsx`, `desktop/e2e/projects.spec.ts`, `desktop/e2e/projects-lifecycle.spec.ts`, `desktop/e2e/exhaustive-stress.spec.ts`, `desktop/e2e/persona-simulation.spec.ts`, `desktop/e2e/routes.spec.ts`: Restored `"Project created."` status text, updated project-delete specs to exercise the inline `Confirm delete` UX, and aligned nudge/starter/health assertions.
+- **Verification Results:**
+  - Backend SSE unit tests: `.venv\Scripts\python.exe -m pytest tests/test_approval_events.py tests/test_api_routes_project_analysis.py -k "event_stream" -q` → **PASS** (3 passed)
+  - Frontend Vitest: `npm test -- --run` → **PASS** (**59 passed, 0 failed**)
+  - Full Playwright E2E: `npm run test:e2e -- --workers=1` → **PASS** (**74 passed, 0 failed, 4 skipped** expected opt-in live-model tests in 2.8m)
+- **Regressions:** None.

@@ -612,3 +612,8 @@ app.add_middleware(
 _authentication_middleware(app)
 app.include_router(router)
 app.include_router(system_router)
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon() -> Response:
+    return Response(status_code=204)

@@ -67,7 +67,7 @@ export function ProjectsPage() {
       const project = await api.createProject(trimmed);
       addProjectToState(project);
       setName("");
-      notify(`Workspace '${project.name ?? trimmed}' created and set active.`);
+      notify("Project created.");
       await refresh();
     } catch (error) {
       notify(error instanceof Error ? error.message : "Project creation failed", true);
