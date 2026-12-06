@@ -138,3 +138,26 @@
 | Clean-VM install/upgrade/uninstall | *(Docker / Hyper-V / vmrun unavailable on host)* | **NOT RUN** (requires separate clean Windows VM) |
 
 **RC2 Status:** **READY FOR RC2 TAGGING / CLEAN-VM INSTALL VERIFICATION** (all code, test, lint, Python 3.11, E2E, and source-linked packaging gates are green on a clean working tree).
+
+---
+
+## First-Run Onboarding Extension (RC2)
+
+Implemented and verified the approved local-first OMNIS First-Run Onboarding flow (Owner Profile before Hardware Scan, `Workstation` + `Custom` model tiers, durable local `installation_id`, real OS/Ollama NDJSON probes, automatic Ollama pull with byte progress/ETA/pause/resume recovery, and direct `/chat` handoff):
+
+- **Commits:**
+  - `7158245` — Architecture & UX specifications (`ONBOARDING_ARCHITECTURE.md`, `FIRST_RUN_FLOW.md`, `MODEL_RECOMMENDATION_ENGINE.md`, `IMPLEMENTATION_PLAN.md`)
+  - `4835c3f` — Milestone 1: `HardwareCapabilityProfile`, `WORKSTATION` & `CUSTOM` tiers, durable `installation_id` & onboarding SQLite tables (`tests/test_onboarding_hardware_and_storage.py`)
+  - `53e4191` — Milestone 2: `OllamaModelInstaller` (NDJSON byte progress + pause/retry), `OnboardingService`, `/system/onboarding/*` endpoints (`tests/test_onboarding_api.py`)
+  - `8f3e6e4` — Milestone 3: `FirstRunOnboarding.tsx`, `onboarding.css`, `OnboardingGate` in `App.tsx`, Setup re-launch trigger (`desktop/src/test/onboarding.test.tsx`)
+  - `542d420` — Milestone 4: `desktop/e2e/first-run-onboarding.spec.ts` + scoped onboarding button CSS
+- **Verification Gates:**
+  - `py -3.11 -m compileall -q app tests scripts`: **PASS** (exit 0)
+  - `.venv\Scripts\ruff.exe check app tests scripts`: **PASS** (**0 errors**)
+  - Backend `pytest`: **PASS** (**444/444**, 0 failed)
+  - Desktop Vitest (`npm test -- --run`): **PASS** (**60/60**, 0 failed)
+  - Playwright E2E (`npm run test:e2e -- --workers=1`): **PASS** (**75 passed, 0 failed**, 4 opt-in live-model skips, 0 WCAG violations)
+  - Packaged `omnis-backend.exe` live smoke test: **PASS** (`GET /health` → `{"status":"ok"}`, `GET /system/onboarding/status` → `is_first_run: True`, `installation_id: omnis-...`)
+- **Fresh RC2 Artifacts (rebuilt from `542d420`):**
+  - `desktop/release/OMNIS-1.0.0-x64.exe` (`132.32 MB`) — SHA-256: `D3B343D502E17F8D72A7025316FE9954BB1CF2485E62EC72FB9BAF9BC9371043`
+  - `desktop/release/OMNIS-1.0.0-portable-x64.exe` (`119.82 MB`) — SHA-256: `F239CFBCD58C4A85096A246E1D708613A1C17A85DE3F4A8DB5906F55705CC5D0`
