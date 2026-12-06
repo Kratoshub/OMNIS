@@ -1,0 +1,52 @@
+$ErrorActionPreference = "Stop"
+
+$repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
+$pythonExecutable = $env:OMNIS_BUILD_PYTHON
+if (-not $pythonExecutable) {
+  $pythonExecutable = Join-Path $repositoryRoot ".venv\Scripts\python.exe"
+}
+if (-not (Test-Path -LiteralPath $pythonExecutable)) {
+  $python = Get-Command python -ErrorAction SilentlyContinue
+  if (-not $python) {
+    throw "Python 3.11+ is required to build the OMNIS backend sidecar."
+  }
+  $pythonExecutable = $python.Source
+}
+
+$backendOutput = Join-Path $repositoryRoot "desktop\backend-dist\omnis-backend"
+if (Test-Path -LiteralPath $backendOutput) {
+  Remove-Item -LiteralPath $backendOutput -Recurse -Force
+}
+
+$workPath = Join-Path $env:TEMP "omnis-pyinstaller-work"
+$specPath = Join-Path $env:TEMP "omnis-pyinstaller-spec"
+Push-Location $repositoryRoot
+try {
+  & $pythonExecutable -m PyInstaller `
+    --clean `
+    --noconfirm `
+    --onedir `
+    --name omnis-backend `
+    --distpath (Join-Path $repositoryRoot "desktop\backend-dist") `
+    --workpath $workPath `
+    --specpath $specPath `
+    --add-data "app\omnis_ui;app\omnis_ui" `
+    --collect-all fastapi `
+    --collect-all pydantic `
+    --collect-all pydantic_settings `
+    --collect-all pypdf `
+    --collect-all uvicorn `
+    --collect-submodules app `
+    scripts\start_backend.py
+  if ($LASTEXITCODE -ne 0) {
+    exit $LASTEXITCODE
+  }
+} finally {
+  Pop-Location
+}
+
+$backendExecutable = Join-Path $backendOutput "omnis-backend.exe"
+if (-not (Test-Path -LiteralPath $backendExecutable)) {
+  throw "PyInstaller completed without producing $backendExecutable."
+}
+Write-Host "Built OMNIS backend sidecar: $backendExecutable"

@@ -12,7 +12,8 @@
     "build": "npm run build:renderer && npm run build:electron",
     "build:renderer": "tsc -b && vite build",
     "build:electron": "tsc -p tsconfig.electron.json",
-    "build:installer": "electron-builder --win --x64 --publish never",
+    "build:backend": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-backend.ps1",
+    "build:installer": "electron-builder --win nsis --x64 --publish never",
     "build:portable": "electron-builder --win portable --x64 --publish never",
     "test": "vitest run",
     "test:e2e": "cross-env VITE_API_URL=http://127.0.0.1:8001 npm run build && cross-env VITE_API_URL=http://127.0.0.1:8001 playwright test",
@@ -30,6 +31,15 @@
       "electron/**/*",
       "package.json",
       "package-lock.json"
+    ],
+    "extraResources": [
+      {
+        "from": "backend-dist/omnis-backend",
+        "to": "backend",
+        "filter": [
+          "**/*"
+        ]
+      }
     ],
     "win": {
       "target": [
