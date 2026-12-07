@@ -822,6 +822,200 @@ if __name__ == "__main__":
 '''
 
 
+def _strip_code_fences(raw: str) -> str:
+    text = re.sub(r"<think>.*?</think>", "", raw, flags=re.DOTALL | re.IGNORECASE).strip()
+    m = re.search(r"```(?:[a-zA-Z0-9_+-]*)\s*\n(.*?)```", text, flags=re.DOTALL)
+    if m:
+        return m.group(1).strip()
+    text = re.sub(r"^```[a-zA-Z0-9_+-]*\s*", "", text).strip()
+    text = re.sub(r"\s*```$", "", text).strip()
+    return text
+
+
+def _enrich_plan_with_llm(
+    plan: dict[str, Any],
+    objective: str,
+    project_name: str,
+    model_used: str,
+    ollama_caller: Callable[..., str],
+) -> None:
+    """Let the coding model design the exact resource, pages, and seed data for ANY prompt."""
+    arch_prompt = (
+        f'You are a Principal Full-Stack Architect designing "{project_name}" for the request: "{objective}".\n'
+        "Design a domain-authentic multi-page architecture and return ONLY valid JSON:\n"
+        "{\n"
+        '  "resource": "snake_case_plural_noun (e.g. courses, recipes, expenses, projects, workouts)",\n'
+        '  "singular": "snake_case_singular_noun",\n'
+        '  "generation_type": "Full Stack Application",\n'
+        '  "value_label": "meaning of numeric amount field (e.g. Amount ($), Study Hours, Prep Mins) or empty string if non-numeric",\n'
+        '  "pages": [\n'
+        '    {"slug": "kebab-slug-1", "title": "Page 1 Title", "purpose": "What this page does specifically for this domain"},\n'
+        '    {"slug": "kebab-slug-2", "title": "Page 2 Title", "purpose": "What this page does specifically for this domain"},\n'
+        '    {"slug": "kebab-slug-3", "title": "Page 3 Title", "purpose": "What this page does specifically for this domain"}\n'
+        "  ],\n"
+        '  "items": [\n'
+        '    {"title": "Realistic item 1", "category": "Domain Category", "amount": 10.0, "date": "2026-12-01", "notes": "Helpful detail"}\n'
+        "  ]\n"
+        "}\n"
+        "Rules: 3 distinct pages tailored strictly to the user's request; 4 realistic seed items; no SaaS filler."
+    )
+    try:
+        raw = ollama_caller(
+            model=model_used,
+            prompt=arch_prompt,
+            json_mode=True,
+            max_tokens=1600,
+            temperature=0.2,
+        )
+        parsed = json.loads(_strip_code_fences(raw))
+        if not isinstance(parsed, dict):
+            return
+
+        raw_res = re.sub(r"[^a-z0-9_]", "", str(parsed.get("resource") or "").lower())
+        raw_sing = re.sub(r"[^a-z0-9_]", "", str(parsed.get("singular") or "").lower())
+        if raw_res and re.match(r"^[a-z][a-z0-9_]{1,28}$", raw_res):
+            plan["resource"] = raw_res
+            plan["singular"] = raw_sing if raw_sing and re.match(r"^[a-z][a-z0-9_]{1,28}$", raw_sing) else raw_res.rstrip("s") or raw_res
+            plan["endpoints"] = [
+                {"method": "GET", "path": "/health", "purpose": "Server health check"},
+                {"method": "GET", "path": f"/api/{plan['resource']}", "purpose": f"List all {plan['resource']} from SQLite"},
+                {"method": "POST", "path": f"/api/{plan['resource']}", "purpose": f"Create a new {plan['singular']}"},
+                {"method": "PUT", "path": f"/api/{plan['resource']}/{{item_id}}", "purpose": f"Update an existing {plan['singular']}"},
+                {"method": "DELETE", "path": f"/api/{plan['resource']}/{{item_id}}", "purpose": f"Delete a {plan['singular']}"},
+                {"method": "GET", "path": "/api/stats", "purpose": f"Aggregate metrics for {plan['resource']}"},
+            ]
+
+        if isinstance(parsed.get("value_label"), str):
+            plan["value_label"] = parsed["value_label"].strip()[:40]
+
+        raw_pages = parsed.get("pages")
+        if isinstance(raw_pages, list):
+            clean_pages: list[dict[str, str]] = []
+            seen_slugs: set[str] = set()
+            for item in raw_pages[:4]:
+                if not isinstance(item, dict):
+                    continue
+                slug = re.sub(r"[^a-z0-9-]", "-", str(item.get("slug") or "").lower()).strip("-")
+                title = str(item.get("title") or "").strip()[:48]
+                purpose = str(item.get("purpose") or "").strip()[:200]
+                if slug and title and slug not in seen_slugs:
+                    seen_slugs.add(slug)
+                    clean_pages.append({
+                        "slug": slug,
+                        "title": title,
+                        "purpose": purpose or f"{title} view for {project_name}",
+                        "file": f"frontend/pages/{slug}.html",
+                    })
+            if len(clean_pages) >= 2:
+                plan["pages"] = clean_pages
+
+        raw_items = parsed.get("items")
+        if isinstance(raw_items, list):
+            valid = [
+                {
+                    "title": str(x["title"])[:120],
+                    "category": str(x.get("category") or "General")[:40],
+                    "amount": max(0.0, float(x.get("amount", 0) or 0)),
+                    "date": str(x.get("date") or "2026-12-01")[:16],
+                    "notes": str(x.get("notes") or "")[:180],
+                }
+                for x in raw_items[:6]
+                if isinstance(x, dict) and x.get("title")
+            ]
+            if valid:
+                plan["seed"] = valid
+    except Exception:  # noqa: BLE001, S110
+        pass
+
+
+def _synthesize_bespoke_styles_css(
+    plan: dict[str, Any],
+    project_name: str,
+    objective: str,
+    model_used: str,
+    ollama_caller: Callable[..., str],
+) -> str:
+    """Have the coding model write a bespoke CSS theme tailored to this exact application."""
+    prompt = (
+        f'Write a complete, polished, responsive CSS3 stylesheet (`styles.css`) for "{project_name}".\n'
+        f'USER REQUEST: "{objective}"\n'
+        f'PAGES: {", ".join(p["title"] for p in plan["pages"])}\n'
+        "Requirements:\n"
+        "- Craft a visual palette, typography, card system, navigation bar, buttons, forms, and layout tailored specifically to this domain (do NOT copy a generic admin table look).\n"
+        "- High WCAG contrast, modern spacing, subtle hover transitions, mobile-responsive grid.\n"
+        "- Return ONLY raw CSS (no markdown fences, no explanations)."
+    )
+    try:
+        raw = ollama_caller(
+            model=model_used,
+            prompt=prompt,
+            json_mode=False,
+            max_tokens=2800,
+            temperature=0.25,
+        )
+        css = _strip_code_fences(raw)
+        if len(css) >= 300 and "{" in css and "}" in css and "<html" not in css.lower():
+            return css + "\n"
+    except Exception:  # noqa: BLE001, S110
+        pass
+    return _generate_frontend_styles_css()
+
+
+def _synthesize_bespoke_page_html(
+    plan: dict[str, Any],
+    project_name: str,
+    objective: str,
+    page: dict[str, str],
+    model_used: str,
+    ollama_caller: Callable[..., str],
+) -> str:
+    """Have the coding model write a genuinely bespoke interactive HTML5 page wired to window.AppApi."""
+    nav_spec = ", ".join(f'{p["title"]} -> /pages/{p["slug"]}.html' for p in plan["pages"])
+    value_label = plan.get("value_label", "")
+    resource = plan["resource"]
+    prompt = (
+        f'Build a complete, bespoke, interactive HTML5 page for "{project_name}".\n'
+        f'USER REQUEST: "{objective}"\n'
+        f'CURRENT PAGE: {page["title"]} (slug: {page["slug"]}, purpose: {page.get("purpose", page["title"])})\n'
+        f'TOP NAVIGATION LINKS (MUST include exact hrefs): {nav_spec}\n'
+        f'STYLESHEET: <link rel="stylesheet" href="/styles.css" />\n'
+        f'LIVE BACKEND API SCRIPT: <script src="/api.js"></script>\n'
+        f'BACKEND RESOURCE: /api/{resource} (fields on every record: id, title, category, amount, date, notes, created_at)\n'
+        f'NUMERIC FIELD MEANING: {value_label or "non-numeric (pass amount: 0 when creating items and do NOT show a Total Value / Amount box in the UI)"}\n'
+        "LIVE API CLIENT (already loaded via /api.js):\n"
+        "  - await window.AppApi.list({ category, q })\n"
+        "  - await window.AppApi.create({ title, category, amount, date, notes })\n"
+        "  - await window.AppApi.update(id, { title, category, amount, date, notes })\n"
+        "  - await window.AppApi.remove(id)\n"
+        "  - await window.AppApi.stats()\n\n"
+        "CRITICAL DESIGN RULES:\n"
+        "- Design a genuinely bespoke, domain-authentic UI for THIS exact page and request (e.g. Portfolio -> hero bio, skills, project showcase cards, contact form; Study App -> course cards, study notes, progress; Recipe App -> recipe cards, ingredients, meal planner; Expense Dashboard -> category spending bars, budget summary, transaction ledger).\n"
+        "- NEVER render generic 'Total Value: 0.00' or 'Amount / value' inputs if the domain is non-numeric (like a portfolio, blog, chat, or notes app).\n"
+        "- Load live data from window.AppApi on page load and persist user actions via window.AppApi.create/update/remove.\n"
+        "- Guard all forms with event.preventDefault(). No external CDN links. No TODO placeholders.\n"
+        "- Return ONLY the complete HTML document starting with <!DOCTYPE html> and ending with </html>."
+    )
+    try:
+        raw = ollama_caller(
+            model=model_used,
+            prompt=prompt,
+            json_mode=False,
+            max_tokens=4096,
+            temperature=0.25,
+        )
+        html = _strip_code_fences(raw)
+        low = html.lower()
+        if len(html) >= 400 and ("<!doctype html" in low or "<html" in low) and "</html>" in low:
+            if "/styles.css" not in html and "</head>" in low:
+                html = re.sub(r"</head>", '  <link rel="stylesheet" href="/styles.css" />\n</head>', html, count=1, flags=re.IGNORECASE)
+            if "/api.js" not in html and "</body>" in low:
+                html = re.sub(r"</body>", '  <script src="/api.js"></script>\n</body>', html, count=1, flags=re.IGNORECASE)
+            return html + "\n"
+    except Exception:  # noqa: BLE001, S110
+        pass
+    return _generate_page_html(plan, project_name, objective, page)
+
+
 def synthesize_fullstack_workspace(
     root: Path,
     objective: str,
@@ -831,40 +1025,28 @@ def synthesize_fullstack_workspace(
     ollama_caller: Callable[..., str] | None = None,
     on_progress: Callable[[str], None] | None = None,
 ) -> tuple[dict[str, str], dict[str, Any]]:
-    """Synthesize a complete multi-page FastAPI + SQLite + Frontend + TestClient workspace."""
+    """Synthesize a complete multi-page FastAPI + SQLite + Bespoke AI Frontend + TestClient workspace."""
     plan = build_dynamic_fullstack_plan(objective, project_name, model_used)
     root.mkdir(parents=True, exist_ok=True)
     for sub in ("backend", "frontend", "frontend/pages", "data", "tests"):
         (root / sub).mkdir(parents=True, exist_ok=True)
 
-    if on_progress:
-        on_progress(f"Synthesizing FastAPI backend (models.py, database.py, server.py) with {model_used}")
-
-    # Optional LLM enrichment of seed items tailored specifically to the user's objective
+    # 1. Dynamic LLM domain & multi-page architecture planning for ANY objective
     if ollama_caller is not None:
-        try:
-            seed_prompt = (
-                f"Generate 4 realistic JSON seed items for '{objective}' ({project_name}). "
-                'Return ONLY a JSON object: {"items": [{"title": str, "category": str, "amount": float, "date": "2026-12-01", "notes": str}]}.'
-            )
-            raw = ollama_caller(model=model_used, prompt=seed_prompt, json_mode=True, max_tokens=1024, temperature=0.2)
-            parsed = json.loads(raw)
-            if isinstance(parsed, dict) and isinstance(parsed.get("items"), list):
-                valid = [
-                    {
-                        "title": str(x["title"])[:120],
-                        "category": str(x.get("category") or "General")[:40],
-                        "amount": max(0.0, float(x.get("amount", 0))),
-                        "date": str(x.get("date") or "2026-12-01")[:16],
-                        "notes": str(x.get("notes") or "")[:180],
-                    }
-                    for x in parsed["items"][:6]
-                    if isinstance(x, dict) and x.get("title")
-                ]
-                if valid:
-                    plan["seed"] = valid
-        except Exception:  # noqa: BLE001, S110
-            pass
+        if on_progress:
+            on_progress(f"Designing bespoke multi-page architecture & schema with {model_used}")
+        _enrich_plan_with_llm(plan, objective, project_name, model_used, ollama_caller)
+
+    if on_progress:
+        on_progress(f"Generating FastAPI backend (models.py, database.py, server.py) for /api/{plan['resource']}")
+
+    # 2. Bespoke LLM stylesheet + per-page HTML5 synthesis wired to window.AppApi
+    if ollama_caller is not None:
+        if on_progress:
+            on_progress(f"Synthesizing bespoke frontend/styles.css with {model_used}")
+        styles_css = _synthesize_bespoke_styles_css(plan, project_name, objective, model_used, ollama_caller)
+    else:
+        styles_css = _generate_frontend_styles_css()
 
     files: dict[str, str] = {
         "backend/__init__.py": '"""Generated full-stack backend package."""\n',
@@ -873,9 +1055,19 @@ def synthesize_fullstack_workspace(
         "backend/database.py": _generate_backend_database_py(plan, project_name),
         "backend/server.py": _generate_backend_server_py(plan, project_name),
         "frontend/api.js": _generate_frontend_api_js(plan),
-        "frontend/styles.css": _generate_frontend_styles_css(),
+        "frontend/styles.css": styles_css,
         "tests/test_api.py": _generate_test_api_py(plan),
     }
+
+    for pg in plan["pages"]:
+        if ollama_caller is not None:
+            if on_progress:
+                on_progress(f"Synthesizing bespoke {pg['file']} ({pg['title']}) with {model_used}")
+            files[pg["file"]] = _synthesize_bespoke_page_html(
+                plan, project_name, objective, pg, model_used, ollama_caller,
+            )
+        else:
+            files[pg["file"]] = _generate_page_html(plan, project_name, objective, pg)
 
     first_page = plan["pages"][0]["slug"]
     files["frontend/index.html"] = (
@@ -884,10 +1076,8 @@ def synthesize_fullstack_workspace(
         f"<title>{project_name}</title></head>"
         f'<body><p>Opening <a href="/pages/{first_page}.html">{project_name}</a>…</p></body></html>\n'
     )
-    # Mirror index.html at root so legacy preview checks also resolve cleanly
-    files["index.html"] = _generate_page_html(plan, project_name, objective, plan["pages"][0])
-    for pg in plan["pages"]:
-        files[pg["file"]] = _generate_page_html(plan, project_name, objective, pg)
+    # Mirror first bespoke page at root index.html so static preview checks also resolve cleanly
+    files["index.html"] = files[plan["pages"][0]["file"]]
 
     if on_progress:
         on_progress(f"Writing architecture.json & README.md for {project_name}")

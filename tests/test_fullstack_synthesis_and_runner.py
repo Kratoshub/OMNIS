@@ -156,3 +156,55 @@ def test_fullstack_expense_dashboard_synthesis_live_runner_and_cross_page_sync(
             synced_after = next(p for p in projects_after if p["id"] == project_id)
             assert synced_after["live_app_running"] is False
             assert synced_after["live_app_url"] is None
+
+
+def test_bespoke_llm_synthesis_adapts_to_arbitrary_domain(tmp_path: Path) -> None:
+    """Any arbitrary project (e.g. Recipe Manager) gets bespoke pages, schema, CSS, and passing CRUD tests."""
+    from app.cognition.fullstack_synthesis import (
+        run_fullstack_validation_suite,
+        synthesize_fullstack_workspace,
+    )
+
+    def fake_llm(*, model: str, prompt: str, json_mode: bool = False, **kwargs) -> str:
+        if json_mode:
+            return json.dumps({
+                "resource": "recipes",
+                "singular": "recipe",
+                "generation_type": "Full Stack Application",
+                "value_label": "Prep Minutes",
+                "pages": [
+                    {"slug": "recipes", "title": "Recipe Book", "purpose": "Browse and add recipes"},
+                    {"slug": "meal-plan", "title": "Meal Planner", "purpose": "Weekly meal schedule"},
+                    {"slug": "shopping", "title": "Shopping List", "purpose": "Ingredients checklist"},
+                ],
+                "items": [
+                    {"title": "Garlic Herb Pasta", "category": "Dinner", "amount": 25.0, "date": "2026-12-01", "notes": "Fresh basil & olive oil"},
+                ],
+            })
+        if "CSS3 stylesheet" in prompt:
+            return ":root { --culinary-bg: #18120e; --accent: #f59e0b; }\nbody { background: var(--culinary-bg); color: #fff8f0; font-family: Georgia, serif; margin: 0; padding: 24px; }\n.recipe-card { background: #261d17; border-radius: 14px; padding: 20px; border: 1px solid #443328; }\n" * 2
+        return (
+            "<!DOCTYPE html><html lang='en'><head><meta charset='UTF-8'><title>Bespoke Culinary Page</title>"
+            "<link rel='stylesheet' href='/styles.css' /></head><body><header><nav>"
+            "<a href='/pages/recipes.html'>Recipe Book</a><a href='/pages/meal-plan.html'>Meal Planner</a>"
+            "<a href='/pages/shopping.html'>Shopping List</a></nav></header><main class='culinary-shell'>"
+            "<h1>Culinary Recipe Workspace</h1><section id='recipe-cards' class='recipe-card'>"
+            "<p>Bespoke recipe layout wired to window.AppApi with ingredients and prep times.</p></section></main>"
+            "<script src='/api.js'></script><script>window.AppApi.list();</script></body></html>"
+        )
+
+    files, arch = synthesize_fullstack_workspace(
+        tmp_path,
+        "Build a personal recipe manager with weekly meal planner",
+        "Culinary Recipe Manager",
+        model_used="qwen2.5-coder:14b",
+        ollama_caller=fake_llm,
+    )
+    assert arch["resource"] == "recipes"
+    assert [p["slug"] for p in arch["pages"]] == ["recipes", "meal-plan", "shopping"]
+    assert "culinary-bg" in files["frontend/styles.css"]
+    assert "Culinary Recipe Workspace" in files["frontend/pages/recipes.html"]
+    assert "Total Value" not in files["frontend/pages/recipes.html"]
+
+    val = run_fullstack_validation_suite(tmp_path)
+    assert val["all_passed"] is True, val
