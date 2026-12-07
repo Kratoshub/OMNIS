@@ -31,7 +31,7 @@ def test_model_prioritization_prefers_14b_over_7b_and_scales_token_budget() -> N
     ranked_arch = OmnisProjectSynthesisEngine.rank_coding_models(
         installed, role="architect", allow_14b=True, allow_32b=False,
     )
-    assert ranked_arch[0] == "deepseek-r1:14b"
+    assert ranked_arch[0] == "qwen2.5-coder:14b"
 
     # Low-RAM hardware automatically demotes 14B in favor of 7B
     ranked_low_ram = OmnisProjectSynthesisEngine.rank_coding_models(

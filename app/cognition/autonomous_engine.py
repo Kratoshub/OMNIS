@@ -431,6 +431,15 @@ class AutonomousExecutionEngine:
                             loaded.get("provenance_notice")
                             or "Generated in Offline Scaffold Mode (deterministic local template)."
                         )
+                elif str(wf.get("state") or "") == "RUNNING" and self._synthesis is not None and self._synthesis.has_coding_model(force_refresh=False):
+                    # Workflow is actively running AI synthesis before architecture.json is written
+                    generation_mode = "ai_synthesis"
+                    ai_synthesis_active = True
+                    provenance_notice = ""
+                    fs_planned = should_build_fullstack(str(wf.get("objective") or ""), _detect_domain_archetype(str(wf.get("objective") or "")))
+                    generation_type = "Full Stack Application" if fs_planned else "Interactive Web Application"
+                    architecture_summary = "Frontend + Backend + Database (Synthesizing…)" if fs_planned else "Frontend + Domain Engine (Synthesizing…)"
+                    model_used = str(wf.get("active_model") or self._synthesis.select_live_model("coder"))
                 index_file = proot / "index.html"
                 if index_file.exists():
                     live_preview_url = f"/system/projects/{proj.id}/preview/index.html"
@@ -765,13 +774,34 @@ class AutonomousExecutionEngine:
 
         if run_async:
             threading.Thread(
-                target=self._run_loop,
+                target=self._run_loop_safe,
                 args=(wf, inject_self_healing_demo, None, use_live_synthesis),
                 daemon=True,
             ).start()
             return self._enrich_display_fields(wf)
 
-        return self._run_loop(wf, inject_self_healing_demo, on_progress, use_live_synthesis)
+        return self._run_loop_safe(wf, inject_self_healing_demo, on_progress, use_live_synthesis)
+
+    def _run_loop_safe(
+        self,
+        wf: dict[str, Any],
+        inject_self_healing_demo: bool,
+        on_progress: Callable[[str], None] | None,
+        use_live_synthesis: bool = False,
+    ) -> dict[str, Any]:
+        try:
+            return self._run_loop(wf, inject_self_healing_demo, on_progress, use_live_synthesis)
+        except Exception as exc:  # noqa: BLE001
+            wf["state"] = "FAILED"
+            wf["blocker_reason"] = f"Workflow failed during {wf.get('current_stage', 'Execution')}: {exc}"
+            wf["remaining_seconds"] = 0.0
+            self._push_proactive_status(
+                wf,
+                f"Execution failed in {wf.get('current_stage', 'Execution')}: {exc}",
+                severity="error",
+                notify_hub=True,
+            )
+            return self._save_and_broadcast(wf)
 
     def _run_loop(
         self,

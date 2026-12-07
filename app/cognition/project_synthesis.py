@@ -333,14 +333,14 @@ class OmnisProjectSynthesisEngine:
                 return (40, low)
 
             if role == "architect":
-                if "deepseek-r1" in low and is_14b:
-                    return (98, low)
                 if "qwen2.5-coder" in low and is_32b:
-                    return (96, low)
+                    return (99, low)
                 if "qwen2.5-coder" in low and is_14b:
-                    return (95, low)
+                    return (97, low)
                 if "codestral" in low or "devstral" in low:
-                    return (90, low)
+                    return (92, low)
+                if "deepseek-r1" in low and is_14b:
+                    return (88, low)
                 if "qwen2.5-coder" in low and ":7b" in low:
                     return (82, low)
                 if cls.is_coding_model(low):
@@ -498,7 +498,7 @@ CRITICAL:
 - Do NOT include SaaS pricing tiers or annual billing unless explicitly requested."""
 
         raw = self._call_ollama(
-            model=model, prompt=prompt, json_mode=True, max_tokens=1100, temperature=0.12,
+            model=model, prompt=prompt, json_mode=True, max_tokens=2400, temperature=0.12,
         )
         parsed = _extract_json_object(raw)
         return self._normalize_blueprint(parsed, objective, project_name, archetype, default_js, allow_saas_terms, model)
