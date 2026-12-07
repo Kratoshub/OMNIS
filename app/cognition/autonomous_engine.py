@@ -1317,8 +1317,7 @@ class AutonomousExecutionEngine:
             wf["stages"][4]["status"] = "completed"
             completed_stages.update({"Testing", "Repair"})
 
-        # Check deadline breach automatically if actual elapsed exceeded initial ETA
-        self._auto_check_elapsed_breach(wf)
+        # Live stopwatch mode: do not emit artificial ETA breach notifications.
 
         # --- STAGE 6: FINAL VERIFICATION (100%) ---
         t5 = time.perf_counter()

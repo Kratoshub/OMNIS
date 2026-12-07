@@ -745,10 +745,17 @@ REQUIREMENTS:
         if on_progress:
             on_progress(f"Synthesizing {entry_js} interactive logic with {coder_model}...")
         game_specific = (
-            """- Implement a complete playable HTML5 Canvas animation loop using `requestAnimationFrame`.
-- Draw an initial frame IMMEDIATELY on page load so the canvas shows bricks/paddle/ball/HUD right away before and during gameplay.
-- Support both keyboard (ArrowLeft/ArrowRight or A/D or Space) AND mouse/button controls (Start, Pause/Reset).
-- Implement real collision physics, score updates, level/win/game-over state, and smooth animations."""
+            """- Implement a complete, genuinely playable HTML5 Canvas game with a smooth delta-time `requestAnimationFrame` loop.
+- CONTINUOUS REAL-TIME MOTION IS MANDATORY when running:
+  * For racing/driving games: render a multi-lane scrolling asphalt road with animated dashed lane dividers, roadside curbs, a detailed player car (body, windshield, headlights, tail lights), continuously spawning & downward-scrolling rival traffic cars and boost/checkpoint pickups, live speed/km/h ramp, smooth steering, and crash/game-over detection.
+  * For snake/grid/3D-perspective games: continuously advance the snake/player along the grid/world, spawn food/targets, grow on collection, and detect wall/self collision.
+  * For shooter/arcade/brick-breaker games: continuously move projectiles, enemies, or balls with real velocity, bounce/hit physics, and progressive waves/levels.
+- Draw a vivid initial frame IMMEDIATELY on page load with a clear 'Press Start or Space to Play' canvas banner, and render a clear 'Game Over — Press Reset or Space' overlay on collision.
+- KEYBOARD & BUTTON CONTROLS (MANDATORY):
+  * ALWAYS normalize `const key = event.key.toLowerCase()` so BOTH lowercase (`a`,`d`,`w`,`s`) AND arrow keys (`arrowleft`,`arrowright`,`arrowup`,`arrowdown`) work smoothly!
+  * Call `event.preventDefault()` for arrow keys and Space (`' '`) so the browser page never scrolls while playing.
+  * Clicking the Start button OR pressing Space/Enter MUST immediately start/resume gameplay (and restart after Game Over).
+- Render crisp, high-contrast Canvas 2D visuals (never invisible black text on dark canvas — always use bright white/cyan `#f8fafc` HUD text, glowing accents, and particle bursts on score/crash)."""
             if needs_canvas
             else """- Implement complete interactive state management, event listeners, dynamic DOM rendering, and `localStorage` persistence.
 - Seed 3–4 realistic domain-specific initial items on first load if storage is empty so the app looks alive immediately."""
@@ -774,7 +781,7 @@ CRITICAL ENGINEERING RULES:
 - Output ONLY raw valid JavaScript code."""
 
         entry_js_code = _sanitize_browser_js(_strip_think_and_fences(
-            self._call_ollama(model=coder_model, prompt=js_prompt, max_tokens=2600, temperature=0.15)
+            self._call_ollama(model=coder_model, prompt=js_prompt, max_tokens=4096, temperature=0.18)
         ))
 
         # 4. Generate pure Python domain engine (domain_engine.py)

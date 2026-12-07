@@ -928,6 +928,116 @@ def _enrich_plan_with_llm(
         pass
 
 
+_SEMANTIC_BASE_CSS = """/* OMNIS Semantic Base Layer — guarantees crisp layout even for pure semantic HTML */
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; min-height: 100vh; }
+body {
+  font-family: Inter, 'Segoe UI', system-ui, -apple-system, sans-serif;
+  line-height: 1.6;
+  background: #0b1322;
+  color: #e8eef8;
+  -webkit-font-smoothing: antialiased;
+}
+header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: rgba(11, 19, 34, 0.92);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+  padding: 0 24px;
+}
+header nav, nav {
+  max-width: 1120px;
+  margin: 0 auto;
+  min-height: 60px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+nav ul {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  flex-wrap: wrap;
+}
+nav li { list-style: none; margin: 0; padding: 0; }
+nav a {
+  color: #cbd5e1;
+  text-decoration: none;
+  padding: 8px 14px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  transition: background 0.18s ease, color 0.18s ease;
+}
+nav a:hover, nav a.active { background: rgba(99, 102, 241, 0.2); color: #ffffff; }
+main {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 32px 24px 64px;
+  display: grid;
+  gap: 24px;
+}
+section, article {
+  background: rgba(17, 27, 46, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 14px;
+  padding: 24px;
+}
+h1 { font-size: clamp(1.75rem, 3vw, 2.35rem); line-height: 1.2; margin: 0 0 10px; }
+h2 { font-size: 1.35rem; margin: 0 0 12px; }
+h3 { font-size: 1.08rem; margin: 0 0 8px; }
+p { margin: 0 0 10px; }
+[class*="list"], [class*="grid"] {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 16px;
+  margin-top: 14px;
+}
+[class*="card"] {
+  background: rgba(24, 37, 61, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  border-radius: 12px;
+  padding: 18px;
+  transition: transform 0.18s ease, border-color 0.18s ease;
+}
+[class*="card"]:hover { transform: translateY(-2px); border-color: rgba(99, 102, 241, 0.45); }
+form { display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0; align-items: center; }
+input, select, textarea {
+  background: rgba(9, 16, 29, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  border-radius: 8px;
+  color: inherit;
+  padding: 10px 12px;
+  font-size: 14px;
+  font-family: inherit;
+}
+textarea { width: 100%; min-height: 84px; }
+button, [class*="btn"] {
+  background: #6366f1;
+  color: #ffffff;
+  border: 0;
+  border-radius: 8px;
+  padding: 10px 16px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+button:hover, [class*="btn"]:hover { opacity: 0.92; }
+table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 14px; }
+th, td { padding: 11px 10px; border-bottom: 1px solid rgba(148, 163, 184, 0.16); text-align: left; }
+th { font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; opacity: 0.75; }
+footer { max-width: 1120px; margin: 0 auto; padding: 20px 24px 40px; text-align: center; opacity: 0.7; font-size: 13px; }
+"""
+
+
 def _synthesize_bespoke_styles_css(
     plan: dict[str, Any],
     project_name: str,
@@ -942,6 +1052,7 @@ def _synthesize_bespoke_styles_css(
         f'PAGES: {", ".join(p["title"] for p in plan["pages"])}\n'
         "Requirements:\n"
         "- Craft a visual palette, typography, card system, navigation bar, buttons, forms, and layout tailored specifically to this domain (do NOT copy a generic admin table look).\n"
+        "- Style BOTH semantic elements (`body`, `header`, `nav`, `nav ul`, `nav a`, `main`, `section`, `button`, `input`) AND your custom domain classes so nothing ever renders unstyled.\n"
         "- High WCAG contrast, modern spacing, subtle hover transitions, mobile-responsive grid.\n"
         "- Return ONLY raw CSS (no markdown fences, no explanations)."
     )
@@ -955,7 +1066,7 @@ def _synthesize_bespoke_styles_css(
         )
         css = _strip_code_fences(raw)
         if len(css) >= 300 and "{" in css and "}" in css and "<html" not in css.lower():
-            return css + "\n"
+            return _SEMANTIC_BASE_CSS + "\n/* Bespoke Domain Theme */\n" + css + "\n"
     except Exception:  # noqa: BLE001, S110
         pass
     return _generate_frontend_styles_css()
@@ -968,17 +1079,21 @@ def _synthesize_bespoke_page_html(
     page: dict[str, str],
     model_used: str,
     ollama_caller: Callable[..., str],
+    styles_css: str = "",
 ) -> str:
     """Have the coding model write a genuinely bespoke interactive HTML5 page wired to window.AppApi."""
     nav_spec = ", ".join(f'{p["title"]} -> /pages/{p["slug"]}.html' for p in plan["pages"])
     value_label = plan.get("value_label", "")
     resource = plan["resource"]
+    css_classes = sorted(set(re.findall(r"\.([a-zA-Z][a-zA-Z0-9_-]{1,32})\s*[{,:]", styles_css)))[:24]
+    css_hint = f"AVAILABLE CSS CLASSES IN /styles.css: {', '.join('.' + c for c in css_classes)}\n" if css_classes else ""
     prompt = (
         f'Build a complete, bespoke, interactive HTML5 page for "{project_name}".\n'
         f'USER REQUEST: "{objective}"\n'
         f'CURRENT PAGE: {page["title"]} (slug: {page["slug"]}, purpose: {page.get("purpose", page["title"])})\n'
         f'TOP NAVIGATION LINKS (MUST include exact hrefs): {nav_spec}\n'
-        f'STYLESHEET: <link rel="stylesheet" href="/styles.css" />\n'
+        f'STYLESHEET (MUST include exact tag in <head>): <link rel="stylesheet" href="/styles.css" />\n'
+        f'{css_hint}'
         f'LIVE BACKEND API SCRIPT: <script src="/api.js"></script>\n'
         f'BACKEND RESOURCE: /api/{resource} (fields on every record: id, title, category, amount, date, notes, created_at)\n'
         f'NUMERIC FIELD MEANING: {value_label or "non-numeric (pass amount: 0 when creating items and do NOT show a Total Value / Amount box in the UI)"}\n'
@@ -990,6 +1105,7 @@ def _synthesize_bespoke_page_html(
         "  - await window.AppApi.stats()\n\n"
         "CRITICAL DESIGN RULES:\n"
         "- Design a genuinely bespoke, domain-authentic UI for THIS exact page and request (e.g. Portfolio -> hero bio, skills, project showcase cards, contact form; Study App -> course cards, study notes, progress; Recipe App -> recipe cards, ingredients, meal planner; Expense Dashboard -> category spending bars, budget summary, transaction ledger).\n"
+        "- Apply the CSS classes from /styles.css above (navbar, cards, buttons, forms, grid) so the page renders with polished modern styling.\n"
         "- NEVER render generic 'Total Value: 0.00' or 'Amount / value' inputs if the domain is non-numeric (like a portfolio, blog, chat, or notes app).\n"
         "- Load live data from window.AppApi on page load and persist user actions via window.AppApi.create/update/remove.\n"
         "- Guard all forms with event.preventDefault(). No external CDN links. No TODO placeholders.\n"
@@ -1006,9 +1122,12 @@ def _synthesize_bespoke_page_html(
         html = _strip_code_fences(raw)
         low = html.lower()
         if len(html) >= 400 and ("<!doctype html" in low or "<html" in low) and "</html>" in low:
-            if "/styles.css" not in html and "</head>" in low:
+            # Normalize relative asset paths so /pages/*.html always loads /styles.css and /api.js
+            html = re.sub(r'href=["\'](?:\.\./|\./)?styles\.css["\']', 'href="/styles.css"', html, flags=re.IGNORECASE)
+            html = re.sub(r'src=["\'](?:\.\./|\./)?api\.js["\']', 'src="/api.js"', html, flags=re.IGNORECASE)
+            if "/styles.css" not in html and "</head>" in html.lower():
                 html = re.sub(r"</head>", '  <link rel="stylesheet" href="/styles.css" />\n</head>', html, count=1, flags=re.IGNORECASE)
-            if "/api.js" not in html and "</body>" in low:
+            if "/api.js" not in html and "</body>" in html.lower():
                 html = re.sub(r"</body>", '  <script src="/api.js"></script>\n</body>', html, count=1, flags=re.IGNORECASE)
             return html + "\n"
     except Exception:  # noqa: BLE001, S110
@@ -1064,7 +1183,7 @@ def synthesize_fullstack_workspace(
             if on_progress:
                 on_progress(f"Synthesizing bespoke {pg['file']} ({pg['title']}) with {model_used}")
             files[pg["file"]] = _synthesize_bespoke_page_html(
-                plan, project_name, objective, pg, model_used, ollama_caller,
+                plan, project_name, objective, pg, model_used, ollama_caller, styles_css=styles_css,
             )
         else:
             files[pg["file"]] = _generate_page_html(plan, project_name, objective, pg)
