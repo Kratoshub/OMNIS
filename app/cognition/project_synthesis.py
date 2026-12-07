@@ -417,7 +417,10 @@ class OmnisProjectSynthesisEngine:
         }
         if json_mode:
             payload["format"] = "json"
-        with httpx.Client(timeout=self._timeout) as client:
+        # No artificial read timeout: let local 14B/32B coding models run until finished.
+        # Only bound connect/write/pool so an offline daemon fails fast.
+        timeout = httpx.Timeout(connect=10.0, read=None, write=30.0, pool=10.0)
+        with httpx.Client(timeout=timeout) as client:
             resp = client.post(f"{self._base_url}/api/generate", json=payload)
             resp.raise_for_status()
             body = resp.json()

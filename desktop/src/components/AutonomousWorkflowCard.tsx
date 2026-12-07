@@ -36,8 +36,36 @@ export function AutonomousWorkflowCard({
   const errorsDetected = Number(wf.errors_detected ?? 0);
   const errorsFixed = Number(wf.errors_fixed ?? 0);
   const startedDisplay = String(wf.started_display ?? wf.started_at ?? "");
-  const etaDisplay = String(wf.eta_display ?? wf.eta_at ?? "");
-  const timeRemainingDisplay = String(wf.time_remaining_display ?? "Calculating…");
+  const startedAtRaw = typeof wf.started_at === "string" ? wf.started_at : "";
+  const updatedAtRaw = typeof wf.updated_at === "string" ? wf.updated_at : "";
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    if (state !== "RUNNING") return;
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [state]);
+
+  const formatStopwatch = (totalSeconds: number): string => {
+    const secs = Math.max(0, Math.floor(totalSeconds));
+    if (secs < 60) return `${secs}s`;
+    if (secs < 3600) return `${Math.floor(secs / 60)}m ${String(secs % 60).padStart(2, "0")}s`;
+    const hrs = Math.floor(secs / 3600);
+    const mins = Math.floor((secs % 3600) / 60);
+    return `${hrs}h ${String(mins).padStart(2, "0")}m ${String(secs % 60).padStart(2, "0")}s`;
+  };
+
+  const workedForDisplay = (() => {
+    const startMs = startedAtRaw ? Date.parse(startedAtRaw) : Number.NaN;
+    if (!Number.isNaN(startMs)) {
+      const endMs = state === "RUNNING"
+        ? nowMs
+        : (updatedAtRaw && !Number.isNaN(Date.parse(updatedAtRaw)) ? Date.parse(updatedAtRaw) : nowMs);
+      return formatStopwatch((endMs - startMs) / 1000);
+    }
+    if (typeof wf.worked_for_display === "string" && wf.worked_for_display) return wf.worked_for_display;
+    return "0s";
+  })();
   const deadlineBreached = Boolean(wf.deadline_breached);
   const blockerReason = wf.blocker_reason ? String(wf.blocker_reason) : "";
 
@@ -249,7 +277,7 @@ export function AutonomousWorkflowCard({
         <div className="awf-breach-banner" role="alert">
           <strong>Workflow exceeded estimated completion time.</strong>
           <span>
-            Current status: {currentStage} ({progress}%) · Blocker: {blockerReason || "Extended verification"} · New ETA: {etaDisplay} ({timeRemainingDisplay})
+            Current status: {currentStage} ({progress}%) · Blocker: {blockerReason || "Extended verification"} · Worked for: {workedForDisplay}
           </span>
         </div>
       )}
@@ -277,10 +305,11 @@ export function AutonomousWorkflowCard({
         </div>
       </div>
 
-      <div className="awf-eta-strip" aria-label="ETA telemetry">
+      <div className="awf-eta-strip" aria-label="Workflow stopwatch">
         <span>Started: <b>{startedDisplay}</b></span>
-        <span>ETA: <b>{etaDisplay}</b></span>
-        <span>Time Remaining: <b>{timeRemainingDisplay}</b></span>
+        <span data-testid="workflow-worked-for">
+          Worked for: <b>{workedForDisplay}</b>{state === "COMPLETED" ? " (Completed)" : state === "RUNNING" ? " · running…" : ""}
+        </span>
         <div className="awf-controls">
           {state === "RUNNING" && (
             <button type="button" className="secondary-button" disabled={!!busyAction} onClick={() => void runControl("pause")}>

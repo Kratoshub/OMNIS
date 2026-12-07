@@ -431,14 +431,14 @@ class AutonomousExecutionEngine:
                             loaded.get("provenance_notice")
                             or "Generated in Offline Scaffold Mode (deterministic local template)."
                         )
-                elif str(wf.get("state") or "") == "RUNNING" and self._synthesis is not None and self._synthesis.has_coding_model(force_refresh=False):
-                    # Workflow is actively running AI synthesis before architecture.json is written
+                elif self._synthesis is not None and self._synthesis.has_coding_model(force_refresh=False) and str(wf.get("active_model") or ""):
+                    # Workflow used AI synthesis before architecture.json was written (running/paused/failed)
                     generation_mode = "ai_synthesis"
                     ai_synthesis_active = True
                     provenance_notice = ""
                     fs_planned = should_build_fullstack(str(wf.get("objective") or ""), _detect_domain_archetype(str(wf.get("objective") or "")))
                     generation_type = "Full Stack Application" if fs_planned else "Interactive Web Application"
-                    architecture_summary = "Frontend + Backend + Database (Synthesizing…)" if fs_planned else "Frontend + Domain Engine (Synthesizing…)"
+                    architecture_summary = "Frontend + Backend + Database" if fs_planned else "Frontend + Domain Engine"
                     model_used = str(wf.get("active_model") or self._synthesis.select_live_model("coder"))
                 index_file = proot / "index.html"
                 if index_file.exists():
@@ -468,6 +468,25 @@ class AutonomousExecutionEngine:
             except Exception:  # noqa: BLE001, S110
                 pass
 
+        end_dt = datetime.now(UTC)
+        if str(wf.get("state") or "") != "RUNNING" and wf.get("updated_at"):
+            try:
+                end_dt = datetime.fromisoformat(str(wf["updated_at"]))
+                if end_dt.tzinfo is None:
+                    end_dt = end_dt.replace(tzinfo=UTC)
+            except ValueError:
+                end_dt = datetime.now(UTC)
+        elapsed_seconds = max(0, int((end_dt - started_dt).total_seconds())) if started_dt else 0
+        if elapsed_seconds < 60:
+            worked_for_display = f"{elapsed_seconds}s"
+        elif elapsed_seconds < 3600:
+            worked_for_display = f"{elapsed_seconds // 60}m {elapsed_seconds % 60:02d}s"
+        else:
+            hrs = elapsed_seconds // 3600
+            mins = (elapsed_seconds % 3600) // 60
+            secs = elapsed_seconds % 60
+            worked_for_display = f"{hrs}h {mins:02d}m {secs:02d}s"
+
         return {
             **wf,
             "project_name": resolved_project_name or wf.get("subject"),
@@ -492,6 +511,8 @@ class AutonomousExecutionEngine:
             "started_display": _fmt_hhmm(started_dt),
             "eta_display": _fmt_hhmm(eta_dt),
             "time_remaining_display": _fmt_remaining(float(wf.get("remaining_seconds", 0.0)), str(wf.get("state", ""))),
+            "elapsed_seconds": elapsed_seconds,
+            "worked_for_display": worked_for_display,
         }
 
     def _save_and_broadcast(
@@ -1640,7 +1661,7 @@ class AutonomousExecutionEngine:
             f"- **Stage Progression**: `Planning (10%)` → `Architecture (20%)` → `Code Generation (45%)` → `Testing (70%)` → `Repair (85%)` → `Verification ({wf['progress_percent']}%)`",
             f"- **Multi-Model Orchestration**: {' · '.join(models_used)}",
             f"- **Validation & Self-Healing**: {gate_badges} · Errors detected: **{wf['errors_detected']}**, Auto-repaired: **{wf['errors_fixed']}** (`{wf['success_rate']}%` pass rate)",
-            f"- **Tasks & ETA**: **{wf['tasks_complete']}/{wf['tasks_complete'] + wf['tasks_remaining']}** tasks complete · Started `{wf.get('started_display')}` · `{wf.get('time_remaining_display')}`",
+            f"- **Tasks & Duration**: **{wf['tasks_complete']}/{wf['tasks_complete'] + wf['tasks_remaining']}** tasks complete · Started `{wf.get('started_display')}` · Worked for `{wf.get('worked_for_display') or '0s'}`",
         ])
         if wf.get("live_preview_url"):
             lines.append(f"- **Live Runnable App**: Ready at `{wf['live_preview_url']}` (click **Open Live App** below)")
