@@ -405,29 +405,47 @@ class OmnisProjectSynthesisEngine:
         max_tokens: int = 4096,
         temperature: float = 0.15,
     ) -> str:
-        payload: dict[str, Any] = {
-            "model": model,
-            "prompt": prompt,
-            "system": system,
-            "stream": False,
-            "options": {
-                "num_predict": max_tokens,
-                "temperature": temperature,
-            },
-        }
-        if json_mode:
-            payload["format"] = "json"
-        # No artificial read timeout: let local 14B/32B coding models run until finished.
-        # Only bound connect/write/pool so an offline daemon fails fast.
+        import time as _time
+
+        # Build resilient model fallback order: requested model -> retry once -> next smaller coding model
+        installed = [m for m in self.available_models() if not self.is_embedding_model(m)]
+        fallbacks = [m for m in installed if m != model and (self.is_coding_model(m) or self.is_reasoning_model(m))]
+        # Prefer 7b/smaller fallback first if 14b/32b hit a VRAM 500 error
+        fallbacks.sort(key=lambda m: (0 if ":7b" in m.lower() or ":8b" in m.lower() else 1, m))
+        candidates = [model, model, *fallbacks[:2]]
+
         timeout = httpx.Timeout(connect=10.0, read=None, write=30.0, pool=10.0)
-        with httpx.Client(timeout=timeout) as client:
-            resp = client.post(f"{self._base_url}/api/generate", json=payload)
-            resp.raise_for_status()
-            body = resp.json()
-        text = body.get("response")
-        if not isinstance(text, str) or not text.strip():
-            raise RuntimeError(f"Empty generation response from {model}")
-        return text
+        last_exc: Exception | None = None
+        for idx, candidate in enumerate(candidates):
+            payload: dict[str, Any] = {
+                "model": candidate,
+                "prompt": prompt,
+                "system": system,
+                "stream": False,
+                "options": {
+                    "num_predict": max_tokens,
+                    "temperature": temperature,
+                },
+            }
+            if json_mode:
+                payload["format"] = "json"
+            try:
+                with httpx.Client(timeout=timeout) as client:
+                    resp = client.post(f"{self._base_url}/api/generate", json=payload)
+                    resp.raise_for_status()
+                    body = resp.json()
+                text = body.get("response")
+                if not isinstance(text, str) or not text.strip():
+                    raise RuntimeError(f"Empty generation response from {candidate}")
+                return text
+            except (httpx.HTTPError, OSError, RuntimeError) as exc:
+                last_exc = exc
+                if idx == 0:
+                    _time.sleep(1.2)
+                continue
+        if last_exc is not None:
+            raise last_exc
+        raise RuntimeError(f"Ollama generation failed for {model}")
 
     # =========================================================================
     # STAGES 1, 2, 3: OBJECTIVE -> ARCHITECTURE -> INTERFACE CONTRACT & MANIFEST

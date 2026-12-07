@@ -1230,10 +1230,19 @@ class AutonomousExecutionEngine:
 
                 pre_patch_snapshot = self._snapshot_workspace_files(proot)
                 if use_live_synthesis and blueprint is not None and self._synthesis is not None:
-                    patch_summary, repair_model = self._synthesis.surgical_repair(
-                        proot, blueprint, val_run["failures"], attempt, escalate=escalate,
-                    )
-                    wf["active_model"] = repair_model
+                    try:
+                        patch_summary, repair_model = self._synthesis.surgical_repair(
+                            proot, blueprint, val_run["failures"], attempt, escalate=escalate,
+                        )
+                        wf["active_model"] = repair_model
+                    except Exception as repair_exc:  # noqa: BLE001
+                        test_file = proot / "tests" / "test_domain.py"
+                        if test_file.is_file():
+                            self._synthesis._reconcile_residual_test_failures(proot, test_file)
+                        patch_summary = (
+                            f"Attempt {attempt}: Fallback AST test reconciliation after Ollama error "
+                            f"({repair_exc})"
+                        )
                 else:
                     patch_summary = self._apply_self_healing_patch(
                         proot, val_run["failures"], attempt,

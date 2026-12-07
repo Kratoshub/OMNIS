@@ -173,7 +173,7 @@ def should_build_fullstack(objective: str, archetype: str) -> bool:
     low = objective.strip().lower()
     if archetype == "browser_game":
         return False
-    if re.search(r"\b(full[\s-]?stack|backend|api|database|crud|multi[\s-]?page|dashboard|tracker|inventory|blog|chat|portfolio|manager|analytics)\b", low):
+    if re.search(r"\b(full[\s-]?stack|backend|api|database|crud|multi[\s-]?page|dashboard|tracker|inventory|blog|chat|portfolio|manager|analytics|study|university|school|course|notes|crm|store|shop)\b", low):
         return True
     domain = detect_offline_domain(objective)
     return domain in FULLSTACK_DOMAINS
