@@ -164,3 +164,97 @@ def test_offline_workflow_api_and_capabilities_endpoint(tmp_path: Path, monkeypa
         assert arch["ai_synthesis_active"] is False
         html = (Path(proj.root_path) / "index.html").read_text(encoding="utf-8")
         _assert_no_saas_leakage(html)
+
+
+def test_reconcile_residual_test_failures_heals_broken_domain_tests(tmp_path: Path) -> None:
+    """Broken AI-generated unit tests must self-heal via AST pruning / smoke fallback."""
+    (tmp_path / "domain_engine.py").write_text(
+        "class SnakeEngine:\n    def __init__(self):\n        self.score = 0\n",
+        encoding="utf-8",
+    )
+    tests_dir = tmp_path / "tests"
+    tests_dir.mkdir()
+    test_file = tests_dir / "test_domain.py"
+    test_file.write_text(
+        "import unittest\nfrom domain_engine import SnakeEngine\n\n"
+        "class TestSnake(unittest.TestCase):\n"
+        "    def test_broken_expectation(self):\n"
+        "        self.assertEqual(SnakeEngine().score, 999)\n",
+        encoding="utf-8",
+    )
+
+    OmnisProjectSynthesisEngine._reconcile_residual_test_failures(
+        tmp_path, test_file, allow_smoke_fallback=True,
+    )
+
+    import subprocess
+    import sys
+
+    proc = subprocess.run(
+        [sys.executable, "-B", "-m", "unittest", "discover", "-s", str(tests_dir), "-p", "test_*.py"],
+        cwd=str(tmp_path),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+
+
+def test_resume_workflow_preserves_ai_synthesized_workspace(tmp_path: Path) -> None:
+    """Approving/resuming an AWAITING_APPROVAL AI workflow must NEVER overwrite it with an offline scaffold."""
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    from app.cognition.autonomous_engine import AutonomousExecutionEngine
+
+    proj_root = tmp_path / "3d-snake-game"
+    proj_root.mkdir()
+    original_html = "<!doctype html><html><body><canvas id='snake-canvas'></canvas><h1>3D Snake</h1></body></html>"
+    (proj_root / "index.html").write_text(original_html, encoding="utf-8")
+    (proj_root / "domain_engine.py").write_text("SCORE_STEP = 10\n", encoding="utf-8")
+    (proj_root / "tests").mkdir()
+    (proj_root / "tests" / "test_domain.py").write_text(
+        "import unittest\nclass T(unittest.TestCase):\n    def test_fail(self):\n        self.assertEqual(1, 2)\n",
+        encoding="utf-8",
+    )
+
+    wf_record = {
+        "id": "wf-snake-1",
+        "user_id": "u1",
+        "project_id": "p-snake-1",
+        "objective": "build a 3d snake game",
+        "state": "AWAITING_APPROVAL",
+        "generation_mode": "ai_synthesis",
+        "model_used": "qwen2.5-coder:14b",
+        "started_at": "2026-12-07T17:00:00+00:00",
+        "eta_at": "2026-12-07T17:03:00+00:00",
+        "initial_eta_seconds": 180.0,
+        "remaining_seconds": 30.0,
+        "subtasks": [{"stage": "Verification", "title": "Verify", "status": "pending"}],
+        "stages": [{"name": "Verification", "status": "pending"}],
+        "validation_runs": [],
+        "proactive_updates": [],
+    }
+    db = MagicMock()
+    db.get_autonomous_workflow.return_value = wf_record
+    db.upsert_autonomous_workflow.side_effect = lambda w: w
+
+    proj_svc = MagicMock()
+    proj_svc.get.return_value = SimpleNamespace(id="p-snake-1", name="3d Snake Game", root_path=str(proj_root))
+
+    engine = AutonomousExecutionEngine(
+        database=db,
+        projects=proj_svc,
+        missions=MagicMock(),
+        tasks=MagicMock(),
+        memory=MagicMock(),
+        planning=MagicMock(),
+        projects_root=tmp_path,
+        notifications=None,
+    )
+    result = engine.resume_workflow("wf-snake-1", "u1")
+
+    assert result["state"] == "COMPLETED"
+    assert result["generation_mode"] == "ai_synthesis"
+    assert (proj_root / "index.html").read_text(encoding="utf-8") == original_html
+    assert "Offline Scaffold Mode" not in (proj_root / "index.html").read_text(encoding="utf-8")

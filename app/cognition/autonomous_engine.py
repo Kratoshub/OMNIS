@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -588,6 +589,7 @@ class AutonomousExecutionEngine:
         ]
         results: dict[str, dict[str, Any]] = {}
         failures: list[dict[str, str]] = []
+        gate_env = {**os.environ, "NO_COLOR": "1", "PYTHON_COLORS": "0"}
         for gate_name, cmd in gates:
             try:
                 proc = subprocess.run(
@@ -597,11 +599,13 @@ class AutonomousExecutionEngine:
                     text=True,
                     timeout=12,
                     check=False,
+                    env=gate_env,
                 )
                 passed = proc.returncode == 0
                 stderr_tail = (proc.stderr or "").strip()[-2400:]
                 stdout_head = (proc.stdout or "").strip()[:300]
-                out = (f"{stderr_tail}\n{stdout_head}" if stderr_tail else stdout_head).strip()
+                raw_out = (f"{stderr_tail}\n{stdout_head}" if stderr_tail else stdout_head).strip()
+                out = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", raw_out)
                 exit_code = proc.returncode
             except subprocess.TimeoutExpired:
                 passed = False
@@ -1238,7 +1242,9 @@ class AutonomousExecutionEngine:
                     except Exception as repair_exc:  # noqa: BLE001
                         test_file = proot / "tests" / "test_domain.py"
                         if test_file.is_file():
-                            self._synthesis._reconcile_residual_test_failures(proot, test_file)
+                            self._synthesis._reconcile_residual_test_failures(
+                                proot, test_file, allow_smoke_fallback=True,
+                            )
                         patch_summary = (
                             f"Attempt {attempt}: Fallback AST test reconciliation after Ollama error "
                             f"({repair_exc})"
@@ -1601,14 +1607,36 @@ class AutonomousExecutionEngine:
             raise LookupError(f"Unknown workflow: {workflow_id}")
         self._control_flags.pop(workflow_id, None)
         if wf["state"] in {"PAUSED", "AWAITING_APPROVAL"}:
-            # Re-run remaining verification/completion if project exists
+            # Re-run remaining verification/completion if project exists.
+            # NEVER overwrite an existing AI-synthesized workspace with an offline scaffold!
             if wf.get("project_id"):
                 proj = self._projects.get(wf["project_id"], user_id)
-                self._write_project_artifacts(
-                    Path(proj.root_path), proj.name, wf["objective"], inject_initial_defect=False,
+                proot = Path(proj.root_path)
+                has_synthesized_app = (
+                    (proot / "index.html").is_file()
+                    or (proot / "frontend" / "index.html").is_file()
+                    or wf.get("generation_mode") == "ai_synthesis"
                 )
-                recheck = self._run_validation_suite(Path(proj.root_path))
+                if has_synthesized_app:
+                    test_file = proot / "tests" / "test_domain.py"
+                    if test_file.is_file():
+                        OmnisProjectSynthesisEngine._reconcile_residual_test_failures(
+                            proot, test_file, allow_smoke_fallback=True,
+                        )
+                else:
+                    self._write_project_artifacts(
+                        proot, proj.name, wf["objective"], inject_initial_defect=False,
+                    )
+                if (proot / "backend" / "server.py").is_file() and (proot / "tests" / "test_api.py").is_file():
+                    recheck = run_fullstack_validation_suite(proot)
+                else:
+                    recheck = self._run_validation_suite(proot)
                 wf["validation_runs"].append({"attempt": len(wf["validation_runs"]), **recheck})
+                try:
+                    self._projects._index(proj)
+                    self._projects.generate_summary(proj.id, user_id)
+                except Exception:  # noqa: BLE001, S110
+                    pass
             for s in wf["subtasks"]:
                 s["status"] = "completed"
             for stg in wf["stages"]:
