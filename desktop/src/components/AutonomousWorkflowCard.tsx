@@ -62,6 +62,49 @@ export function AutonomousWorkflowCard({
   const aiSynthesisActive = generationMode === "ai_synthesis";
   const scaffoldDomain = wf.scaffold_domain ? String(wf.scaffold_domain) : "";
   const provenanceNotice = wf.provenance_notice ? String(wf.provenance_notice) : "";
+  const generationType = String(wf.generation_type ?? (aiSynthesisActive ? "Full Stack Application" : "Offline Domain Scaffold"));
+  const architectureSummary = String(wf.architecture_summary ?? (aiSynthesisActive ? "Frontend + Backend + Database" : "Deterministic Local Template"));
+  const modelUsed = String(wf.model_used ?? (aiSynthesisActive ? activeModel : "None (Offline Scaffold)"));
+  const isFullstack = Boolean(wf.is_fullstack);
+  const projectId = wf.project_id ? String(wf.project_id) : "";
+  const liveAppUrl = typeof wf.live_app_url === "string" && wf.live_app_url ? wf.live_app_url : "";
+  const liveAppRunning = Boolean(wf.live_app_running);
+  const pagesList = Array.isArray(wf.pages) ? wf.pages : [];
+  const endpointsList = Array.isArray(wf.endpoints) ? wf.endpoints : [];
+
+  const launchLiveFullstackApp = async (restart = false) => {
+    if (!projectId) return;
+    setBusyAction(restart ? "restart-app" : "start-app");
+    setActionError("");
+    try {
+      const res = await api.startLiveApp?.(projectId, restart);
+      const url = res && typeof res.url === "string" ? res.url : "";
+      if (url) {
+        setWf((prev) => ({ ...prev, live_app_running: true, live_app_url: url, live_app_port: res?.port }));
+        window.open(url, "_blank", "noopener,noreferrer");
+      }
+      await useAppStore.getState().refresh?.();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Failed to start live full-stack app");
+    } finally {
+      setBusyAction("");
+    }
+  };
+
+  const stopLiveFullstackApp = async () => {
+    if (!projectId) return;
+    setBusyAction("stop-app");
+    setActionError("");
+    try {
+      await api.stopLiveApp?.(projectId);
+      setWf((prev) => ({ ...prev, live_app_running: false, live_app_url: null, live_app_port: null }));
+      await useAppStore.getState().refresh?.();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Failed to stop live full-stack app");
+    } finally {
+      setBusyAction("");
+    }
+  };
   const livePreviewUrl = typeof wf.live_preview_url === "string" && wf.live_preview_url
     ? `${apiBaseUrl}${wf.live_preview_url}`
     : "";
@@ -111,8 +154,50 @@ export function AutonomousWorkflowCard({
                 ? "AI Synthesis Mode"
                 : `Offline Scaffold Mode${scaffoldDomain ? ` · ${scaffoldDomain.replace(/_/g, " ")}` : ""}`}
             </span>
-            {!aiSynthesisActive && (
-              <small className="muted">Deterministic local template (no coding model active)</small>
+            <span className="tag" data-testid="workflow-generation-type">{generationType}</span>
+            <small className="muted" data-testid="workflow-provenance-meta">
+              Generated Using: <code>{modelUsed}</code> · Architecture: <strong>{architectureSummary}</strong>
+              {pagesList.length > 0 ? ` · ${pagesList.length} pages` : ""}
+              {endpointsList.length > 0 ? ` · ${endpointsList.length} API routes` : ""}
+            </small>
+            {isFullstack && projectId && (
+              <span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+                <button
+                  type="button"
+                  className="primary-button"
+                  style={{ padding: "5px 10px", fontSize: 11 }}
+                  disabled={Boolean(busyAction)}
+                  onClick={() => void launchLiveFullstackApp(false)}
+                >
+                  {busyAction === "start-app"
+                    ? "Starting Server…"
+                    : liveAppRunning && liveAppUrl
+                      ? `Open Live Full-Stack App (${liveAppUrl}) ↗`
+                      : "Launch Full-Stack App ↗"}
+                </button>
+                {liveAppRunning && (
+                  <>
+                    <button
+                      type="button"
+                      className="secondary-button"
+                      style={{ padding: "4px 8px", fontSize: 11 }}
+                      disabled={Boolean(busyAction)}
+                      onClick={() => void launchLiveFullstackApp(true)}
+                    >
+                      Restart
+                    </button>
+                    <button
+                      type="button"
+                      className="secondary-button"
+                      style={{ padding: "4px 8px", fontSize: 11 }}
+                      disabled={Boolean(busyAction)}
+                      onClick={() => void stopLiveFullstackApp()}
+                    >
+                      Stop
+                    </button>
+                  </>
+                )}
+              </span>
             )}
           </div>
           <h3>{objective}</h3>

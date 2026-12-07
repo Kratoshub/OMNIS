@@ -26,6 +26,11 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, ClassVar
 
+from app.cognition.fullstack_synthesis import (
+    run_fullstack_validation_suite,
+    should_build_fullstack,
+    synthesize_fullstack_workspace,
+)
 from app.cognition.offline_scaffolds import (
     detect_offline_domain,
     write_offline_domain_scaffold,
@@ -191,6 +196,7 @@ class AutonomousExecutionEngine:
         repair_engine: Any = None,
         consciousness_service: Any = None,
         knowledge_graph: Any = None,
+        live_app_runner: Any = None,
     ) -> None:
         self._database = database
         self._projects = projects
@@ -205,6 +211,7 @@ class AutonomousExecutionEngine:
         self._repair_engine = repair_engine
         self._consciousness = consciousness_service
         self._knowledge_graph = knowledge_graph
+        self._live_app_runner = live_app_runner
         settings = get_settings()
         self._synthesis = synthesis_engine or OmnisProjectSynthesisEngine(
             ollama_base_url=settings.ollama_base_url,
@@ -373,6 +380,13 @@ class AutonomousExecutionEngine:
         ai_synthesis_active: bool = bool(wf.get("ai_synthesis_active", False))
         scaffold_domain: str | None = wf.get("scaffold_domain")
         provenance_notice: str = str(wf.get("synthesis_unavailable_reason") or "")
+        generation_type: str = "Offline Domain Scaffold"
+        architecture_summary: str = "Deterministic Local Template"
+        model_used: str = str(wf.get("active_model") or "")
+        is_fullstack: bool = False
+        pages: list[dict[str, Any]] = []
+        endpoints: list[dict[str, Any]] = []
+        live_app_status: dict[str, Any] | None = None
         live_preview_url: str | None = None
         live_screenshot_url: str | None = None
         resolved_project_name: str | None = None
@@ -383,18 +397,36 @@ class AutonomousExecutionEngine:
                 proj = self._projects.get(str(proj_id), str(wf["user_id"]))
                 resolved_project_name = proj.name
                 proot = Path(proj.root_path)
+                is_fullstack = (proot / "backend" / "server.py").is_file()
+                if self._live_app_runner is not None and is_fullstack:
+                    live_app_status = self._live_app_runner.status(str(proj_id))
                 arch_path = proot / "architecture.json"
                 if arch_path.exists():
                     loaded = json.loads(arch_path.read_text(encoding="utf-8"))
-                    if isinstance(loaded, dict) and "stage_1_objective" in loaded:
+                    if isinstance(loaded, dict) and loaded.get("generation_mode") == "ai_synthesis" and is_fullstack:
+                        generation_mode = "ai_synthesis"
+                        ai_synthesis_active = True
+                        provenance_notice = ""
+                        generation_type = str(loaded.get("generation_type") or "Full Stack Application")
+                        architecture_summary = str(loaded.get("architecture_summary") or "Frontend + Backend + Database")
+                        model_used = str(loaded.get("model_used") or model_used)
+                        pages = list(loaded.get("pages") or [])
+                        endpoints = list(loaded.get("endpoints") or [])
+                    elif isinstance(loaded, dict) and "stage_1_objective" in loaded:
                         synthesis_blueprint = loaded
                         generation_mode = "ai_synthesis"
                         ai_synthesis_active = True
                         provenance_notice = ""
+                        generation_type = "Interactive Web Application"
+                        architecture_summary = "Frontend + Domain Engine + SQLite"
+                        model_used = str(loaded.get("architect_model") or model_used)
                     elif isinstance(loaded, dict) and loaded.get("generation_mode") == "offline_scaffold":
                         generation_mode = "offline_scaffold"
                         ai_synthesis_active = False
                         scaffold_domain = str(loaded.get("domain") or scaffold_domain or "")
+                        generation_type = f"Offline Scaffold ({loaded.get('domain_label') or scaffold_domain})"
+                        architecture_summary = "Deterministic Local Template (No AI Model)"
+                        model_used = "None (Offline Scaffold)"
                         provenance_notice = str(
                             loaded.get("provenance_notice")
                             or "Generated in Offline Scaffold Mode (deterministic local template)."
@@ -432,6 +464,15 @@ class AutonomousExecutionEngine:
             "project_name": resolved_project_name or wf.get("subject"),
             "generation_mode": generation_mode,
             "ai_synthesis_active": ai_synthesis_active,
+            "generation_type": generation_type,
+            "architecture_summary": architecture_summary,
+            "model_used": model_used,
+            "is_fullstack": is_fullstack,
+            "pages": pages,
+            "endpoints": endpoints,
+            "live_app_running": bool(live_app_status and live_app_status.get("running")),
+            "live_app_url": live_app_status.get("url") if live_app_status else None,
+            "live_app_port": live_app_status.get("port") if live_app_status else None,
             "scaffold_domain": scaffold_domain,
             "provenance_notice": provenance_notice,
             "plugin_executions": plugin_runs,
@@ -933,6 +974,38 @@ class AutonomousExecutionEngine:
                     dest = proot / rel_p
                     dest.parent.mkdir(parents=True, exist_ok=True)
                     dest.write_text(content, encoding="utf-8")
+        elif use_live_synthesis and self._synthesis is not None and should_build_fullstack(wf["objective"], _detect_domain_archetype(wf["objective"])):
+            step_pct = [48, 52, 56, 59, 61]
+            step_idx = 0
+
+            def _on_fs_step(status_line: str) -> None:
+                nonlocal step_idx
+                wf["current_subtask"] = status_line
+                if step_idx < len(step_pct):
+                    wf["progress_percent"] = step_pct[step_idx]
+                    step_idx += 1
+                self._save_and_broadcast(wf)
+
+            coder_model = self._synthesis.select_live_model("coder")
+            fs_files, _fs_arch = synthesize_fullstack_workspace(
+                proot,
+                wf["objective"],
+                project.name,
+                model_used=coder_model,
+                ollama_caller=self._synthesis._call_ollama,
+                on_progress=_on_fs_step,
+            )
+            wf["active_model"] = coder_model
+            written_files = list(fs_files.keys())
+            if self._plugins is not None:
+                self._plugins.invoke(
+                    user_id,
+                    "docker_runtime",
+                    "generate_deployment_bundle",
+                    {"workspace": str(proot), "port": 8080},
+                    workflow_id=wf["id"],
+                )
+                written_files.extend(["Dockerfile", "docker-compose.yml"])
         elif use_live_synthesis and blueprint is not None and self._synthesis is not None:
             step_pct = [48, 52, 56, 59, 61]
             step_idx = 0
@@ -1069,12 +1142,15 @@ class AutonomousExecutionEngine:
         self._advance_stage(wf, "Testing", 70, 3, completed_stages)
         self._save_and_broadcast(wf)
 
-        val_run = self._run_validation_suite(
-            proot,
-            user_id=user_id,
-            workflow_id=wf["id"],
-            live_browser=use_live_synthesis,
-        )
+        if (proot / "backend" / "server.py").is_file() and (proot / "tests" / "test_api.py").is_file():
+            val_run = run_fullstack_validation_suite(proot)
+        else:
+            val_run = self._run_validation_suite(
+                proot,
+                user_id=user_id,
+                workflow_id=wf["id"],
+                live_browser=use_live_synthesis,
+            )
         wf["validation_runs"].append({"attempt": 0, **val_run})
         self._database.record_stage_velocity("Testing", time.perf_counter() - t3)
 
@@ -1519,6 +1595,8 @@ class AutonomousExecutionEngine:
         lines = [
             f"### Autonomous Execution {'Completed (100%)' if wf['state'] == 'COMPLETED' else wf['state']}: **{wf.get('subject') or wf['objective']}**",
             f"- **Project Created**: `{wf.get('subject') or wf['project_id']}` (`{len(wf.get('artifacts', []))}` files generated & verified)",
+            f"- **Generated Using**: `{wf.get('model_used') or wf.get('active_model') or 'Local Template'}` · **Mode**: `{'AI Synthesis' if wf.get('ai_synthesis_active') else 'Offline Scaffold Mode'}`",
+            f"- **Generation Type**: `{wf.get('generation_type') or 'Web Application'}` · **Architecture**: `{wf.get('architecture_summary') or 'Frontend'}`",
         ]
         bp = wf.get("synthesis_blueprint")
         if isinstance(bp, dict) and isinstance(bp.get("stage_1_objective"), dict):

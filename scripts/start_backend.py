@@ -65,6 +65,28 @@ def run(port: int, host: str = "127.0.0.1") -> None:
         raise
 
 
+def run_generated_app(app_dir: str, port: int, host: str = "127.0.0.1") -> None:
+    """Run a generated full-stack FastAPI workspace using bundled uvicorn/FastAPI."""
+    from pathlib import Path
+
+    import uvicorn
+
+    root = Path(app_dir).resolve()
+    if str(root) not in sys.path:
+        sys.path.insert(0, str(root))
+    os.chdir(str(root))
+    print(f"[omnis-app-runner] starting {root} on http://{host}:{port}", flush=True)
+    config = uvicorn.Config(
+        "backend.server:app",
+        host=host,
+        port=port,
+        loop="none",
+    )
+    server = uvicorn.Server(config)
+    with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
+        runner.run(server.serve())
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Start the local OMNIS FastAPI backend.")
     parser.add_argument("--port", type=int, default=None, help="Localhost port to bind.")
@@ -73,8 +95,16 @@ def main(argv: list[str] | None = None) -> None:
         default=os.environ.get("OMNIS_BACKEND_HOST", "127.0.0.1"),
         help="Host address to bind (default: 127.0.0.1).",
     )
+    parser.add_argument(
+        "--run-app",
+        default=None,
+        help="Run a generated full-stack FastAPI workspace directory instead of OMNIS core.",
+    )
     args = parser.parse_args(argv)
     port = resolve_bind_port(args.port)
+    if args.run_app:
+        run_generated_app(args.run_app, port, host=args.host)
+        return
     run(port, host=args.host)
 
 

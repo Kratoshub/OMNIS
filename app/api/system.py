@@ -822,6 +822,35 @@ def get_autonomous_workflow_capabilities(request: Request) -> dict:
     return request.app.state.autonomous_engine.get_workflow_capabilities()
 
 
+@router.post("/projects/{project_id}/run")
+def run_generated_fullstack_app(
+    request: Request, project_id: str, payload: dict | None = None,
+) -> dict:
+    from fastapi import HTTPException
+
+    body = payload or {}
+    user_id = str(body.get("user_id", "desktop-user"))
+    restart = bool(body.get("restart", False))
+    try:
+        proj = request.app.state.project_service.get(project_id, user_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=f"Project not found: {project_id}") from exc
+    try:
+        return request.app.state.live_app_runner.start(project_id, proj.root_path, restart=restart)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/projects/{project_id}/stop")
+def stop_generated_fullstack_app(request: Request, project_id: str) -> dict:
+    return request.app.state.live_app_runner.stop(project_id)
+
+
+@router.get("/projects/{project_id}/runner-status")
+def get_generated_fullstack_app_status(request: Request, project_id: str) -> dict:
+    return request.app.state.live_app_runner.status(project_id)
+
+
 @router.get("/workflows")
 def list_autonomous_workflows(
     request: Request, user_id: str = "desktop-user", limit: int = 20,

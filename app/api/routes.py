@@ -1735,12 +1735,49 @@ def link_mission_item(mission_id: str, data: MissionLinkInput, request: Request)
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+def _project_fullstack_meta(project, request: Request) -> dict[str, object]:
+    import json as _json
+    from pathlib import Path as _Path
+
+    root = _Path(project.root_path)
+    is_fullstack = (root / "backend" / "server.py").is_file()
+    meta: dict[str, object] = {
+        "is_fullstack": is_fullstack,
+        "generation_mode": None,
+        "generation_type": None,
+        "architecture_summary": None,
+        "model_used": None,
+        "live_app_running": False,
+        "live_app_url": None,
+        "live_app_port": None,
+    }
+    arch_file = root / "architecture.json"
+    if arch_file.is_file():
+        try:
+            loaded = _json.loads(arch_file.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                meta["generation_mode"] = loaded.get("generation_mode")
+                meta["generation_type"] = loaded.get("generation_type")
+                meta["architecture_summary"] = loaded.get("architecture_summary")
+                meta["model_used"] = loaded.get("model_used") or loaded.get("architect_model")
+        except Exception:  # noqa: BLE001, S110
+            pass
+    runner = getattr(request.app.state, "live_app_runner", None)
+    if runner is not None and is_fullstack:
+        st = runner.status(project.id)
+        meta["live_app_running"] = bool(st.get("running"))
+        meta["live_app_url"] = st.get("url")
+        meta["live_app_port"] = st.get("port")
+    return meta
+
+
 @router.get("/projects")
 def list_projects(user_id: str, request: Request) -> list[dict[str, object]]:
     _authorize_project("project.read", user_id)
     return [
         {
             **_project_response(project),
+            **_project_fullstack_meta(project, request),
             "strategic_context": request.app.state.strategic_intelligence.assess(
                 user_id=user_id,
                 kind="repository_fact",
@@ -1760,6 +1797,9 @@ def list_projects(user_id: str, request: Request) -> list[dict[str, object]]:
 def unregister_project(project_id: str, user_id: str, request: Request) -> None:
     _authorize_project("project.write", user_id)
     try:
+        runner = getattr(request.app.state, "live_app_runner", None)
+        if runner is not None:
+            runner.stop(project_id)
         request.app.state.project_service.unregister(project_id, user_id)
         request.app.state.event_bus.publish(
             "project.deleted", {"id": project_id, "user_id": user_id},

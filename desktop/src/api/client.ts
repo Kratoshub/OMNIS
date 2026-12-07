@@ -458,6 +458,9 @@ export interface ApiClient {
   conversationEntityDossier(query: string): Promise<Json>;
   autonomousWorkflows(limit?: number): Promise<Json[]>;
   workflowCapabilities?(): Promise<WorkflowCapabilitiesResponse>;
+  startLiveApp?(projectId: string, restart?: boolean): Promise<Json>;
+  stopLiveApp?(projectId: string): Promise<Json>;
+  liveAppStatus?(projectId: string): Promise<Json>;
   startAutonomousWorkflow(objective: string, options?: { project_id?: string; run_async?: boolean }): Promise<Json>;
   getAutonomousWorkflow(workflowId: string): Promise<Json>;
   pauseAutonomousWorkflow(workflowId: string): Promise<Json>;
@@ -1004,6 +1007,17 @@ export const api: ApiClient = {
     `/system/workflows?user_id=${encodeURIComponent(userId())}&limit=${limit}`,
   ),
   workflowCapabilities: () => get<WorkflowCapabilitiesResponse>("/system/workflows/capabilities"),
+  startLiveApp: (projectId, restart = false) => post<Json>(
+    `/system/projects/${encodeURIComponent(projectId)}/run`,
+    { user_id: userId(), restart },
+  ),
+  stopLiveApp: (projectId) => post<Json>(
+    `/system/projects/${encodeURIComponent(projectId)}/stop`,
+    {},
+  ),
+  liveAppStatus: (projectId) => get<Json>(
+    `/system/projects/${encodeURIComponent(projectId)}/runner-status`,
+  ),
   startAutonomousWorkflow: (objective, options = {}) => post<Json>("/system/workflows/start", {
     user_id: userId(), objective, ...options,
   }),

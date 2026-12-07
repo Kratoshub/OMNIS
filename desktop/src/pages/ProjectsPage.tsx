@@ -257,9 +257,28 @@ export function ProjectsPage() {
                   transition={{ ...motionTransition, delay: Math.min(index * 0.03, 0.14) }}
                 >
                   <div className="card-top">
-                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                       <span className="project-icon large">⌘</span>
                       {isAct && <span className="tag">Active Workspace</span>}
+                      {Boolean(project.is_fullstack) && (
+                        <span className="tag">
+                          {String(project.generation_type ?? "Full Stack Application")}
+                        </span>
+                      )}
+                      {project.generation_mode === "offline_scaffold" && (
+                        <span className="tag amber">Offline Scaffold</span>
+                      )}
+                      {Boolean(project.live_app_running) && typeof project.live_app_url === "string" && (
+                        <a
+                          href={project.live_app_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="tag"
+                          style={{ textDecoration: "none" }}
+                        >
+                          ● Live ({project.live_app_url}) ↗
+                        </a>
+                      )}
                     </div>
                     <button
                       type="button"

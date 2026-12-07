@@ -296,28 +296,104 @@ class OmnisProjectSynthesisEngine:
         """Deprecated alias kept for compatibility; requires an actual coding model."""
         return self.has_coding_model(force_refresh=True)
 
-    def select_live_model(self, role: str) -> str:
-        """Pick the optimal locally installed non-embedding model for speed + accuracy."""
-        installed = [m for m in self.available_models() if not self.is_embedding_model(m)]
-        if not installed:
-            return "qwen2.5-coder:7b"
+    @staticmethod
+    def _hardware_allows_large_models() -> tuple[bool, bool]:
+        """Return (allow_14b, allow_32b) based on real local RAM/VRAM."""
+        try:
+            from app.hardware import detect_hardware_profile
 
-        preferences_by_role: dict[str, list[str]] = {
-            "architect": ["qwen2.5-coder:7b", "llama3.1:8b", "qwen2.5-coder:14b", "deepseek-r1:14b"],
-            "coder": ["qwen2.5-coder:7b", "qwen2.5-coder:14b", "deepseek-coder:latest", "codestral:latest"],
-            "repair": ["qwen2.5-coder:7b", "qwen2.5-coder:14b", "deepseek-coder:latest", "llama3.1:8b"],
-            "repair_escalated": ["qwen2.5-coder:7b", "qwen2.5-coder:14b", "deepseek-r1:14b", "llama3.1:8b"],
-        }
-        prefs = preferences_by_role.get(role, preferences_by_role["coder"])
-        for candidate in prefs:
-            if candidate in installed:
-                return candidate
-            base = candidate.split(":")[0]
-            for inst in installed:
-                if inst.startswith(base):
-                    return inst
-        coding_only = [m for m in installed if self.is_coding_model(m)]
-        return coding_only[0] if coding_only else installed[0]
+            hw = detect_hardware_profile()
+            allow_14b = hw.ram_gb >= 15.0 or hw.vram_gb >= 8.0
+            allow_32b = hw.ram_gb >= 30.0 or hw.vram_gb >= 16.0
+            return allow_14b, allow_32b
+        except Exception:  # noqa: BLE001
+            return True, False
+
+    @classmethod
+    def rank_coding_models(
+        cls,
+        installed: list[str],
+        *,
+        role: str = "coder",
+        allow_14b: bool = True,
+        allow_32b: bool = False,
+    ) -> list[str]:
+        """Rank installed non-embedding models by coding/reasoning capability."""
+        candidates = [m for m in installed if not cls.is_embedding_model(m)]
+        if not candidates:
+            return []
+
+        def _score(name: str) -> tuple[int, str]:
+            low = name.strip().lower()
+            is_32b = any(tok in low for tok in (":32b", ":34b", ":70b", "32b", "34b"))
+            is_14b = any(tok in low for tok in (":14b", ":16b", ":22b", "14b", "22b"))
+            if is_32b and not allow_32b:
+                return (30, low)
+            if is_14b and not allow_14b:
+                return (40, low)
+
+            if role == "architect":
+                if "deepseek-r1" in low and is_14b:
+                    return (98, low)
+                if "qwen2.5-coder" in low and is_32b:
+                    return (96, low)
+                if "qwen2.5-coder" in low and is_14b:
+                    return (95, low)
+                if "codestral" in low or "devstral" in low:
+                    return (90, low)
+                if "qwen2.5-coder" in low and ":7b" in low:
+                    return (82, low)
+                if cls.is_coding_model(low):
+                    return (75, low)
+                if cls.is_reasoning_model(low):
+                    return (65, low)
+                return (45, low)
+
+            # coder / repair / repair_escalated: prefer strongest coding model first
+            if "qwen2.5-coder" in low and is_32b:
+                return (100, low)
+            if "qwen2.5-coder" in low and is_14b:
+                return (96, low)
+            if "devstral" in low or "codestral" in low:
+                return (92, low)
+            if "deepseek-r1" in low and is_14b:
+                return (91 if role == "repair_escalated" else 88, low)
+            if "deepseek-coder" in low and is_14b:
+                return (89, low)
+            if "qwen2.5-coder" in low and ":7b" in low:
+                return (80, low)
+            if "deepseek-coder" in low:
+                return (74, low)
+            if cls.is_coding_model(low):
+                return (70, low)
+            if cls.is_reasoning_model(low):
+                return (55, low)
+            return (40, low)
+
+        return sorted(candidates, key=_score, reverse=True)
+
+    @staticmethod
+    def get_synthesis_token_budget(model: str, role: str = "coder") -> int:
+        """Return capability-aware synthesis token budget (4096-6144+ for 14B+ models)."""
+        low = (model or "").lower()
+        is_large = any(tok in low for tok in ("14b", "16b", "22b", "32b", "34b", "codestral", "devstral"))
+        if is_large:
+            return 6144 if role in {"coder", "fullstack", "repair_escalated"} else 4096
+        return 4096
+
+    def select_live_model(self, role: str) -> str:
+        """Pick the strongest capable locally installed non-embedding model."""
+        installed = self.available_models()
+        if not installed:
+            return "qwen2.5-coder:14b"
+        allow_14b, allow_32b = self._hardware_allows_large_models()
+        ranked = self.rank_coding_models(
+            installed,
+            role=role,
+            allow_14b=allow_14b,
+            allow_32b=allow_32b,
+        )
+        return ranked[0] if ranked else "qwen2.5-coder:14b"
 
     def _call_ollama(
         self,
@@ -326,7 +402,7 @@ class OmnisProjectSynthesisEngine:
         prompt: str,
         system: str = SYNTHESIS_SYSTEM_PROMPT,
         json_mode: bool = False,
-        max_tokens: int = 2400,
+        max_tokens: int = 4096,
         temperature: float = 0.15,
     ) -> str:
         payload: dict[str, Any] = {

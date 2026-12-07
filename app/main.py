@@ -101,6 +101,7 @@ from app.projects.repositories import SQLiteProjectRepository
 from app.projects.service import ProjectService
 from app.projects.watcher import BackgroundProjectWatcher
 from app.repair import SelfRepairEngine
+from app.runtime.live_app_runner import LiveAppRunner
 from app.runtime.repositories import SQLiteRuntimeRepository
 from app.runtime.services import (
     AgentLoop,
@@ -520,6 +521,7 @@ async def lifespan(app: FastAPI):
         event_bus=app.state.event_bus,
     )
     app.state.conversation_brain._plugins = app.state.plugin_registry
+    app.state.live_app_runner = LiveAppRunner(event_bus=app.state.event_bus)
     app.state.autonomous_engine = AutonomousExecutionEngine(
         database=database,
         projects=app.state.project_service,
@@ -535,6 +537,7 @@ async def lifespan(app: FastAPI):
         repair_engine=app.state.repair_engine,
         consciousness_service=app.state.consciousness_service,
         knowledge_graph=app.state.knowledge_graph,
+        live_app_runner=app.state.live_app_runner,
     )
     integration_pipeline._unified_orchestrator = app.state.unified_orchestrator
     integration_pipeline._proactive_partner = app.state.proactive_partner
@@ -563,6 +566,7 @@ async def lifespan(app: FastAPI):
         app.state.experience, app.state.experience_approvals,
     )
     yield
+    app.state.live_app_runner.close()
     app.state.google_suite.close()
     app.state.project_watcher.close()
     app.state.approval_expiry.close()
