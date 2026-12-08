@@ -36,6 +36,7 @@ try {
     --collect-all pydantic `
     --collect-all pydantic_settings `
     --collect-all pypdf `
+    --collect-all sqlalchemy `
     --collect-all uvicorn `
     --collect-submodules app `
     scripts\start_backend.py

@@ -83,7 +83,7 @@ def test_fullstack_expense_dashboard_synthesis_live_runner_and_cross_page_sync(
             assert wf["generation_mode"] == "ai_synthesis"
             assert wf["ai_synthesis_active"] is True
             assert wf["generation_type"] == "Full Stack Application"
-            assert wf["architecture_summary"] == "Frontend + Backend + Database"
+            assert "Frontend" in wf["architecture_summary"] and "SQLAlchemy" in wf["architecture_summary"]
             assert wf["model_used"] == "qwen2.5-coder:14b"
             assert wf["is_fullstack"] is True
             assert len(wf["pages"]) == 3
@@ -93,14 +93,15 @@ def test_fullstack_expense_dashboard_synthesis_live_runner_and_cross_page_sync(
             proj = app.state.project_service.get(project_id, "fs-owner")
             root = Path(proj.root_path)
             for rel in (
+                "DATABASE_BLUEPRINT.md",
                 "requirements.txt",
                 "backend/models.py",
                 "backend/database.py",
                 "backend/server.py",
                 "frontend/api.js",
                 "frontend/pages/dashboard.html",
-                "frontend/pages/transactions.html",
-                "frontend/pages/reports.html",
+                "frontend/pages/categories.html",
+                "frontend/pages/expenses.html",
                 "tests/test_api.py",
             ):
                 assert (root / rel).is_file(), f"Missing expected full-stack artifact: {rel}"
@@ -123,7 +124,7 @@ def test_fullstack_expense_dashboard_synthesis_live_runner_and_cross_page_sync(
 
                 created = httpx.post(
                     f"{live_url}/api/expenses",
-                    json={"title": "Coffee", "category": "Food", "amount": 6.5, "date": "2026-12-07", "notes": "Latte"},
+                    json={"title": "Coffee", "category_id": 1, "amount": 6.5, "spent_on": "2026-12-08", "notes": "Latte"},
                     timeout=3.0,
                 )
                 assert created.status_code == 201

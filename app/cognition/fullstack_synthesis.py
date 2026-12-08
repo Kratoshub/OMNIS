@@ -15,6 +15,16 @@ from pathlib import Path
 from typing import Any
 
 from app.cognition.offline_scaffolds import detect_offline_domain
+from app.cognition.relational_synthesis import (
+    discover_relational_schema,
+    generate_database_blueprint_md,
+    generate_relational_api_js,
+    generate_relational_page_html,
+    generate_relational_server_py,
+    generate_relational_test_api_py,
+    generate_sqlalchemy_database_py,
+    generate_sqlalchemy_models_py,
+)
 
 FULLSTACK_DOMAINS: dict[str, dict[str, Any]] = {
     "expense_tracker": {
@@ -1135,6 +1145,72 @@ def _synthesize_bespoke_page_html(
     return _generate_page_html(plan, project_name, objective, page)
 
 
+def _synthesize_bespoke_relational_page_html(
+    schema: dict[str, Any],
+    project_name: str,
+    objective: str,
+    page: dict[str, Any],
+    model_used: str,
+    ollama_caller: Callable[..., str],
+    styles_css: str = "",
+) -> str:
+    """Have the coding model write a bespoke HTML5 page wired to multi-entity window.AppApi."""
+    nav_spec = ", ".join(f'{p["title"]} -> /pages/{p["slug"]}.html' for p in schema["pages"])
+    css_classes = sorted(set(re.findall(r"\.([a-zA-Z][a-zA-Z0-9_-]{1,32})\s*[{,:]", styles_css)))[:24]
+    css_hint = f"AVAILABLE CSS CLASSES IN /styles.css: {', '.join('.' + c for c in css_classes)}\n" if css_classes else ""
+
+    entity_table = page.get("entity")
+    api_summary_lines = [
+        f"  - window.AppApi.{e['table']}.list() / .create({{{', '.join(f['name'] for f in e['fields'])} {', '.join(fk['column'] for fk in e.get('foreign_keys', []))}}}) / .update(id, payload) / .remove(id)"
+        for e in schema["entities"]
+    ]
+    focus_spec = (
+        f"PRIMARY ENTITY FOR THIS PAGE: `{entity_table}` (must load live rows via `window.AppApi.{entity_table}.list()`, allow creating & deleting via `window.AppApi.{entity_table}.create/remove`, and populate any parent foreign-key `<select>` dropdowns from their parent `window.AppApi.<parent>.list()`!)"
+        if entity_table
+        else "PRIMARY PURPOSE: Relational Dashboard showing live counts from `await window.AppApi.stats()` across all entities plus quick links to each entity page."
+    )
+
+    prompt = (
+        f'Build a complete, bespoke, interactive HTML5 page for "{project_name}" ({schema["domain"]}).\n'
+        f'USER REQUEST: "{objective}"\n'
+        f'CURRENT PAGE: {page["title"]} (slug: {page["slug"]}, purpose: {page.get("purpose", page["title"])})\n'
+        f'{focus_spec}\n'
+        f'TOP NAVIGATION LINKS (MUST include exact hrefs): {nav_spec}\n'
+        f'STYLESHEET (MUST include exact tag in <head>): <link rel="stylesheet" href="/styles.css" />\n'
+        f'{css_hint}'
+        f'LIVE BACKEND API SCRIPT: <script src="/api.js"></script>\n'
+        "LIVE MULTI-ENTITY API CLIENT (already loaded via /api.js):\n"
+        "  - await window.AppApi.stats() -> { counts: { <table>: n }, total_records, entity_count, relationship_count }\n"
+        + "\n".join(api_summary_lines)
+        + "\n\nCRITICAL DESIGN RULES:\n"
+        "- Craft a modern, domain-authentic UI tailored to THIS page and entity (cards, badges, clean table or grid, crisp forms).\n"
+        "- Use ONLY exact field names from the entity schema above when posting JSON to `window.AppApi.<entity>.create(...)`.\n"
+        "- Guard all forms with `event.preventDefault()`. No external CDN links. No TODO placeholders.\n"
+        "- Return ONLY the complete HTML document starting with <!DOCTYPE html> and ending with </html>."
+    )
+    try:
+        raw = ollama_caller(
+            model=model_used,
+            prompt=prompt,
+            json_mode=False,
+            max_tokens=4096,
+            temperature=0.25,
+        )
+        html = _strip_code_fences(raw)
+        low = html.lower()
+        if len(html) >= 400 and ("<!doctype html" in low or "<html" in low) and "</html>" in low:
+            html = re.sub(r'href=["\'](?:\.\./|\./)?styles\.css["\']', 'href="/styles.css"', html, flags=re.IGNORECASE)
+            html = re.sub(r'src=["\'](?:\.\./|\./)?api\.js["\']', 'src="/api.js"', html, flags=re.IGNORECASE)
+            if "/styles.css" not in html and "</head>" in html.lower():
+                html = re.sub(r"</head>", '  <link rel="stylesheet" href="/styles.css" />\n</head>', html, count=1, flags=re.IGNORECASE)
+            if "/api.js" not in html and "</body>" in html.lower():
+                html = re.sub(r"</body>", '  <script src="/api.js"></script>\n</body>', html, count=1, flags=re.IGNORECASE)
+            return html + "\n"
+    except Exception:  # noqa: BLE001, S110
+        pass
+    return generate_relational_page_html(schema, project_name, objective, page)
+
+
 def synthesize_fullstack_workspace(
     root: Path,
     objective: str,
@@ -1144,75 +1220,109 @@ def synthesize_fullstack_workspace(
     ollama_caller: Callable[..., str] | None = None,
     on_progress: Callable[[str], None] | None = None,
 ) -> tuple[dict[str, str], dict[str, Any]]:
-    """Synthesize a complete multi-page FastAPI + SQLite + Bespoke AI Frontend + TestClient workspace."""
-    plan = build_dynamic_fullstack_plan(objective, project_name, model_used)
+    """Synthesize a multi-entity SQLAlchemy 2.0 + FastAPI + SQLite + Multi-Page Frontend workspace."""
     root.mkdir(parents=True, exist_ok=True)
     for sub in ("backend", "frontend", "frontend/pages", "data", "tests"):
         (root / sub).mkdir(parents=True, exist_ok=True)
 
-    # 1. Dynamic LLM domain & multi-page architecture planning for ANY objective
-    if ollama_caller is not None:
-        if on_progress:
-            on_progress(f"Designing bespoke multi-page architecture & schema with {model_used}")
-        _enrich_plan_with_llm(plan, objective, project_name, model_used, ollama_caller)
+    # Phase 1: Domain Entity Discovery & Relational Blueprint
+    if on_progress:
+        on_progress(f"Discovering relational domain entities & relationships with {model_used}")
+    schema = discover_relational_schema(
+        objective,
+        project_name,
+        model_used=model_used,
+        ollama_caller=ollama_caller,
+    )
 
     if on_progress:
-        on_progress(f"Generating FastAPI backend (models.py, database.py, server.py) for /api/{plan['resource']}")
+        tables_label = ", ".join(e["table"] for e in schema["entities"])
+        on_progress(
+            f"Generating SQLAlchemy 2.0 relational backend ({tables_label}; "
+            f"{schema['entity_count']} entities, {schema['relationship_count']} relationships)"
+        )
 
-    # 2. Bespoke LLM stylesheet + per-page HTML5 synthesis wired to window.AppApi
+    # Phase 4: Bespoke LLM stylesheet (layered over semantic base CSS)
     if ollama_caller is not None:
         if on_progress:
             on_progress(f"Synthesizing bespoke frontend/styles.css with {model_used}")
-        styles_css = _synthesize_bespoke_styles_css(plan, project_name, objective, model_used, ollama_caller)
+        styles_css = _synthesize_bespoke_styles_css(schema, project_name, objective, model_used, ollama_caller)
     else:
-        styles_css = _generate_frontend_styles_css()
+        styles_css = _SEMANTIC_BASE_CSS + "\n" + _generate_frontend_styles_css()
 
+    # Phases 1, 2, 3, 5: Blueprint + SQLAlchemy Models/DB + Multi-Entity FastAPI + Relational Tests
     files: dict[str, str] = {
-        "backend/__init__.py": '"""Generated full-stack backend package."""\n',
-        "requirements.txt": "fastapi>=0.115.0\nuvicorn>=0.32.0\npydantic>=2.9.0\nhttpx>=0.27.0\n",
-        "backend/models.py": _generate_backend_models_py(plan, project_name),
-        "backend/database.py": _generate_backend_database_py(plan, project_name),
-        "backend/server.py": _generate_backend_server_py(plan, project_name),
-        "frontend/api.js": _generate_frontend_api_js(plan),
+        "DATABASE_BLUEPRINT.md": generate_database_blueprint_md(schema, project_name, objective),
+        "backend/__init__.py": '"""Generated relational full-stack backend package."""\n',
+        "requirements.txt": (
+            "fastapi>=0.115.0\n"
+            "uvicorn>=0.32.0\n"
+            "pydantic>=2.9.0\n"
+            "sqlalchemy>=2.0.0\n"
+            "httpx>=0.27.0\n"
+        ),
+        "backend/models.py": generate_sqlalchemy_models_py(schema, project_name),
+        "backend/database.py": generate_sqlalchemy_database_py(schema, project_name),
+        "backend/server.py": generate_relational_server_py(schema, project_name),
+        "frontend/api.js": generate_relational_api_js(schema),
         "frontend/styles.css": styles_css,
-        "tests/test_api.py": _generate_test_api_py(plan),
+        "tests/test_api.py": generate_relational_test_api_py(schema),
     }
 
-    for pg in plan["pages"]:
+    for pg in schema["pages"]:
         if ollama_caller is not None:
             if on_progress:
                 on_progress(f"Synthesizing bespoke {pg['file']} ({pg['title']}) with {model_used}")
-            files[pg["file"]] = _synthesize_bespoke_page_html(
-                plan, project_name, objective, pg, model_used, ollama_caller, styles_css=styles_css,
+            files[pg["file"]] = _synthesize_bespoke_relational_page_html(
+                schema, project_name, objective, pg, model_used, ollama_caller, styles_css=styles_css,
             )
         else:
-            files[pg["file"]] = _generate_page_html(plan, project_name, objective, pg)
+            files[pg["file"]] = generate_relational_page_html(schema, project_name, objective, pg)
 
-    first_page = plan["pages"][0]["slug"]
+    first_page = schema["pages"][0]["slug"]
     files["frontend/index.html"] = (
         f'<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8" />'
         f'<meta http-equiv="refresh" content="0; url=/pages/{first_page}.html" />'
         f"<title>{project_name}</title></head>"
         f'<body><p>Opening <a href="/pages/{first_page}.html">{project_name}</a>…</p></body></html>\n'
     )
-    # Mirror first bespoke page at root index.html so static preview checks also resolve cleanly
-    files["index.html"] = files[plan["pages"][0]["file"]]
+    # Mirror first page at root index.html so static preview checks also resolve cleanly
+    files["index.html"] = files[schema["pages"][0]["file"]]
 
     if on_progress:
         on_progress(f"Writing architecture.json & README.md for {project_name}")
 
+    # Phase 6: Transparency metadata
+    arch_summary = (
+        f"Frontend + FastAPI + SQLAlchemy Relational SQLite "
+        f"({schema['entity_count']} entities, {schema['relationship_count']} relationships)"
+    )
     arch_payload = {
         "project": project_name,
         "objective": objective,
-        "domain": plan["domain"],
+        "domain": schema["domain"],
         "generation_mode": "ai_synthesis",
         "ai_synthesis_active": True,
-        "generation_type": plan["generation_type"],
-        "architecture_summary": plan["architecture_summary"],
+        "generation_type": "Full Stack Application",
+        "architecture_summary": arch_summary,
+        "database_strategy": schema["database_strategy"],
+        "entity_count": schema["entity_count"],
+        "relationship_count": schema["relationship_count"],
+        "blueprint_file": "DATABASE_BLUEPRINT.md",
+        "entities": [
+            {
+                "name": e["name"],
+                "table": e["table"],
+                "fields": [f["name"] for f in e["fields"]],
+                "foreign_keys": e.get("foreign_keys", []),
+            }
+            for e in schema["entities"]
+        ],
+        "relationships": schema["relationships"],
         "model_used": model_used,
-        "resource": plan["resource"],
-        "pages": plan["pages"],
-        "endpoints": plan["endpoints"],
+        "resource": schema["primary_resource"],
+        "pages": schema["pages"],
+        "endpoints": schema["endpoints"],
         "files": sorted(files.keys()),
         "validation_gates": ["lint", "type_check", "build", "tests"],
     }
@@ -1220,8 +1330,10 @@ def synthesize_fullstack_workspace(
     files["README.md"] = (
         f"# {project_name}\n\n"
         f"- **Generated Using:** `{model_used}`\n"
-        f"- **Generation Type:** {plan['generation_type']}\n"
-        f"- **Architecture:** {plan['architecture_summary']}\n"
+        f"- **Generation Type:** Full Stack Application\n"
+        f"- **Architecture:** {arch_summary}\n"
+        f"- **Database Strategy:** `{schema['database_strategy']}`\n"
+        f"- **Entities / Relationships:** {schema['entity_count']} entities · {schema['relationship_count']} relationships (see `DATABASE_BLUEPRINT.md`)\n"
         f"- **Mode:** AI Synthesis\n\n"
         f"## Run Locally\n```bash\nuvicorn backend.server:app --host 127.0.0.1 --port 8080\n```\n"
     )
