@@ -5,6 +5,7 @@ import { api } from "../api/client";
 import { useAppStore } from "../state/app-store";
 import { cardVariants, motionTransition } from "../motion";
 import { CommandBar } from "./CommandBar";
+import { PageGuide } from "./PageGuide";
 import { pillars } from "./nav";
 export { useAppStore };
 
@@ -57,7 +58,16 @@ export function Shell({ children }: { children: ReactNode }) {
     <div className="app-shell">
       <a className="skip-link" href="#main-content">Skip to content</a>
       <aside className="sidebar">
-        <div className="brand"><span className="brand-mark" aria-hidden="true" lang="te">ఓం</span><div><strong>OMNIS</strong><small>personal intelligence OS</small></div></div>
+        <div className="brand">
+          <img
+            src="./omnis-icon.png"
+            alt=""
+            aria-hidden="true"
+            className="brand-mark"
+            style={{ width: 34, height: 34, borderRadius: 10, objectFit: "cover", padding: 0 }}
+          />
+          <div><strong>OMNIS</strong><small>personal intelligence OS</small></div>
+        </div>
         <nav aria-label="Primary">{pillars.map((group) => <div className="nav-group" key={group.sanskrit}>
           <p title={group.meaning}><b className="pillar-letter">{group.letter}</b>{group.sanskrit} <span lang="te">{group.telugu}</span></p>
           {group.links.map(([to, icon, label]) => <motion.div key={to} whileHover={{ x: 2 }} transition={motionTransition}>
@@ -99,9 +109,14 @@ export function PageHeader({ eyebrow, title, action }: { eyebrow: string; title:
       ? window.location.hash.slice(1)
       : (window.location.pathname || "/");
   const pillar = pillarForPath(rawPath);
-  return <header className="page-header"><div>
+  return <header className="page-header" style={{ flexWrap: "wrap" }}><div>
     {pillar && <span className="pillar-badge" data-pillar={pillar.letter} title={pillar.meaning}><b>{pillar.letter}</b>{pillar.sanskrit} · <span lang="te">{pillar.telugu}</span></span>}
-    <p className="eyebrow">{eyebrow}</p><h1>{title}</h1></div>{action}</header>;
+    <p className="eyebrow">{eyebrow}</p><h1>{title}</h1></div>
+    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+      <PageGuide path={rawPath} />
+      {action}
+    </div>
+  </header>;
 }
 
 export function StatCard({ label, value, detail, tone = "" }: { label: string; value: string | number; detail: string; tone?: string }) {

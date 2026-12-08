@@ -155,7 +155,23 @@ export function NotificationsPage() {
                   <div className="notif-meta">
                     <span className="notif-cat-pill">{cat}</span>
                     {!isRead && <span className="notif-unread-dot">UNREAD</span>}
-                    <small>{String(item.created_at ?? "").replace("T", " ").slice(0, 19)}</small>
+                    <small>{(() => {
+                      const raw = String(item.created_at ?? "").trim();
+                      if (!raw) return "";
+                      const iso = raw.includes("T") ? raw : raw.replace(" ", "T");
+                      const normalized = /(?:Z|[+-]\d{2}:?\d{2})$/.test(iso) ? iso : `${iso}Z`;
+                      const dt = new Date(normalized);
+                      return Number.isNaN(dt.getTime())
+                        ? raw.replace("T", " ").slice(0, 19)
+                        : dt.toLocaleString(undefined, {
+                            year: "numeric",
+                            month: "short",
+                            day: "2-digit",
+                            hour: "2-digit",
+                            minute: "2-digit",
+                            second: "2-digit",
+                          });
+                    })()}</small>
                   </div>
                   <strong>{String(item.title)}</strong>
                   <p>{String(item.message)}</p>
