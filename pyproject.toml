@@ -6,6 +6,9 @@ build-backend = "setuptools.build_meta"
 name = "omnis"
 version = "1.0.0"
 description = "OMNIS — Offline-First Personal Intelligence & Autonomous Software Synthesis OS"
+readme = "README.md"
+license = { text = "Apache-2.0" }
+authors = [{ name = "sivabalajipilla" }]
 requires-python = ">=3.11"
 dependencies = [
   "fastapi>=0.115,<1",

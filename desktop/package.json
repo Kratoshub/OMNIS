@@ -2,7 +2,8 @@
   "name": "omnis-desktop",
   "version": "1.0.0",
   "private": true,
-  "author": "OMNIS",
+  "license": "Apache-2.0",
+  "author": "sivabalajipilla",
   "description": "OMNIS — Offline-First Personal Intelligence & Autonomous Software Synthesis OS",
   "main": "dist-electron/main.js",
   "engines": {
