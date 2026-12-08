@@ -1,132 +1,165 @@
-# OMNIS — Personal Intelligence OS
+# OMNIS
 
-**OMNIS** is an offline-first, approval-gated Personal Intelligence OS designed to run on a laptop with free local models (via Ollama), SQLite as the single source of truth, and an optional consent-gated Hybrid Online mode.
+**Offline-First Personal Intelligence & Autonomous Full-Stack Synthesis OS**
 
-## The Five Pillars of O.M.N.I.S.
-
-The architecture and desktop interface are organized around five pillars:
-
-| Pillar | Sanskrit & Telugu | Meaning | System Layer & Surfaces |
-|---|---|---|---|
-| **O** | **Om** · ఓం | * సర్వవ్యాప్త చైతన్యం — Omnipresent consciousness* | **Presence** (`/`, `/chat`, `/setup`, Electron tray & global `Ctrl+Shift+Space` / `Ctrl+K` command bar) |
-| **M** | **Medhā** · మేధస్సు | *Intelligence* | **Reasoning Cascade** (`/intelligence`, `/growth`, `/architecture`, complexity estimator, model cascade, benchmark harness) |
-| **N** | **Niyantraka** · నియంత్రణ | *Control* | **Safety & Action Spine** (`/tasks`, `/monitor`, `/approvals`, `/repairs`, `/tools`, ChangeSets, allowlisted terminal, permissioned MCP bridge) |
-| **I** | **Icchāśakti** · సంకల్ప శక్తి | *Will* | **Purpose & Proactive Agency** (`/missions`, `/projects`, mission progress, bottlenecks, rate-limited proactive nudges) |
-| **S** | **Sarvajña** · సర్వజ్ఞుడు | *All-knowing* | **Grounded Memory & Awareness** (`/consciousness`, `/memory`, `/world`, semantic + lexical fallback memory, editable personal profile with one-click *Forget*) |
+OMNIS is a local-first desktop AI engineering platform that combines conversational repository intelligence, persistent semantic memory, autonomous multi-stage software synthesis, and a managed live application runner — powered by local Ollama models with zero cloud lock-in.
 
 ---
 
-## Core Design Principles
+## 1. What OMNIS Is
 
-1. **Small-model first.** Capability comes from retrieval, decomposition, constrained outputs, and a model cascade (`app/intelligence/cascade.py`) that answers fast on a small model and escalates to a larger model only when confidence is low on complex prompts.
-2. **Local by default, online by explicit consent.** Nothing leaves the machine unless Hybrid Online mode (`app/intelligence/hybrid.py`) is enabled with your own API key (BYOK), per-request consent is granted, and `PrivacyRouter` redacts secrets, emails, and local paths.
-3. **Never act silently.** Every file write (`app/mutations/`), terminal command (`app/terminal/`), or non-read-only MCP tool (`app/tools/mcp.py`) creates an inspectable preview/proposal (`PENDING` / `AWAITING_APPROVAL`), requires explicit human approval, records an SQLite audit trail, and supports rollback.
-4. **Grounded and explainable.** Answers attach evidence reports, reflection passes, and an explainability graph (`GET /agent/requests/{request_id}/explainability`).
-5. **Resilient offline operation.** If the embedding model or Ollama is temporarily offline, `EmbeddingVectorStore` trips a circuit breaker and falls back seamlessly to lexical ranking, then backfills vectors when Ollama returns.
+OMNIS is a packaged desktop application (Electron + React + TypeScript) backed by an embedded Python 3.11+ FastAPI runtime (`omnis-backend`) and SQLite persistence. It enables engineers and builders to chat with their workspaces, orchestrate missions and approvals, and synthesize complete multi-page web applications and games locally.
+
+## 2. Why OMNIS Exists
+
+Modern AI coding assistants often require cloud subscriptions, send private code off-device, or generate static single-file snippets that cannot run without manual wiring. OMNIS exists to deliver:
+
+- **Full local sovereignty** — your prompts, code, databases, and models stay on your machine.
+- **Honesty over simulation** — every workflow transparently reports whether it used a real local AI coding model (`AI Synthesis Mode`) or a deterministic local template (`Offline Scaffold Mode`).
+- **End-to-end execution** — from architecture planning and FastAPI + SQLite code generation to automated testing, self-healing repair, and one-click live preview.
+
+## 3. Key Capabilities
+
+- **First-Run Guided Onboarding:** Captures owner profile, probes real OS hardware (CPU, RAM, GPU/VRAM, disk), recommends an optimal model tier, and automatically pulls required Ollama models with byte-level progress, pause/resume, and restart recovery.
+- **Workflow Center (6-Stage Autonomous Engine):** Executes `Planning → Architecture → Code Generation → Testing → Repair → Verification` with live SSE updates, a real elapsed stopwatch (`Worked for`), and surgical self-healing repair.
+- **Full-Stack Multi-Page Synthesis:** Generates tailored multi-page HTML/CSS frontends, FastAPI + SQLite + Pydantic backends, real `fetch()` API clients (`frontend/api.js`), and FastAPI `TestClient` CRUD integration tests.
+- **Managed Live App Runner:** Dynamically allocates a free localhost port, launches generated FastAPI apps (even inside the frozen Windows `.exe` with zero system Python installed), monitors health, and opens the live app in one click.
+- **Persistent Cross-Page Sync:** Workspaces, active project state, workflow runs, and notifications stay synchronized across Workflow Center, Projects, Chat, Missions, and Intelligence views.
+- **Repository Intelligence & Semantic Memory:** Indexes local repositories, tracks symbols/architecture, and retrieves grounded evidence via local embeddings (`mxbai-embed-large`).
 
 ---
 
-## Quick Start
+## 4. Installation
 
-### 1. Backend Setup
+### Packaged Desktop (Windows x64)
+Download or build the self-contained Windows executables:
+- **Installer:** `desktop/release/OMNIS-1.0.0-x64.exe`
+- **Portable:** `desktop/release/OMNIS-1.0.0-portable-x64.exe`
+
+On startup, Electron dynamically allocates a free localhost port (`OMNIS_BACKEND_PORT`), launches the bundled `omnis-backend.exe`, and opens the first-run onboarding wizard.
+
+### Developer Setup (From Source)
+
+**Prerequisites:** Python `3.11+`, Node.js `20+`, and [Ollama](https://ollama.com) (optional for offline mode, recommended for AI Synthesis).
 
 ```powershell
-py -3.11 -m venv .venv
+# 1. Clone and create Python virtual environment
+python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python -m pip install -e ".[test]"
+pip install -e ".[dev,test]"
+
+# 2. Configure environment
 Copy-Item .env.example .env
-```
 
-Install and start [Ollama](https://ollama.com), or open the **System Setup** wizard (`/setup`) in the desktop app to auto-detect your RAM/GPU and copy the exact `ollama pull` commands for your hardware tier:
-
-| Tier | Hardware Target | Models |
-|---|---|---|
-| **Lite** | 8 GB RAM, no dedicated GPU | `llama3.2:3b`, `qwen2.5-coder:1.5b`, `qwen2.5-coder:3b`, `mxbai-embed-large` |
-| **Standard** | 16 GB RAM or 6 GB+ VRAM | `llama3:8b`, `llama3.1:8b`, `qwen2.5-coder:7b`, `mistral:7b`, `qwen2.5-coder:14b`, `deepseek-r1:14b`, `mxbai-embed-large` |
-| **Plus** | 32 GB RAM or 12 GB+ VRAM | `qwen2.5:14b`, `qwen2.5-coder:14b`, `deepseek-r1:14b`, `mistral:7b`, `mxbai-embed-large` |
-
-Start the FastAPI backend:
-
-```powershell
-uvicorn app.main:app --reload
-```
-
-### 2. Desktop Client (Electron + React + TypeScript)
-
-```powershell
+# 3. Install desktop dependencies
 cd desktop
 npm install
-$env:OMNIS_API_URL="http://127.0.0.1:8000"
+cd ..
+```
+
+**Run in Development:**
+```powershell
+# Terminal 1 — Backend API
+python scripts/start_backend.py
+
+# Terminal 2 — Desktop UI
+cd desktop
 npm run dev
 ```
 
-- Press **`Ctrl+K`** (or **`Cmd+K`**) inside the app—or **`Ctrl+Shift+Space`** from anywhere in the OS—to open the **OMNIS Command Bar**.
-- Closing the window minimizes OMNIS to the system tray so it remains ready in the background.
-
----
-
-## Verification & Benchmarking
-
-### Run Backend Unit & Integration Tests
-
-The test suite is hermetic by default (it isolates tests from live Ollama instances unless marked `@pytest.mark.live_ollama`):
-
-```powershell
-python -m pytest
-```
-
-### Run Desktop Unit & Playwright Visual E2E Tests
-
+**Build Packaged Executables:**
 ```powershell
 cd desktop
-npm test
-npm run test:e2e
-```
-
-### Run the Deterministic Benchmark Harness
-
-Measure real model quality across `grounded_qa`, `abstention`, `tool_call`, `coding` (with isolated subprocess test execution), and `planning` in both `standard` and `hard` tiers:
-
-```powershell
-python scripts/run_benchmark.py --model llama3.1:8b --tiers standard hard
-```
-
-Reports are written to `reports/benchmarks/<model>-<timestamp>.{json,md}`.
-
-### Run the Autonomous Workflow Acceptance Suite
-
-```powershell
-python scripts/run_autonomous_workflow_acceptance.py
+npm run build:backend
+npm run build
+npm run build:installer
+npm run build:portable
 ```
 
 ---
 
-## Key API Surfaces
+## 5. Hardware Requirements
 
-- **System, Hardware Tiers, MCP, Nudges & Hybrid Privacy**:
-  - `GET /system/profile` — hardware detection, recommended tier, model installation status, and pull commands
-  - `GET /system/mcp/servers`, `POST /system/mcp/servers`, `POST /system/mcp/servers/{id}/toggle` — permissioned MCP bridge
-  - `GET /system/profile/personal`, `PUT /system/profile/personal`, `DELETE /system/profile/personal/{id}` — inspectable personal profile with one-click *Forget*
-  - `GET /system/nudges`, `POST /system/nudges/{id}/dismiss` — rate-limited proactive nudges grounded in approvals and missions
-  - `GET /system/hybrid`, `PUT /system/hybrid`, `POST /system/hybrid/preview-redaction` — consent-gated BYOK hybrid online mode & PII redaction preview
-- **Unified Agent & Experience**:
-  - `POST /experience/requests`, `POST /experience/stream`
-  - `POST /agent/requests`, `GET /agent/requests/{id}/explainability`
-- **Memory & Knowledge**:
-  - `POST /memories`, `GET /memories/search`, `DELETE /memories/{id}`
-  - `GET /consciousness/summary`, `GET /consciousness/awareness`
-- **Projects & Visual Repository Intelligence**:
-  - `POST /projects`, `GET /projects`, `POST /projects/{id}/analyze`
-  - `GET /projects/{id}/graph?view=architecture|dependency|route|service|database|test`
-- **Safe Mutations, Controlled Terminal & Verified Coding**:
-  - `POST /mutations/file/create|edit|append|replace-text|update-structured`, `POST /mutations/{id}/approve|execute|rollback`
-  - `POST /terminal/preview`, `POST /terminal/{id}/approve|execute`
-  - `POST /coding/sessions`, `POST /coding/sessions/{id}/quality-gates`, `POST /coding/sessions/{id}/verified-execute`
-- **Planning, Autonomous Runtime, Missions & Self-Repair**:
-  - `POST /plans`, `POST /plans/{id}/approve`, `POST /plans/{id}/autonomous-execution`
-  - `POST /runtime`, `POST /runtime/{id}/tick`
-  - `GET /missions`, `POST /missions`, `GET /missions/{id}/next-action`
-  - `POST /projects/{id}/repairs/analyze`, `POST /projects/{id}/repairs/run`
-- **Audited Read-Only Tools**:
-  - `GET /tools`, `POST /tools/{tool_name}/execute`, `GET /tools/audit`
-  - Built-in tools: `file.discovery`, `file.read`, `file.search`, `folder.discovery`, `project.discovery`, `git.status`, `repository.structure`, `system.diagnostics`, plus any read-only tools bridged from enabled MCP servers.
+OMNIS automatically probes your hardware and selects an appropriate model tier (`OMNIS_MODEL_TIER=auto`):
+
+| Tier | RAM | GPU / VRAM | Recommended Coding / Reasoning Models |
+| :--- | :--- | :--- | :--- |
+| **Lite** | 8 GB+ | CPU / 4 GB | `qwen2.5-coder:3b`, `llama3.2:3b` |
+| **Standard** | 16 GB+ | 6–8 GB | `qwen2.5-coder:7b`, `llama3.1:8b`, `mxbai-embed-large` |
+| **Plus** | 24 GB+ | 12 GB | `qwen2.5-coder:14b`, `llama3.1:8b`, `mxbai-embed-large` |
+| **Workstation** | 32 GB+ | 16 GB+ | `qwen2.5-coder:14b`, `deepseek-r1:14b`, `llama3.1:8b`, `mxbai-embed-large` |
+| **Custom** | Any | Any | User-selected models via Setup or `.env` |
+
+---
+
+## 6. Local AI Setup
+
+OMNIS connects to local Ollama (`OMNIS_OLLAMA_BASE_URL=http://127.0.0.1:11434`).
+
+- **Automatic Setup:** During first-run onboarding (or in **System Setup**), OMNIS detects Ollama and pulls recommended models automatically with resumable progress.
+- **Capability-Ranked Routing:** When multiple coding models are installed, OMNIS automatically ranks and selects the strongest available coding model (`qwen2.5-coder:14b` / `codestral` / `devstral` > `deepseek-r1:14b` > `qwen2.5-coder:7b`) and falls back gracefully to smaller installed models on transient VRAM/500 errors.
+- **Honest Offline Mode:** If no coding model is installed, OMNIS clearly displays **Offline Scaffold Mode** and offers one-click model installation rather than silently faking AI output.
+
+---
+
+## 7. Workflow Center
+
+Workflow Center drives autonomous project creation and iterative upgrades through 6 transparent stages:
+
+1. **Planning (10%)** — Objective decomposition and risk/domain analysis.
+2. **Architecture (20%)** — Dynamic multi-page layout, database schema, and cross-file contract lock.
+3. **Code Generation (45%)** — Bespoke frontend pages, CSS, backend services, API client, and test suite synthesis.
+4. **Testing (70%)** — Automated lint, type-check, build, `unittest` / FastAPI `TestClient`, and live headless browser verification.
+5. **Repair (85%)** — Up to 3 surgical self-healing repair attempts with snapshot rollback protection.
+6. **Verification (100%)** — Final evidence capture, Git commit, repository indexing, and live app readiness.
+
+Every card displays the exact model used, architecture type, synthesis mode, and a live `Worked for:` stopwatch.
+
+---
+
+## 8. Full-Stack Generation
+
+For web application requests (dashboards, portfolios, study planners, CRMs, trackers, stores, etc.), OMNIS synthesizes a complete runnable stack:
+
+```text
+<project-workspace>/
+├── frontend/
+│   ├── api.js              # Live fetch() client bound to /api/<resource>
+│   ├── styles.css          # Semantic base layer + bespoke domain CSS theme
+│   └── pages/*.html        # Multi-page interactive UI wired to window.AppApi
+├── backend/
+│   ├── models.py           # Pydantic v2 request/response schemas
+│   ├── database.py         # SQLite persistence layer with safe connection cleanup
+│   └── server.py           # FastAPI CRUD routes + /health + /api/stats + StaticFiles
+├── data/app.db             # Local SQLite database
+├── tests/test_api.py       # FastAPI TestClient CRUD & validation suite
+└── requirements.txt
+```
+
+Clicking **Open Live App ↗** launches the generated FastAPI server on a dynamically allocated localhost port via the Managed Live App Runner and opens the live multi-page UI connected to SQLite.
+
+---
+
+## 9. Privacy Model
+
+- **100% Local Execution by Default:** Inference runs locally via Ollama; databases (`data/omnis.db`), generated workspaces (`projects/`), and logs (`%APPDATA%\OMNIS\logs\`) stay strictly on disk.
+- **Zero Telemetry:** OMNIS does not phone home, track usage, or upload source code to external servers.
+- **Explicit Approval & Security Boundaries:** Production/staging deployments enforce `OMNIS_REQUIRE_AUTHENTICATION=true` and `OMNIS_API_TOKEN`; filesystem tools are scoped to `OMNIS_TOOL_ALLOWED_ROOTS`; destructive actions respect approval gates.
+
+---
+
+## Repository Structure & Documentation
+
+- [ARCHITECTURE_OVERVIEW.md](ARCHITECTURE_OVERVIEW.md) — System architecture, data flows, and module boundaries
+- [docs/audits/OMNIS_PRODUCTION_HARDENING_REPORT.md](docs/audits/OMNIS_PRODUCTION_HARDENING_REPORT.md) — Production hardening audit & release readiness certification
+- [docs/archive/](docs/archive/) — Historical phase reports and certification records
+- [desktop/README.md](desktop/README.md) — Desktop Electron/Vite development & packaging guide
+
+## Verification
+
+```powershell
+py -3.11 -m compileall -q app tests scripts
+ruff check app tests scripts
+pytest -q
+cd desktop && npm test -- --run && npm run test:e2e
+```

@@ -262,13 +262,16 @@ def main() -> int:
         exit_code = int(pytest_exit)
         results = _read_results(results_path)
         scenarios = _complete_results(results)
-        report_path = ROOT / "AUTONOMOUS_WORKFLOW_ACCEPTANCE_REPORT.md"
+        reports_dir = ROOT / "docs" / "archive"
+        reports_dir.mkdir(parents=True, exist_ok=True)
+        report_path = reports_dir / "AUTONOMOUS_WORKFLOW_ACCEPTANCE_REPORT.md"
         report_path.write_text(
             _report_markdown(scenarios, exit_code, results.get("started_at")),
             encoding="utf-8",
         )
-        logged = _append_failures(ROOT / "OMNIS_FAILURE_LOG.md", scenarios)
-        closed = _close_resolved_failures(ROOT / "OMNIS_FAILURE_LOG.md", scenarios)
+        failure_log_path = reports_dir / "OMNIS_FAILURE_LOG.md"
+        logged = _append_failures(failure_log_path, scenarios)
+        closed = _close_resolved_failures(failure_log_path, scenarios)
         print(f"Acceptance report: {report_path}")
         print(f"Failure log entries added: {logged}")
         print(f"Previously logged acceptance failures closed: {closed}")

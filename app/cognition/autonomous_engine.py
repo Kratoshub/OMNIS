@@ -1529,20 +1529,6 @@ class AutonomousExecutionEngine:
             return True
         return False
 
-    def _auto_check_elapsed_breach(self, wf: dict[str, Any]) -> None:
-        try:
-            started_dt = datetime.fromisoformat(str(wf["started_at"]))
-            elapsed = (datetime.now(UTC) - started_dt).total_seconds()
-            if elapsed > float(wf["initial_eta_seconds"]) and not wf.get("deadline_breached"):
-                self.check_deadline_breach(
-                    wf["id"],
-                    wf["user_id"],
-                    simulated_elapsed_seconds=elapsed,
-                    blocker="Extended self-healing validation cycle",
-                )
-        except Exception:  # noqa: BLE001, S110
-            pass
-
     # -------------------------------------------------------------------------
     # PHASE 7: DEADLINE BREACH DETECTION & CONTROLS
     # -------------------------------------------------------------------------

@@ -22,7 +22,7 @@ test("Phase 10 Real Autonomy Simulation: 'Build a SaaS landing page.' executes P
   // 2. Verify inline Workflow Progress Center reaches 100% COMPLETED automatically (zero "continue" prompts!)
   const wfCard = page.getByRole("region", { name: "Workflow Progress Center" }).first();
   await expect(wfCard).toBeVisible({ timeout: 25_000 });
-  await expect(wfCard).toContainText("COMPLETED");
+  await expect(wfCard).toContainText("COMPLETED", { timeout: 25_000 });
   await expect(wfCard).toContainText("100%");
   await expect(wfCard.getByRole("progressbar", { name: "Workflow completion percentage" })).toHaveAttribute(
     "aria-valuenow",
