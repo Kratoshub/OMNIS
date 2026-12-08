@@ -170,3 +170,48 @@ def test_forgemind_9_module_brief_is_llm_first_not_startup_template(tmp_path: Pa
 
     val = run_fullstack_validation_suite(root)
     assert val["all_passed"] is True, val["failures"]
+
+
+def test_workflow_v2_accepts_prd_attachment_and_passes_to_model(tmp_path: Path, monkeypatch) -> None:
+    """Attaching a PRD/spec file in Workflow Center extracts its text and feeds it into synthesis."""
+    import base64
+
+    monkeypatch.setenv("OMNIS_DATABASE_PATH", str(tmp_path / "att.db"))
+    monkeypatch.setenv("OMNIS_PROJECTS_ROOT", str(tmp_path / "projects"))
+    monkeypatch.setenv("OMNIS_MEMORY_VECTOR_BACKEND", "in_memory")
+    monkeypatch.setenv("OMNIS_REQUIRE_AUTHENTICATION", "false")
+    monkeypatch.setenv("OMNIS_SYNTHESIS_MODE", "ollama")
+    get_settings.cache_clear()
+
+    seen_prompts: list[str] = []
+
+    def capture_llm(*, model: str, prompt: str, json_mode: bool = False, **kwargs) -> str:
+        seen_prompts.append(prompt)
+        return "{}"
+
+    prd_text = "# FleetPulse PRD\nEntities: Vehicles, Drivers, MaintenanceLogs.\n"
+    prd_b64 = base64.b64encode(prd_text.encode("utf-8")).decode("ascii")
+
+    with TestClient(app) as client:
+        synth = app.state.autonomous_engine._synthesis
+        with (
+            patch.object(synth, "available_models", return_value=["qwen2.5-coder:14b"]),
+            patch.object(synth, "_hardware_allows_large_models", return_value=(True, False)),
+            patch.object(synth, "_call_ollama", side_effect=capture_llm),
+        ):
+            synth._last_ollama_reachable = True
+            resp = client.post(
+                "/system/workflows/start",
+                json={
+                    "user_id": "att-owner",
+                    "project_name": "FleetPulse",
+                    "project_brief": "Build a fleet management platform from the attached PRD.",
+                    "attachments": [{"name": "fleet_prd.md", "content_base64": prd_b64}],
+                    "run_async": False,
+                    "synthesis_mode": "ollama",
+                },
+            )
+            assert resp.status_code == 200
+            wf = resp.json()
+            assert wf["state"] == "COMPLETED"
+            assert any("FleetPulse PRD" in p and "MaintenanceLogs" in p for p in seen_prompts)

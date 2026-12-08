@@ -858,9 +858,53 @@ def list_autonomous_workflows(
     return request.app.state.autonomous_engine.list_workflows(user_id, limit=limit)
 
 
+def _analyze_workflow_image_attachment(
+    request: Request,
+    name: str,
+    image_base64: str,
+) -> str:
+    """Use an installed local Ollama vision model to analyze an attached wireframe/mockup if available."""
+    synth = getattr(getattr(request.app.state, "autonomous_engine", None), "_synthesis", None)
+    if synth is None:
+        return f"[Attached image: {name}]"
+    try:
+        caps = synth.detect_capabilities()
+        vision_models = caps.get("vision_models") or []
+        if not vision_models:
+            return (
+                f"[Attached image: {name} — no local vision model installed; "
+                "use filename & Project Brief context]"
+            )
+        vision_model = str(vision_models[0])
+        import httpx
+
+        resp = httpx.post(
+            f"{synth.ollama_base_url}/api/generate",
+            json={
+                "model": vision_model,
+                "prompt": (
+                    "Describe the application UI, layout, navigation, sections, entities, "
+                    "data fields, and visual style shown in this image concisely for a software architect."
+                ),
+                "images": [image_base64],
+                "stream": False,
+            },
+            timeout=httpx.Timeout(connect=10.0, read=60.0, write=30.0, pool=10.0),
+        )
+        resp.raise_for_status()
+        summary = str(resp.json().get("response") or "").strip()
+        if summary:
+            return f"[Vision analysis of {name} via {vision_model}]\n{summary[:1800]}"
+    except Exception:  # noqa: BLE001, S110
+        pass
+    return f"[Attached image: {name}]"
+
+
 @router.post("/workflows/start")
 def start_autonomous_workflow(request: Request, payload: dict) -> dict:
     from fastapi import HTTPException
+
+    from app.api.attachments import extract_attachments
 
     user_id = str(payload.get("user_id", "desktop-user"))
     project_name = str(payload.get("project_name") or "").strip() or None
@@ -870,6 +914,34 @@ def start_autonomous_workflow(request: Request, payload: dict) -> dict:
         or payload.get("message")
         or ""
     ).strip()
+
+    raw_attachments = payload.get("attachments") or []
+    attachment_sections: list[str] = []
+    if isinstance(raw_attachments, list) and raw_attachments:
+        try:
+            extracted, _ = extract_attachments(raw_attachments)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        for att in extracted:
+            if att.get("kind") == "text":
+                text_body = str(att.get("text") or "").strip()[:3000]
+                if text_body:
+                    attachment_sections.append(
+                        f"--- Attached File: {att['name']} ---\n{text_body}"
+                    )
+            elif att.get("kind") == "image":
+                attachment_sections.append(
+                    _analyze_workflow_image_attachment(
+                        request,
+                        str(att.get("name") or "image"),
+                        str(att.get("image_base64") or ""),
+                    )
+                )
+
+    if attachment_sections:
+        attached_block = "\n\nATTACHED REFERENCE SPECIFICATIONS:\n" + "\n\n".join(attachment_sections)
+        objective = f"{objective}{attached_block}".strip()
+
     if not objective:
         raise HTTPException(status_code=400, detail="project_brief or objective is required")
     return request.app.state.autonomous_engine.execute_objective(

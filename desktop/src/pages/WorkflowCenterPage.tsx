@@ -1,7 +1,8 @@
-import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { ChangeEvent, FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import {
   api,
   apiBaseUrl,
+  type ChatAttachment,
   type Json,
   type ModelDownloadJobRecord,
   type WorkflowCapabilitiesResponse,
@@ -32,8 +33,30 @@ export function WorkflowCenterPage() {
   const installAbortRef = useRef<AbortController | null>(null);
   const [projectName, setProjectName] = useState("");
   const [objective, setObjective] = useState("");
+  const [attachedFiles, setAttachedFiles] = useState<File[]>([]);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [launching, setLaunching] = useState(false);
   const [error, setError] = useState("");
+
+  const encodeFileBase64 = (file: File): Promise<ChatAttachment> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const raw = typeof reader.result === "string" ? reader.result : "";
+        const base64 = raw.includes(",") ? raw.split(",")[1] : raw;
+        resolve({ name: file.name, content_base64: base64 });
+      };
+      reader.onerror = () => reject(new Error(`Could not read ${file.name}`));
+      reader.readAsDataURL(file);
+    });
+
+  const handleAttachFiles = (event: ChangeEvent<HTMLInputElement>) => {
+    const picked = Array.from(event.target.files ?? []);
+    if (picked.length > 0) {
+      setAttachedFiles((prev) => [...prev, ...picked].slice(0, 6));
+    }
+    event.target.value = "";
+  };
 
   useEffect(() => {
     const rawSearch = window.location.protocol === "file:"
@@ -81,17 +104,22 @@ export function WorkflowCenterPage() {
     e.preventDefault();
     const trimmed = objective.trim();
     const cleanName = projectName.trim();
-    if (!trimmed || launching) return;
+    if ((!trimmed && attachedFiles.length === 0) || launching) return;
     setLaunching(true);
     setError("");
     try {
-      const created = await api.startAutonomousWorkflow(trimmed, {
+      const encodedAttachments = attachedFiles.length
+        ? await Promise.all(attachedFiles.map(encodeFileBase64))
+        : undefined;
+      const created = await api.startAutonomousWorkflow(trimmed || `Build ${cleanName || "attached specification"}`, {
         run_async: true,
         project_name: cleanName || undefined,
-        project_brief: trimmed,
+        project_brief: trimmed || undefined,
+        attachments: encodedAttachments,
       });
       setProjectName("");
       setObjective("");
+      setAttachedFiles([]);
       if (created && typeof created === "object") {
         setWorkflows((prev) => [asRec(created), ...prev.filter((w) => w.id !== asRec(created).id)]);
       }
@@ -288,8 +316,39 @@ export function WorkflowCenterPage() {
               }}
             />
           </div>
-          <div style={{ display: "flex", justifyContent: "flex-end" }}>
-            <button type="submit" className="primary-button" disabled={launching || !objective.trim()}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                accept=".md,.txt,.json,.csv,.pdf,.docx,.png,.jpg,.jpeg,.py,.ts,.tsx,.js,.html,.css,.sql,.yaml,.yml"
+                style={{ display: "none" }}
+                onChange={handleAttachFiles}
+              />
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={launching}
+              >
+                📎 Attach Files (PRD, PDF, CSV, Mockup)
+              </button>
+              {attachedFiles.map((file, idx) => (
+                <span key={`${file.name}-${idx}`} className="tag" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                  {file.name}
+                  <button
+                    type="button"
+                    aria-label={`Remove ${file.name}`}
+                    style={{ background: "none", border: 0, color: "inherit", cursor: "pointer", padding: 0, fontWeight: 700 }}
+                    onClick={() => setAttachedFiles((prev) => prev.filter((_, i) => i !== idx))}
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
+            <button type="submit" className="primary-button" disabled={launching || (!objective.trim() && attachedFiles.length === 0)}>
               {launching ? "Executing Autonomously…" : "Execute Until Complete"}
             </button>
           </div>
