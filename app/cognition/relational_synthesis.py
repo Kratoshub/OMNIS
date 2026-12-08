@@ -974,6 +974,7 @@ from pathlib import Path
 
 from sqlalchemy import create_engine, event
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
 from backend.models import Base, {model_imports}
@@ -1023,13 +1024,23 @@ def dispose_database() -> None:
     engine.dispose()
 
 
-def init_db() -> None:
-    Base.metadata.create_all(bind=engine)
+def _seed_all() -> None:
     if os.environ.get("APP_DISABLE_SEED") == "1":
         return
     with SessionLocal() as session:
 {seeding_code}
         session.commit()
+
+
+def init_db() -> None:
+    Base.metadata.create_all(bind=engine)
+    try:
+        _seed_all()
+    except OperationalError:
+        # Self-heal if an older/stale SQLite file has incompatible columns
+        Base.metadata.drop_all(bind=engine)
+        Base.metadata.create_all(bind=engine)
+        _seed_all()
 
 
 def get_db() -> Generator[Session, None, None]:

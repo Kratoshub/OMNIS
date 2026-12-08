@@ -231,7 +231,16 @@ export function AutonomousWorkflowCard({
           <h3>{objective}</h3>
         </div>
         <div className="awf-header-right">
-          {livePreviewUrl && state === "COMPLETED" && (
+          {state === "COMPLETED" && isFullstack && projectId ? (
+            <button
+              type="button"
+              className="primary-button awf-open-app-btn"
+              disabled={Boolean(busyAction)}
+              onClick={() => void launchLiveFullstackApp(false)}
+            >
+              {busyAction === "start-app" ? "Starting Server…" : "🚀 Open Live App ↗"}
+            </button>
+          ) : livePreviewUrl && state === "COMPLETED" ? (
             <a
               href={livePreviewUrl}
               target="_blank"
@@ -240,7 +249,7 @@ export function AutonomousWorkflowCard({
             >
               🚀 Open Live App ↗
             </a>
-          )}
+          ) : null}
           <span className={`awf-state-badge ${state.toLowerCase()}`}>{state.replace(/_/g, " ")}</span>
           <strong className="awf-percent">{progress}%</strong>
         </div>

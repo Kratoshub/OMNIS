@@ -1236,6 +1236,12 @@ def synthesize_fullstack_workspace(
     root.mkdir(parents=True, exist_ok=True)
     for sub in ("backend", "frontend", "frontend/pages", "frontend/vendor", "data", "tests"):
         (root / sub).mkdir(parents=True, exist_ok=True)
+    stale_db = root / "data" / "app.db"
+    if stale_db.is_file():
+        try:
+            stale_db.unlink()
+        except OSError:
+            pass
 
     # Phase 1: Domain Entity Discovery & Relational Blueprint
     if on_progress:
