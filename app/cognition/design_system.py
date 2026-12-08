@@ -61,6 +61,14 @@ _DOMAIN_PALETTES: dict[str, dict[str, str]] = {
         "accent_soft": "rgba(167, 139, 250, 0.15)",
         "default_theme": "dark",
     },
+    "rpg": {
+        "name": "Chronicle Gold",
+        "accent": "#f59e0b",
+        "accent_hover": "#d97706",
+        "accent_2": "#a855f7",
+        "accent_soft": "rgba(245, 158, 11, 0.16)",
+        "default_theme": "dark",
+    },
     "startup": {
         "name": "Foundry Obsidian",
         "accent": "#6366f1",
@@ -104,6 +112,8 @@ _TIMELINE_ENTITIES = {
 
 def select_domain_palette(domain: str, objective: str) -> dict[str, str]:
     low = f"{domain} {objective}".lower()
+    if any(k in low for k in ("rpg", "dungeon", "campaign", "quest", "faction", "lore", "guild", "tabletop")):
+        return _DOMAIN_PALETTES["rpg"]
     if any(k in low for k in ("startup", "founder", "runway", "investor", "funding", "foundry", "product development", "roadmap", "sprint")):
         return _DOMAIN_PALETTES["startup"]
     if any(k in low for k in ("hospital", "clinic", "patient", "doctor", "medical", "healthcare")):
@@ -1073,32 +1083,42 @@ def generate_premium_dashboard_html(
     palette: dict[str, str],
     *,
     domain_intel: dict[str, Any] | None = None,
+    expert_profile: dict[str, Any] | None = None,
+    domain_components: dict[str, Any] | None = None,
 ) -> str:
     shell_open = _render_sidebar_and_shell_open(
         schema, project_name, "dashboard", "Dashboard", include_chart_js=True,
     )
+    terms = (expert_profile or {}).get("terminology") or {}
+    unit_plural = str(terms.get("unit_plural") or "Workspace Entries")
+    status_pill = str(terms.get("status_label") or "Live")
+    activity_title = str(terms.get("activity_title") or "Live Domain Feed")
+    schedule_title = str(terms.get("schedule_title") or "Active Workflow Queue")
+    meter_label = str(terms.get("meter_label") or "Workflow Completion")
+
     quick_actions = "\n          ".join(
         f'<a href="/pages/{e["table"].replace("_", "-")}.html" class="ds-btn ds-btn-secondary ds-btn-sm">+ {e["name"]}</a>'
         for e in schema["entities"][:4]
     )
+    personas = (expert_profile or {}).get("users") or (domain_intel or {}).get("users") or []
     persona_pills = ""
-    if domain_intel and domain_intel.get("users"):
+    if personas:
         persona_pills = (
             '<div class="ds-toolbar-group" style="margin-top:10px;">'
-            + "".join(f'<span class="ds-badge ds-badge-neutral">{u}</span>' for u in domain_intel["users"][:4])
+            + "".join(f'<span class="ds-badge ds-badge-neutral">{u}</span>' for u in personas[:4])
             + "</div>"
         )
     kpi_cards = "\n        ".join(
         f'<a href="/pages/{e["table"].replace("_", "-")}.html" class="ds-kpi">'
         f'<span class="ds-kpi-label">{e["table"].replace("_", " ").title()}</span>'
         f'<strong class="ds-kpi-value" id="kpi-{e["table"]}">—</strong>'
-        f'<div class="ds-kpi-foot"><span>Active records</span><span class="ds-badge ds-badge-success">Live</span></div>'
+        f'<div class="ds-kpi-foot"><span>{unit_plural}</span><span class="ds-badge ds-badge-success">{status_pill}</span></div>'
         f'</a>'
         for e in schema["entities"]
     )
-    rel_badges = "\n        ".join(
-        f'<span class="ds-badge ds-badge-neutral">{r["parent"]} → {r["child"]} ({r["cardinality"]})</span>'
-        for r in schema["relationships"]
+    widget_badges = "\n        ".join(
+        f'<span class="ds-badge ds-badge-neutral">{w}</span>'
+        for w in ((domain_components or {}).get("specialized_widgets") or [])[:4]
     ) or '<span class="ds-badge ds-badge-neutral">Relational SQLite Active</span>'
 
     entities_meta = json.dumps([
@@ -1112,15 +1132,17 @@ def generate_premium_dashboard_html(
         for e in schema["entities"]
     ])
 
+    intel_primary = domain_intel.get("primary_chart_title") if domain_intel else None
+    intel_secondary = domain_intel.get("secondary_chart_title") if domain_intel else None
     primary_chart_title = (
-        domain_intel.get("primary_chart_title")
-        if domain_intel and domain_intel.get("primary_chart_title")
-        else "Workspace Volume Overview"
+        intel_primary
+        if intel_primary and intel_primary != "Workspace Volume Overview"
+        else (terms.get("primary_chart") or f"{schema['domain']} Activity")
     )
     secondary_chart_title = (
-        domain_intel.get("secondary_chart_title")
-        if domain_intel and domain_intel.get("secondary_chart_title")
-        else "Workstream Distribution"
+        intel_secondary
+        if intel_secondary and intel_secondary != "Workstream Distribution"
+        else (terms.get("secondary_chart") or f"{schema['domain']} Distribution")
     )
 
     return f"""{shell_open}
@@ -1139,6 +1161,20 @@ def generate_premium_dashboard_html(
           {kpi_cards}
         </section>
 
+        <section class="ds-panel" aria-label="Domain health and progress meters">
+          <div class="ds-panel-header">
+            <div>
+              <h2 class="ds-panel-title">{meter_label} &amp; Live Domain Metrics</h2>
+              <p class="ds-panel-sub">Computed live from SQLAlchemy aggregates &amp; workflow lifecycles</p>
+            </div>
+            <div class="ds-toolbar-group">{widget_badges}</div>
+          </div>
+          <div id="domain-meters" class="ds-kpi-grid">
+            <div class="ds-skeleton"></div>
+            <div class="ds-skeleton"></div>
+          </div>
+        </section>
+
         <section class="ds-chart-grid" aria-label="Analytics visualizations">
           <div class="ds-panel">
             <div class="ds-panel-header">
@@ -1149,7 +1185,7 @@ def generate_premium_dashboard_html(
               <span class="ds-badge">Chart.js Live</span>
             </div>
             <div class="ds-chart-box">
-              <canvas id="bar-chart" aria-label="Entity counts bar chart"></canvas>
+              <canvas id="bar-chart" aria-label="Domain metrics bar chart"></canvas>
             </div>
           </div>
 
@@ -1157,23 +1193,23 @@ def generate_premium_dashboard_html(
             <div class="ds-panel-header">
               <div>
                 <h2 class="ds-panel-title">{secondary_chart_title}</h2>
-                <p class="ds-panel-sub">Proportional share across active workspace entities</p>
+                <p class="ds-panel-sub">Proportional share across active workspace modules</p>
               </div>
               <span class="ds-badge ds-badge-info">Real-Time</span>
             </div>
             <div class="ds-chart-box">
-              <canvas id="doughnut-chart" aria-label="Entity share doughnut chart"></canvas>
+              <canvas id="doughnut-chart" aria-label="Domain share doughnut chart"></canvas>
             </div>
           </div>
         </section>
 
-        <section class="ds-panel" aria-label="Recent activity">
+        <section class="ds-panel" aria-label="{activity_title}">
           <div class="ds-panel-header">
             <div>
-              <h2 class="ds-panel-title">Recent Activity</h2>
-              <p class="ds-panel-sub">Latest persisted records across all relational tables</p>
+              <h2 class="ds-panel-title">{activity_title}</h2>
+              <p class="ds-panel-sub">{schedule_title}</p>
             </div>
-            <div class="ds-toolbar-group">{rel_badges}</div>
+            <span class="ds-badge ds-badge-success">{status_pill}</span>
           </div>
           <div id="recent-activity" class="ds-activity-list">
             <div class="ds-skeleton"></div>
@@ -1189,6 +1225,9 @@ def generate_premium_dashboard_html(
       try {{
         const stats = await window.AppApi.stats();
         const counts = stats.counts || {{}};
+        const sums = stats.sums || {{}};
+        const averages = stats.averages || {{}};
+        const statusBreakdown = stats.status_breakdown || {{}};
         const labels = [];
         const values = [];
 
@@ -1200,6 +1239,37 @@ def generate_premium_dashboard_html(
           values.push(val);
         }});
 
+        // Render computed Domain KPIs & Progress Meters
+        const metersEl = document.getElementById("domain-meters");
+        const meterCards = [];
+        Object.entries(statusBreakdown).forEach(([tbl, info]) => {{
+          const pct = Number(info.completion_pct || 0);
+          const title = tbl.replace(/_/g, " ").replace(/\\b\\w/g, (c) => c.toUpperCase()) + " Completion";
+          meterCards.push(`
+            <div class="ds-kpi">
+              <span class="ds-kpi-label">${{title}}</span>
+              <strong class="ds-kpi-value">${{pct}}%</strong>
+              <div class="ds-progress"><div class="ds-progress-fill" style="width:${{Math.min(100, Math.max(4, pct))}}%"></div></div>
+            </div>
+          `);
+        }});
+        Object.entries(averages).forEach(([tbl, cols]) => {{
+          Object.entries(cols).slice(0, 1).forEach(([col, avgVal]) => {{
+            const label = tbl.replace(/_/g, " ").replace(/\\b\\w/g, (c) => c.toUpperCase()) + " · Avg " + col.replace(/_/g, " ");
+            const isPct = col.includes("pct") || col.includes("rate") || col.includes("reputation") || col.includes("proficiency");
+            const display = isPct ? `${{Math.round(avgVal)}}%` : Number(avgVal).toLocaleString();
+            const sumVal = sums[tbl] && sums[tbl][col] !== undefined ? Number(sums[tbl][col]).toLocaleString() : "";
+            meterCards.push(`
+              <div class="ds-kpi">
+                <span class="ds-kpi-label">${{label}}</span>
+                <strong class="ds-kpi-value">${{display}}</strong>
+                ${{isPct ? `<div class="ds-progress"><div class="ds-progress-fill" style="width:${{Math.min(100, Math.max(4, Number(avgVal)))}}%"></div></div>` : `<div class="ds-kpi-foot"><span>Total: ${{sumVal}}</span></div>`}}
+              </div>
+            `);
+          }});
+        }});
+        metersEl.innerHTML = meterCards.slice(0, 4).join("") || '<div class="ds-kpi"><span class="ds-kpi-label">Workspace Health</span><strong class="ds-kpi-value">100%</strong><div class="ds-progress"><div class="ds-progress-fill" style="width:100%"></div></div></div>';
+
         if (typeof window.Chart === "function") {{
           const tickColor = getComputedStyle(document.documentElement).getPropertyValue("--ds-muted").trim() || "#94a3b8";
           const gridColor = "rgba(148, 163, 184, 0.14)";
@@ -1208,7 +1278,7 @@ def generate_premium_dashboard_html(
             data: {{
               labels,
               datasets: [{{
-                label: "Records",
+                label: "{unit_plural}",
                 data: values,
                 backgroundColor: labels.map((_, i) => CHART_COLORS[i % CHART_COLORS.length]),
                 borderRadius: 8,
@@ -1261,7 +1331,7 @@ def generate_premium_dashboard_html(
           }});
         }}
         if (!feed.length) {{
-          activityEl.innerHTML = '<div class="ds-empty"><p>No records yet. Use the quick actions above to create your first entry.</p></div>';
+          activityEl.innerHTML = '<div class="ds-empty"><p>No entries yet. Use the quick actions above to create your first entry.</p></div>';
         }} else {{
           activityEl.innerHTML = feed.slice(0, 6).map((item) => `
             <div class="ds-activity-item">
@@ -1293,12 +1363,18 @@ def generate_premium_entity_html(
     project_name: str,
     page: dict[str, Any],
     entity: dict[str, Any],
+    *,
+    lifecycle_stages: list[str] | None = None,
 ) -> str:
     table = entity["table"]
     ent_name = entity["name"]
     fields = entity["fields"]
     fks = entity.get("foreign_keys", [])
     default_view = select_entity_view_mode(entity)
+    stage_field = next((f["name"] for f in fields if f["name"] in {"status", "stage"}), None)
+    stages = list(lifecycle_stages or [])
+    if stage_field and not stages:
+        stages = ["Planned", "Active", "In Review", "Completed"]
 
     shell_open = _render_sidebar_and_shell_open(
         schema, project_name, page["slug"], page["title"], include_chart_js=False,
@@ -1310,7 +1386,13 @@ def generate_premium_entity_html(
         fid = f"f-{f['name']}"
         label = f["name"].replace("_", " ").title()
         req = " required" if f.get("required", True) and f["type"] != "bool" else ""
-        if f["type"] == "text":
+        if stage_field and f["name"] == stage_field and stages:
+            opts = "".join(f'<option value="{st}">{st}</option>' for st in stages)
+            modal_fields.append(
+                f'<div class="ds-field"><label class="ds-label" for="{fid}">{label}</label>'
+                f'<select id="{fid}" class="ds-select"{req}>{opts}</select></div>'
+            )
+        elif f["type"] == "text":
             modal_fields.append(
                 f'<div class="ds-field"><label class="ds-label" for="{fid}">{label}</label>'
                 f'<textarea id="{fid}" class="ds-textarea" rows="3" placeholder="Enter {label.lower()}..."{req}></textarea></div>'
@@ -1342,6 +1424,8 @@ def generate_premium_entity_html(
         "name": ent_name,
         "title": page["title"],
         "defaultView": default_view,
+        "stageField": stage_field,
+        "lifecycleStages": stages,
         "fields": fields,
         "foreignKeys": [
             {
@@ -1433,6 +1517,16 @@ def generate_premium_entity_html(
       return map[id] ? `${{map[id]}} (#${{id}})` : `#${{id}}`;
     }}
 
+    function stageControl(row) {{
+      if (!CFG.stageField || !CFG.lifecycleStages || !CFG.lifecycleStages.length) return "";
+      const cur = String(row[CFG.stageField] || CFG.lifecycleStages[0]);
+      const idx = CFG.lifecycleStages.findIndex(s => s.toLowerCase() === cur.toLowerCase());
+      const next = idx >= 0 && idx < CFG.lifecycleStages.length - 1 ? CFG.lifecycleStages[idx + 1] : null;
+      return next
+        ? `<button type="button" class="ds-btn ds-btn-secondary ds-btn-sm" onclick="transitionStage(${{row.id}}, '${{next.replace(/'/g, "\\'")}}')">Advance → ${{next}}</button>`
+        : `<span class="ds-badge ds-badge-success">${{cur}}</span>`;
+    }}
+
     function renderView() {{
       const root = document.getElementById("entity-view-root");
       const q = (document.getElementById("search-input").value || "").trim().toLowerCase();
@@ -1505,6 +1599,9 @@ def generate_premium_entity_html(
         const groupField = CFG.fields.find(f => ["status", "stage", "category", "tier"].includes(f.name)) || CFG.fields[0];
         const titleField = CFG.fields[0];
         const groups = {{}};
+        if (CFG.stageField && groupField.name === CFG.stageField && CFG.lifecycleStages.length) {{
+          CFG.lifecycleStages.forEach(st => {{ groups[st] = []; }});
+        }}
         rows.forEach(r => {{
           const key = String(r[groupField.name] || "General");
           (groups[key] = groups[key] || []).push(r);
@@ -1523,7 +1620,7 @@ def generate_premium_entity_html(
                   ${{CFG.foreignKeys.map(fk => `<div><span class="ds-badge">${{fkDisplay(fk, r[fk.column])}}</span></div>`).join("")}}
                 </div>
                 <div class="ds-card-footer">
-                  <span style="font-size:12px;color:var(--ds-muted);">#${{r.id}}</span>
+                  ${{stageControl(r)}}
                   <button type="button" class="ds-btn ds-btn-danger ds-btn-sm" onclick="removeItem(${{r.id}})">Delete</button>
                 </div>
               </article>
@@ -1546,7 +1643,7 @@ def generate_premium_entity_html(
           <td><span class="ds-badge ds-badge-neutral">#${{r.id}}</span></td>
           ${{CFG.fields.map(f => `<td>${{formatValue(f, r[f.name])}}</td>`).join("")}}
           ${{CFG.foreignKeys.map(fk => `<td><span class="ds-badge">${{fkDisplay(fk, r[fk.column])}}</span></td>`).join("")}}
-          <td><button type="button" class="ds-btn ds-btn-danger ds-btn-sm" onclick="removeItem(${{r.id}})">Delete</button></td>
+          <td style="display:flex;gap:8px;align-items:center;">${{stageControl(r)}}<button type="button" class="ds-btn ds-btn-danger ds-btn-sm" onclick="removeItem(${{r.id}})">Delete</button></td>
         </tr>
       `).join("");
 
@@ -1588,6 +1685,17 @@ def generate_premium_entity_html(
         renderView();
       }});
     }});
+
+    window.transitionStage = async (id, nextStage) => {{
+      if (!CFG.stageField) return;
+      try {{
+        await window.AppApi[CFG.table].update(id, {{ [CFG.stageField]: nextStage }});
+        window.showToast(`${{CFG.name}} #${{id}} moved to ${{nextStage}}.`, "success");
+        await refreshData();
+      }} catch (err) {{
+        window.showToast(err.message, "error");
+      }}
+    }};
 
     window.removeItem = async (id) => {{
       try {{

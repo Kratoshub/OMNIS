@@ -26,6 +26,11 @@ from app.cognition.design_system import (
     select_domain_palette,
     select_entity_view_mode,
 )
+from app.cognition.domain_expertise import (
+    build_domain_components_registry,
+    run_domain_expert_interview,
+    run_domain_purity_and_contamination_audit,
+)
 from app.cognition.domain_intelligence import (
     analyze_domain_intelligence,
     build_project_manifest,
@@ -205,7 +210,7 @@ def should_build_fullstack(objective: str, archetype: str) -> bool:
         r"\b(full[\s-]?stack|backend|api|database|crud|multi[\s-]?page|dashboard|tracker|inventory|blog|chat|"
         r"portfolio|manager|analytics|study|university|school|course|notes|crm|store|shop|startup|founder|"
         r"runway|investor|funding|milestone|hospital|clinic|patient|doctor|healthcare|platform|portal|"
-        r"operating\s+system)\b",
+        r"operating\s+system|rpg|dungeon|campaign|quest|faction|lore|guild|tabletop)\b",
         low,
     ):
         return True
@@ -1255,11 +1260,17 @@ def synthesize_fullstack_workspace(
         except OSError:
             pass
 
-    # Phase 2 (V2): Domain Intelligence before architecture discovery
+    # Phase 1 & 2 (V2+V3): Domain Expert Interview & Domain Intelligence
     clean_name = derive_clean_project_name(project_name, objective)
     if on_progress:
-        on_progress(f"Analyzing Domain Intelligence & user workflows for {clean_name}")
+        on_progress(f"Running Domain Expert Interview & workflow analysis for {clean_name}")
     domain_intel = analyze_domain_intelligence(
+        clean_name,
+        objective,
+        model_used=model_used,
+        ollama_caller=ollama_caller,
+    )
+    expert_profile = run_domain_expert_interview(
         clean_name,
         objective,
         model_used=model_used,
@@ -1268,13 +1279,14 @@ def synthesize_fullstack_workspace(
 
     # Phase 1: Domain Entity Discovery & Relational Blueprint
     if on_progress:
-        on_progress(f"Discovering relational domain entities & relationships with {model_used}")
+        on_progress(f"Discovering relational domain entities & lifecycles with {model_used}")
     schema = discover_relational_schema(
         objective,
         clean_name,
         model_used=model_used,
         ollama_caller=ollama_caller,
     )
+    domain_components = build_domain_components_registry(expert_profile, schema)
 
     if on_progress:
         tables_label = ", ".join(e["table"] for e in schema["entities"])
@@ -1290,6 +1302,8 @@ def synthesize_fullstack_workspace(
 
     files: dict[str, str] = {
         "domain_intelligence.json": json.dumps(domain_intel, indent=2),
+        "domain_expert_profile.json": json.dumps(expert_profile, indent=2),
+        "domain_components.json": json.dumps(domain_components, indent=2),
         "DATABASE_BLUEPRINT.md": generate_database_blueprint_md(schema, clean_name, objective),
         "backend/__init__.py": '"""Generated relational full-stack backend package."""\n',
         "requirements.txt": (
@@ -1311,31 +1325,57 @@ def synthesize_fullstack_workspace(
         "tests/test_api.py": generate_relational_test_api_py(schema),
     }
 
-    # Phase 2, 4, 5, 6, 10: Domain-Aware Multi-Page UI (ZERO prompt leakage) + Aesthetic Critic
+    # Phase 2, 4, 5, 6, 10: Domain-Native Multi-Page UI (Lifecycles + Computed KPIs) + Aesthetic Critic
     by_table = {e["table"]: e for e in schema["entities"]}
+    lifecycles_map = expert_profile.get("lifecycles") or {}
+    hero_tagline = domain_intel.get("tagline") or expert_profile.get("tagline") or schema["domain"]
     design_reviews: dict[str, dict[str, Any]] = {}
     for pg in schema["pages"]:
         entity_table = pg.get("entity")
         is_dash = not entity_table
         if on_progress:
-            on_progress(f"Building premium {pg['file']} ({pg['title']})")
+            on_progress(f"Building domain-native {pg['file']} ({pg['title']})")
         if is_dash:
             page_html = generate_premium_dashboard_html(
-                schema, clean_name, domain_intel["tagline"], palette, domain_intel=domain_intel,
+                schema,
+                clean_name,
+                hero_tagline,
+                palette,
+                domain_intel=domain_intel,
+                expert_profile=expert_profile,
+                domain_components=domain_components,
             )
         else:
             ent = by_table[entity_table]
             pg["view_mode"] = select_entity_view_mode(ent)
-            page_html = generate_premium_entity_html(schema, clean_name, pg, ent)
+            page_html = generate_premium_entity_html(
+                schema,
+                clean_name,
+                pg,
+                ent,
+                lifecycle_stages=lifecycles_map.get(entity_table),
+            )
 
         review = evaluate_design_quality(page_html, is_dashboard=is_dash)
         if not review["passed"]:
             page_html = (
                 generate_premium_dashboard_html(
-                    schema, clean_name, domain_intel["tagline"], palette, domain_intel=domain_intel,
+                    schema,
+                    clean_name,
+                    hero_tagline,
+                    palette,
+                    domain_intel=domain_intel,
+                    expert_profile=expert_profile,
+                    domain_components=domain_components,
                 )
                 if is_dash
-                else generate_premium_entity_html(schema, clean_name, pg, by_table[entity_table])
+                else generate_premium_entity_html(
+                    schema,
+                    clean_name,
+                    pg,
+                    by_table[entity_table],
+                    lifecycle_stages=lifecycles_map.get(entity_table),
+                )
             )
             review = evaluate_design_quality(page_html, is_dashboard=is_dash)
         design_reviews[pg["slug"]] = review
@@ -1349,6 +1389,13 @@ def synthesize_fullstack_workspace(
         project_name=clean_name,
         project_brief=objective,
         domain_intel=domain_intel,
+        schema=schema,
+        files=files,
+    )
+    expertise_audit = run_domain_purity_and_contamination_audit(
+        project_name=clean_name,
+        project_brief=objective,
+        expert_profile=expert_profile,
         schema=schema,
         files=files,
     )
@@ -1390,12 +1437,18 @@ def synthesize_fullstack_workspace(
         "relationship_count": schema["relationship_count"],
         "blueprint_file": "DATABASE_BLUEPRINT.md",
         "domain_intelligence_file": "domain_intelligence.json",
+        "domain_expert_profile_file": "domain_expert_profile.json",
+        "domain_components_file": "domain_components.json",
         "manifest_file": "project_manifest.json",
         "design_system_version": "2.0",
         "design_palette": palette["name"],
         "design_score": avg_design_score,
         "domain_score": domain_audit["domain_score"],
         "workflow_score": domain_audit["workflow_score"],
+        "domain_authenticity_score": expertise_audit["domain_authenticity_score"],
+        "domain_purity_passed": expertise_audit["domain_purity_passed"],
+        "contamination_free": expertise_audit["contamination_free"],
+        "domain_authenticity_pillars": expertise_audit["pillars"],
         "prompt_leakage_detected": domain_audit["prompt_leakage_detected"],
         "design_review": design_reviews,
         "entities": [

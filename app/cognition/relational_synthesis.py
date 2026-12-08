@@ -77,6 +77,101 @@ def _builtin_relational_blueprint(objective: str) -> dict[str, Any]:
     """Return a rich, domain-authentic multi-entity relational schema for common domains."""
     low = objective.lower()
 
+    if any(k in low for k in ("rpg", "dungeon", "campaign", "quest", "faction", "lore", "guild", "tabletop", "d&d")):
+        return {
+            "domain": "Tabletop RPG Campaign Studio",
+            "entities": [
+                {
+                    "name": "Campaign",
+                    "table": "campaigns",
+                    "view_mode": "cards",
+                    "fields": [
+                        {"name": "title", "type": "str", "required": True, "index": True},
+                        {"name": "realm", "type": "str", "required": True, "default": "Eldoria"},
+                        {"name": "status", "type": "str", "required": True, "default": "Active"},
+                        {"name": "session_count", "type": "int", "required": True, "default": 1, "min": 0},
+                    ],
+                    "foreign_keys": [],
+                    "seed": [
+                        {"title": "Chronicles of the Shattered Crown", "realm": "Vaelor", "status": "Active", "session_count": 14},
+                        {"title": "Ashes of the Obsidian Spire", "realm": "Khar-Dûn", "status": "Planning", "session_count": 3},
+                    ],
+                },
+                {
+                    "name": "Faction",
+                    "table": "factions",
+                    "view_mode": "cards",
+                    "fields": [
+                        {"name": "name", "type": "str", "required": True, "index": True},
+                        {"name": "alignment", "type": "str", "required": True, "default": "Neutral"},
+                        {"name": "reputation", "type": "int", "required": True, "default": 55, "min": 0},
+                        {"name": "stage", "type": "str", "required": True, "default": "Allied"},
+                    ],
+                    "foreign_keys": [
+                        {"column": "campaign_id", "references": "campaigns", "on_delete": "CASCADE", "required": True},
+                    ],
+                    "seed": [
+                        {"name": "Silver Dawn Guild", "alignment": "Lawful Good", "reputation": 82, "stage": "Allied", "campaign_id": 1},
+                        {"name": "Veil of Ash", "alignment": "Chaotic Neutral", "reputation": 34, "stage": "Neutral", "campaign_id": 1},
+                    ],
+                },
+                {
+                    "name": "Character",
+                    "table": "characters",
+                    "view_mode": "cards",
+                    "fields": [
+                        {"name": "name", "type": "str", "required": True, "index": True},
+                        {"name": "archetype", "type": "str", "required": True, "default": "Ranger"},
+                        {"name": "level", "type": "int", "required": True, "default": 5, "min": 1},
+                        {"name": "notes", "type": "text", "required": False, "default": ""},
+                    ],
+                    "foreign_keys": [
+                        {"column": "campaign_id", "references": "campaigns", "on_delete": "CASCADE", "required": True},
+                    ],
+                    "seed": [
+                        {"name": "Lyra Nightwind", "archetype": "Arcane Ranger", "level": 7, "notes": "Seeks the lost sigil of Vaelor.", "campaign_id": 1},
+                        {"name": "Thorne Ironhelm", "archetype": "Oathbound Paladin", "level": 7, "notes": "Guardian of the Silver Dawn.", "campaign_id": 1},
+                    ],
+                },
+                {
+                    "name": "Quest",
+                    "table": "quests",
+                    "view_mode": "kanban",
+                    "fields": [
+                        {"name": "title", "type": "str", "required": True, "index": True},
+                        {"name": "status", "type": "str", "required": True, "default": "Available"},
+                        {"name": "reward_xp", "type": "int", "required": True, "default": 500, "min": 0},
+                        {"name": "summary", "type": "text", "required": False, "default": ""},
+                    ],
+                    "foreign_keys": [
+                        {"column": "campaign_id", "references": "campaigns", "on_delete": "CASCADE", "required": True},
+                    ],
+                    "seed": [
+                        {"title": "Recover the Starlit Astrolabe", "status": "Active", "reward_xp": 1200, "summary": "Deep beneath the Sunken Library.", "campaign_id": 1},
+                        {"title": "Broker Peace with the Veil of Ash", "status": "Available", "reward_xp": 850, "summary": "High-stakes guild council.", "campaign_id": 1},
+                        {"title": "Clear the Moonstone Bridge", "status": "Completed", "reward_xp": 600, "summary": "Reopened trade route to the north.", "campaign_id": 1},
+                    ],
+                },
+                {
+                    "name": "WorldEvent",
+                    "table": "world_events",
+                    "view_mode": "timeline",
+                    "fields": [
+                        {"name": "headline", "type": "str", "required": True, "index": True},
+                        {"name": "era_date", "type": "str", "required": True, "default": "Year 412 · Frostfall"},
+                        {"name": "chronicle", "type": "text", "required": True, "default": ""},
+                    ],
+                    "foreign_keys": [
+                        {"column": "campaign_id", "references": "campaigns", "on_delete": "CASCADE", "required": True},
+                    ],
+                    "seed": [
+                        {"headline": "Eclipse Over the Citadel", "era_date": "Year 412 · Frostfall 14", "chronicle": "Arcane wards flickered across the northern border.", "campaign_id": 1},
+                        {"headline": "Treaty of Emberwatch Signed", "era_date": "Year 412 · Frostfall 21", "chronicle": "Silver Dawn secured safe passage through the passes.", "campaign_id": 1},
+                    ],
+                },
+            ],
+        }
+
     if any(k in low for k in ("startup", "founder", "runway", "investor", "funding", "burn rate", "foundry")):
         return {
             "domain": "Startup Operating System",
@@ -1224,6 +1319,39 @@ def generate_relational_server_py(schema: dict[str, Any], project_name: str) -> 
     ]
     total_expr = " + ".join(f'counts["{ent["table"]}"]' for ent in schema["entities"])
 
+    # Compute real SQLAlchemy domain metrics (sums, averages, status/stage completion %)
+    metric_lines: list[str] = []
+    for ent in schema["entities"]:
+        cls = ent["name"]
+        tbl = ent["table"]
+        num_fields = [f["name"] for f in ent["fields"] if f["type"] in {"int", "float"}]
+        stage_field = next((f["name"] for f in ent["fields"] if f["name"] in {"status", "stage"}), None)
+        if num_fields:
+            for nf in num_fields[:3]:
+                metric_lines.append(
+                    f'    sums.setdefault("{tbl}", {{}})["{nf}"] = round(float(db.query(func.coalesce(func.sum({cls}.{nf}), 0)).scalar() or 0), 2)'
+                )
+                metric_lines.append(
+                    f'    averages.setdefault("{tbl}", {{}})["{nf}"] = round(float(db.query(func.coalesce(func.avg({cls}.{nf}), 0)).scalar() or 0), 2)'
+                )
+        if stage_field:
+            metric_lines.append(
+                f'    rows_{tbl} = [str(r[0] or "Unspecified") for r in db.query({cls}.{stage_field}).all()]'
+            )
+            metric_lines.append(
+                f'    stage_counts_{tbl}: dict[str, int] = {{}}'
+            )
+            metric_lines.append(
+                f'    for _st in rows_{tbl}: stage_counts_{tbl}[_st] = stage_counts_{tbl}.get(_st, 0) + 1'
+            )
+            metric_lines.append(
+                f'    done_{tbl} = sum(1 for _st in rows_{tbl} if _st.lower() in _TERMINAL_STAGES)'
+            )
+            metric_lines.append(
+                f'    status_breakdown["{tbl}"] = {{"stages": stage_counts_{tbl}, "completion_pct": round((done_{tbl} / len(rows_{tbl})) * 100, 1) if rows_{tbl} else 0.0}}'
+            )
+    metrics_code = "\n".join(metric_lines) if metric_lines else "    pass"
+
     route_blocks: list[str] = []
     for ent in schema["entities"]:
         cls = ent["name"]
@@ -1325,6 +1453,7 @@ from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -1357,13 +1486,27 @@ def health() -> dict[str, object]:
     }}
 
 
+_TERMINAL_STAGES = {{
+    "completed", "complete", "done", "shipped", "released", "delivered",
+    "discharge", "discharged", "graded", "committed", "closed won",
+    "converted", "ready", "sworn", "allied",
+}}
+
+
 @app.get("/api/stats")
 def get_stats(db: Session = Depends(get_db)) -> dict[str, object]:
     counts = {{
 {chr(10).join(stats_lines)}
     }}
+    sums: dict[str, dict[str, float]] = {{}}
+    averages: dict[str, dict[str, float]] = {{}}
+    status_breakdown: dict[str, dict[str, object]] = {{}}
+{metrics_code}
     return {{
         "counts": counts,
+        "sums": sums,
+        "averages": averages,
+        "status_breakdown": status_breakdown,
         "total_records": {total_expr},
         "entity_count": {schema['entity_count']},
         "relationship_count": {schema['relationship_count']},
