@@ -30,9 +30,22 @@ export function WorkflowCenterPage() {
   const [installJobs, setInstallJobs] = useState<ModelDownloadJobRecord[]>([]);
   const [installNotice, setInstallNotice] = useState("");
   const installAbortRef = useRef<AbortController | null>(null);
+  const [projectName, setProjectName] = useState("");
   const [objective, setObjective] = useState("");
   const [launching, setLaunching] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    const rawSearch = window.location.protocol === "file:"
+      ? (window.location.hash.split("?")[1] || "")
+      : window.location.search.replace(/^\?/, "");
+    if (!rawSearch) return;
+    const params = new URLSearchParams(rawSearch);
+    const qName = params.get("name");
+    const qBrief = params.get("brief");
+    if (qName) setProjectName(qName);
+    if (qBrief) setObjective(qBrief);
+  }, []);
 
   const loadCapabilities = useCallback(async () => {
     try {
@@ -67,11 +80,17 @@ export function WorkflowCenterPage() {
   const launchObjective = async (e: FormEvent) => {
     e.preventDefault();
     const trimmed = objective.trim();
+    const cleanName = projectName.trim();
     if (!trimmed || launching) return;
     setLaunching(true);
     setError("");
     try {
-      const created = await api.startAutonomousWorkflow(trimmed, { run_async: true });
+      const created = await api.startAutonomousWorkflow(trimmed, {
+        run_async: true,
+        project_name: cleanName || undefined,
+        project_brief: trimmed,
+      });
+      setProjectName("");
       setObjective("");
       if (created && typeof created === "object") {
         setWorkflows((prev) => [asRec(created), ...prev.filter((w) => w.id !== asRec(created).id)]);
@@ -231,23 +250,87 @@ export function WorkflowCenterPage() {
       </div>
 
       <section className="panel" aria-label="Launch autonomous objective">
-        <h2>Launch Autonomous Software Execution</h2>
-        <p>Provide an objective once—OMNIS plans, selects specialized models, generates code with the Offline UI Pack, runs lint/typecheck/build/unittest/Chromium QA, self-heals defects, and verifies to 100%.</p>
-        <form className="awf-launch-form" onSubmit={(e) => void launchObjective(e)}>
-          <input
-            aria-label="Autonomous objective"
-            placeholder="e.g. Build a Pomodoro focus timer, Build a neon snake game, or Update my tracker..."
-            value={objective}
-            onChange={(e) => setObjective(e.target.value)}
-          />
-          <button type="submit" className="primary-button" disabled={launching || !objective.trim()}>
-            {launching ? "Executing Autonomously…" : "Execute Until Complete"}
-          </button>
+        <h2>Workflow Center Studio</h2>
+        <p>Separate your product name from its requirements—OMNIS analyzes domain intelligence, designs a relational SQLAlchemy schema, builds a multi-page SaaS UI with Chart.js, verifies CRUD &amp; cascade tests, and launches it locally.</p>
+        <form className="awf-launch-form" style={{ display: "grid", gap: 12 }} onSubmit={(e) => void launchObjective(e)}>
+          <div style={{ display: "grid", gap: 6 }}>
+            <label htmlFor="wf-project-name" style={{ fontSize: 12, fontWeight: 600, color: "var(--muted)" }}>
+              Project Name
+            </label>
+            <input
+              id="wf-project-name"
+              aria-label="Project Name"
+              placeholder="e.g. FoundryOS, CampusHub, NovaStore"
+              value={projectName}
+              onChange={(e) => setProjectName(e.target.value)}
+            />
+          </div>
+          <div style={{ display: "grid", gap: 6 }}>
+            <label htmlFor="wf-project-brief" style={{ fontSize: 12, fontWeight: 600, color: "var(--muted)" }}>
+              Project Brief
+            </label>
+            <textarea
+              id="wf-project-brief"
+              aria-label="Project Brief"
+              rows={3}
+              placeholder="Describe what you're building, who uses it, and what workflows matter..."
+              value={objective}
+              onChange={(e) => setObjective(e.target.value)}
+              style={{
+                width: "100%",
+                padding: "10px 12px",
+                borderRadius: 10,
+                border: "1px solid var(--border)",
+                background: "var(--surface)",
+                color: "var(--text)",
+                fontFamily: "inherit",
+                resize: "vertical",
+              }}
+            />
+          </div>
+          <div style={{ display: "flex", justifyContent: "flex-end" }}>
+            <button type="submit" className="primary-button" disabled={launching || !objective.trim()}>
+              {launching ? "Executing Autonomously…" : "Execute Until Complete"}
+            </button>
+          </div>
         </form>
         <div className="suggestions" style={{ marginTop: 10 }}>
-          <button type="button" onClick={() => setObjective("Build a daily habit streak tracker.")}>Build a habit streak tracker</button>
-          <button type="button" onClick={() => setObjective("Build a neon cyber brick breaker game.")}>Build a neon brick breaker game</button>
-          <button type="button" onClick={() => setObjective("Build a personal expense analytics dashboard.")}>Build an expense dashboard</button>
+          <button
+            type="button"
+            onClick={() => {
+              setProjectName("FoundryOS");
+              setObjective("A startup operating system that helps founders manage teams, projects, investors, runway, funding rounds, and milestones.");
+            }}
+          >
+            FoundryOS · Startup OS
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setProjectName("CampusHub");
+              setObjective("A university study platform for students and professors to manage subjects, assignments, materials, and announcements.");
+            }}
+          >
+            CampusHub · University Platform
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setProjectName("NovaStore");
+              setObjective("An e-commerce operations platform for managing products, inventory, customer accounts, orders, and order items.");
+            }}
+          >
+            NovaStore · E-Commerce
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setProjectName("MedFlow");
+              setObjective("A hospital clinic scheduling system for doctors, patients, and daily appointments.");
+            }}
+          >
+            MedFlow · Hospital Clinic
+          </button>
         </div>
         {error && <p className="inline-action-error" role="alert">{error}</p>}
       </section>

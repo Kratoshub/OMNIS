@@ -461,7 +461,7 @@ export interface ApiClient {
   startLiveApp?(projectId: string, restart?: boolean): Promise<Json>;
   stopLiveApp?(projectId: string): Promise<Json>;
   liveAppStatus?(projectId: string): Promise<Json>;
-  startAutonomousWorkflow(objective: string, options?: { project_id?: string; run_async?: boolean }): Promise<Json>;
+  startAutonomousWorkflow(objective: string, options?: { project_id?: string; project_name?: string; project_brief?: string; run_async?: boolean }): Promise<Json>;
   getAutonomousWorkflow(workflowId: string): Promise<Json>;
   pauseAutonomousWorkflow(workflowId: string): Promise<Json>;
   resumeAutonomousWorkflow(workflowId: string): Promise<Json>;

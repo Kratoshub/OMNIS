@@ -863,13 +863,20 @@ def start_autonomous_workflow(request: Request, payload: dict) -> dict:
     from fastapi import HTTPException
 
     user_id = str(payload.get("user_id", "desktop-user"))
-    objective = str(payload.get("objective") or payload.get("message") or "").strip()
+    project_name = str(payload.get("project_name") or "").strip() or None
+    objective = str(
+        payload.get("project_brief")
+        or payload.get("objective")
+        or payload.get("message")
+        or ""
+    ).strip()
     if not objective:
-        raise HTTPException(status_code=400, detail="objective is required")
+        raise HTTPException(status_code=400, detail="project_brief or objective is required")
     return request.app.state.autonomous_engine.execute_objective(
         user_id,
         objective,
         project_id=payload.get("project_id"),
+        project_name=project_name,
         inject_self_healing_demo=bool(payload.get("inject_self_healing_demo", True)),
         run_async=bool(payload.get("run_async", False)),
         synthesis_mode=payload.get("synthesis_mode"),

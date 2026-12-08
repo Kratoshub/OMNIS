@@ -702,6 +702,7 @@ class AutonomousExecutionEngine:
         objective: str,
         *,
         project_id: str | None = None,
+        project_name: str | None = None,
         on_progress: Callable[[str], None] | None = None,
         inject_self_healing_demo: bool = True,
         run_async: bool = False,
@@ -718,10 +719,14 @@ class AutonomousExecutionEngine:
         )
         if iterative_target is not None:
             project_id = iterative_target.id
-            project_name = iterative_target.name
-        else:
-            project_name = self._extract_project_name(objective)
+            resolved_name = iterative_target.name
+        elif project_name and project_name.strip():
+            resolved_name = project_name.strip()[:64]
             is_iterative = False
+        else:
+            resolved_name = self._extract_project_name(objective)
+            is_iterative = False
+        project_name = resolved_name
         use_live_synthesis = self._should_use_live_synthesis(synthesis_mode)
         offline_domain = None if use_live_synthesis else detect_offline_domain(objective)
         synthesis_unavailable_reason = (

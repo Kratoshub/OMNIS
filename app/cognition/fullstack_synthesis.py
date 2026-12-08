@@ -26,6 +26,12 @@ from app.cognition.design_system import (
     select_domain_palette,
     select_entity_view_mode,
 )
+from app.cognition.domain_intelligence import (
+    analyze_domain_intelligence,
+    build_project_manifest,
+    derive_clean_project_name,
+    evaluate_domain_authenticity,
+)
 from app.cognition.offline_scaffolds import detect_offline_domain
 from app.cognition.relational_synthesis import (
     discover_relational_schema,
@@ -195,7 +201,13 @@ def should_build_fullstack(objective: str, archetype: str) -> bool:
     low = objective.strip().lower()
     if archetype == "browser_game":
         return False
-    if re.search(r"\b(full[\s-]?stack|backend|api|database|crud|multi[\s-]?page|dashboard|tracker|inventory|blog|chat|portfolio|manager|analytics|study|university|school|course|notes|crm|store|shop)\b", low):
+    if re.search(
+        r"\b(full[\s-]?stack|backend|api|database|crud|multi[\s-]?page|dashboard|tracker|inventory|blog|chat|"
+        r"portfolio|manager|analytics|study|university|school|course|notes|crm|store|shop|startup|founder|"
+        r"runway|investor|funding|milestone|hospital|clinic|patient|doctor|healthcare|platform|portal|"
+        r"operating\s+system)\b",
+        low,
+    ):
         return True
     domain = detect_offline_domain(objective)
     return domain in FULLSTACK_DOMAINS
@@ -1243,12 +1255,23 @@ def synthesize_fullstack_workspace(
         except OSError:
             pass
 
+    # Phase 2 (V2): Domain Intelligence before architecture discovery
+    clean_name = derive_clean_project_name(project_name, objective)
+    if on_progress:
+        on_progress(f"Analyzing Domain Intelligence & user workflows for {clean_name}")
+    domain_intel = analyze_domain_intelligence(
+        clean_name,
+        objective,
+        model_used=model_used,
+        ollama_caller=ollama_caller,
+    )
+
     # Phase 1: Domain Entity Discovery & Relational Blueprint
     if on_progress:
         on_progress(f"Discovering relational domain entities & relationships with {model_used}")
     schema = discover_relational_schema(
         objective,
-        project_name,
+        clean_name,
         model_used=model_used,
         ollama_caller=ollama_caller,
     )
@@ -1266,7 +1289,8 @@ def synthesize_fullstack_workspace(
         on_progress(f"Generating Universal SaaS Design System ({palette['name']}) & Chart.js analytics")
 
     files: dict[str, str] = {
-        "DATABASE_BLUEPRINT.md": generate_database_blueprint_md(schema, project_name, objective),
+        "domain_intelligence.json": json.dumps(domain_intel, indent=2),
+        "DATABASE_BLUEPRINT.md": generate_database_blueprint_md(schema, clean_name, objective),
         "backend/__init__.py": '"""Generated relational full-stack backend package."""\n',
         "requirements.txt": (
             "fastapi>=0.115.0\n"
@@ -1275,9 +1299,9 @@ def synthesize_fullstack_workspace(
             "sqlalchemy>=2.0.0\n"
             "httpx>=0.27.0\n"
         ),
-        "backend/models.py": generate_sqlalchemy_models_py(schema, project_name),
-        "backend/database.py": generate_sqlalchemy_database_py(schema, project_name),
-        "backend/server.py": generate_relational_server_py(schema, project_name),
+        "backend/models.py": generate_sqlalchemy_models_py(schema, clean_name),
+        "backend/database.py": generate_sqlalchemy_database_py(schema, clean_name),
+        "backend/server.py": generate_relational_server_py(schema, clean_name),
         "frontend/api.js": generate_relational_api_js(schema),
         "frontend/design-tokens.css": generate_design_tokens_css(palette),
         "frontend/layout.css": generate_layout_css(),
@@ -1287,7 +1311,7 @@ def synthesize_fullstack_workspace(
         "tests/test_api.py": generate_relational_test_api_py(schema),
     }
 
-    # Phase 2, 4, 5, 6, 10: Domain-Aware Multi-Page UI + Automated Aesthetic Critic
+    # Phase 2, 4, 5, 6, 10: Domain-Aware Multi-Page UI (ZERO prompt leakage) + Aesthetic Critic
     by_table = {e["table"]: e for e in schema["entities"]}
     design_reviews: dict[str, dict[str, Any]] = {}
     for pg in schema["pages"]:
@@ -1296,19 +1320,22 @@ def synthesize_fullstack_workspace(
         if on_progress:
             on_progress(f"Building premium {pg['file']} ({pg['title']})")
         if is_dash:
-            page_html = generate_premium_dashboard_html(schema, project_name, objective, palette)
+            page_html = generate_premium_dashboard_html(
+                schema, clean_name, domain_intel["tagline"], palette, domain_intel=domain_intel,
+            )
         else:
             ent = by_table[entity_table]
             pg["view_mode"] = select_entity_view_mode(ent)
-            page_html = generate_premium_entity_html(schema, project_name, pg, ent)
+            page_html = generate_premium_entity_html(schema, clean_name, pg, ent)
 
         review = evaluate_design_quality(page_html, is_dashboard=is_dash)
         if not review["passed"]:
-            # Phase 10 self-heal: guarantee certified Design System output
             page_html = (
-                generate_premium_dashboard_html(schema, project_name, objective, palette)
+                generate_premium_dashboard_html(
+                    schema, clean_name, domain_intel["tagline"], palette, domain_intel=domain_intel,
+                )
                 if is_dash
-                else generate_premium_entity_html(schema, project_name, pg, by_table[entity_table])
+                else generate_premium_entity_html(schema, clean_name, pg, by_table[entity_table])
             )
             review = evaluate_design_quality(page_html, is_dashboard=is_dash)
         design_reviews[pg["slug"]] = review
@@ -1318,29 +1345,42 @@ def synthesize_fullstack_workspace(
         sum(r["score"] for r in design_reviews.values()) / max(1, len(design_reviews)),
         1,
     )
+    domain_audit = evaluate_domain_authenticity(
+        project_name=clean_name,
+        project_brief=objective,
+        domain_intel=domain_intel,
+        schema=schema,
+        files=files,
+    )
 
     first_page = schema["pages"][0]["slug"]
     files["frontend/index.html"] = (
         f'<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8" />'
         f'<meta http-equiv="refresh" content="0; url=/pages/{first_page}.html" />'
-        f"<title>{project_name}</title></head>"
-        f'<body><p>Opening <a href="/pages/{first_page}.html">{project_name}</a>…</p></body></html>\n'
+        f"<title>{clean_name}</title></head>"
+        f'<body><p>Opening <a href="/pages/{first_page}.html">{clean_name}</a>…</p></body></html>\n'
     )
     # Mirror first page at root index.html so static preview checks also resolve cleanly
     files["index.html"] = files[schema["pages"][0]["file"]]
 
     if on_progress:
-        on_progress(f"Writing architecture.json (Design Score: {avg_design_score}/100) & README.md")
+        on_progress(
+            f"Writing project_manifest.json & architecture.json "
+            f"(Domain: {domain_audit['domain_score']}/100 · Design: {avg_design_score}/100)"
+        )
 
-    # Phase 6 & 10: Transparency + Design Critic metadata
+    # Phase 6, 8 & 10: Transparency + Domain Quality Audit + Design Critic metadata
     arch_summary = (
         f"Frontend + FastAPI + SQLAlchemy Relational SQLite "
         f"({schema['entity_count']} entities, {schema['relationship_count']} relationships)"
     )
     arch_payload = {
-        "project": project_name,
+        "project": clean_name,
+        "project_name": clean_name,
+        "project_brief": objective,
         "objective": objective,
-        "domain": schema["domain"],
+        "domain": domain_intel["domain"],
+        "tagline": domain_intel["tagline"],
         "generation_mode": "ai_synthesis",
         "ai_synthesis_active": True,
         "generation_type": "Full Stack Application",
@@ -1349,9 +1389,14 @@ def synthesize_fullstack_workspace(
         "entity_count": schema["entity_count"],
         "relationship_count": schema["relationship_count"],
         "blueprint_file": "DATABASE_BLUEPRINT.md",
+        "domain_intelligence_file": "domain_intelligence.json",
+        "manifest_file": "project_manifest.json",
         "design_system_version": "2.0",
         "design_palette": palette["name"],
         "design_score": avg_design_score,
+        "domain_score": domain_audit["domain_score"],
+        "workflow_score": domain_audit["workflow_score"],
+        "prompt_leakage_detected": domain_audit["prompt_leakage_detected"],
         "design_review": design_reviews,
         "entities": [
             {
@@ -1368,9 +1413,17 @@ def synthesize_fullstack_workspace(
         "resource": schema["primary_resource"],
         "pages": schema["pages"],
         "endpoints": schema["endpoints"],
-        "files": sorted(files.keys()),
+        "files": sorted([*files.keys(), "project_manifest.json", "architecture.json", "README.md"]),
         "validation_gates": ["lint", "type_check", "build", "tests"],
     }
+    manifest = build_project_manifest(
+        project_name=clean_name,
+        project_brief=objective,
+        domain_intel=domain_intel,
+        schema=schema,
+        arch_payload=arch_payload,
+    )
+    files["project_manifest.json"] = json.dumps(manifest, indent=2)
     files["architecture.json"] = json.dumps(arch_payload, indent=2)
     files["README.md"] = (
         f"# {project_name}\n\n"

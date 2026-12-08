@@ -1762,6 +1762,27 @@ def _project_fullstack_meta(project, request: Request) -> dict[str, object]:
                 meta["model_used"] = loaded.get("model_used") or loaded.get("architect_model")
         except Exception:  # noqa: BLE001, S110
             pass
+    manifest_file = root / "project_manifest.json"
+    if manifest_file.is_file():
+        try:
+            manifest_data = json.loads(manifest_file.read_text(encoding="utf-8"))
+            if isinstance(manifest_data, dict):
+                for key in (
+                    "project_name",
+                    "project_brief",
+                    "domain",
+                    "tagline",
+                    "entity_count",
+                    "relationship_count",
+                    "design_score",
+                    "domain_score",
+                    "workflow_score",
+                    "model_used",
+                ):
+                    if manifest_data.get(key) is not None:
+                        meta[key] = manifest_data.get(key)
+        except Exception:  # noqa: BLE001, S110
+            pass
     runner = getattr(request.app.state, "live_app_runner", None)
     if runner is not None and is_fullstack:
         st = runner.status(project.id)

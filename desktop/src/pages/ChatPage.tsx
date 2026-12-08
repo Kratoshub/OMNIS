@@ -401,6 +401,41 @@ export function ChatPage() {
           </section>
         )}
         <form className="composer" onSubmit={submit}>
+          {/^\s*(?:please\s+)?(?:build|create|make|generate|develop)\s+(?:me\s+)?(?:a|an|the)?\s+.*\b(app|platform|crm|store|shop|system|dashboard|portal|website|ecommerce|e-commerce|hospital|university|startup|tracker|portfolio)\b/i.test(input) && (
+            <div
+              className="editing-prompt"
+              data-testid="chat-workflow-handoff"
+              style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}
+            >
+              <span>
+                <strong>Build intent detected:</strong> Launch this in Workflow Center for full-stack relational synthesis.
+              </span>
+              <button
+                type="button"
+                className="primary-button"
+                style={{ padding: "6px 12px", fontSize: 12 }}
+                onClick={() => {
+                  const brief = input.trim();
+                  const stripped = brief.replace(/^\s*(?:please\s+)?(?:build|create|make|generate|develop)\s+(?:me\s+)?(?:a|an|the)?\s*/i, "").trim();
+                  const suggestedName = stripped
+                    .split(/\s+/)
+                    .slice(0, 3)
+                    .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : ""))
+                    .join(" ")
+                    .replace(/[.!?:;]+$/, "") || "OMNIS App";
+                  const target = `/workflows?name=${encodeURIComponent(suggestedName)}&brief=${encodeURIComponent(brief)}`;
+                  if (window.location.protocol === "file:") {
+                    window.location.hash = `#${target}`;
+                  } else {
+                    window.history.pushState({}, "", target);
+                    window.dispatchEvent(new PopStateEvent("popstate"));
+                  }
+                }}
+              >
+                Launch Workflow Center →
+              </button>
+            </div>
+          )}
           {editingMessageId && <div className="editing-prompt">
             <span>Editing prompt — later messages will be replaced.</span>
             <button type="button" className="secondary-button" onClick={() => {

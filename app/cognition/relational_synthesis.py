@@ -77,6 +77,145 @@ def _builtin_relational_blueprint(objective: str) -> dict[str, Any]:
     """Return a rich, domain-authentic multi-entity relational schema for common domains."""
     low = objective.lower()
 
+    if any(k in low for k in ("startup", "founder", "runway", "investor", "funding", "burn rate", "foundry")):
+        return {
+            "domain": "Startup Operating System",
+            "entities": [
+                {
+                    "name": "Team",
+                    "table": "teams",
+                    "fields": [
+                        {"name": "name", "type": "str", "required": True, "index": True},
+                        {"name": "lead", "type": "str", "required": True, "default": "Alex Chen"},
+                        {"name": "headcount", "type": "int", "required": True, "default": 5, "min": 1},
+                        {"name": "capacity_pct", "type": "int", "required": True, "default": 80, "min": 0},
+                    ],
+                    "foreign_keys": [],
+                    "seed": [
+                        {"name": "Core Platform", "lead": "Maya Lin", "headcount": 6, "capacity_pct": 85},
+                        {"name": "Growth & GTM", "lead": "Jordan Park", "headcount": 4, "capacity_pct": 72},
+                    ],
+                },
+                {
+                    "name": "Project",
+                    "table": "projects",
+                    "fields": [
+                        {"name": "title", "type": "str", "required": True, "index": True},
+                        {"name": "status", "type": "str", "required": True, "default": "In Progress"},
+                        {"name": "target_quarter", "type": "str", "required": True, "default": "Q1 2027"},
+                        {"name": "budget", "type": "float", "required": True, "default": 45000.0, "min": 0.0},
+                    ],
+                    "foreign_keys": [
+                        {"column": "team_id", "references": "teams", "on_delete": "CASCADE", "required": True},
+                    ],
+                    "seed": [
+                        {"title": "v2.0 Enterprise Launch", "status": "In Progress", "target_quarter": "Q1 2027", "budget": 65000.0, "team_id": 1},
+                        {"title": "Self-Serve PLG Funnel", "status": "Active", "target_quarter": "Q1 2027", "budget": 28000.0, "team_id": 2},
+                    ],
+                },
+                {
+                    "name": "Investor",
+                    "table": "investors",
+                    "fields": [
+                        {"name": "firm_name", "type": "str", "required": True, "index": True},
+                        {"name": "partner", "type": "str", "required": True, "default": "Sarah Kim"},
+                        {"name": "stage", "type": "str", "required": True, "default": "Committed"},
+                        {"name": "check_size", "type": "float", "required": True, "default": 500000.0, "min": 0.0},
+                    ],
+                    "foreign_keys": [],
+                    "seed": [
+                        {"firm_name": "Sequoia Scout Fund", "partner": "Elena Vance", "stage": "Committed", "check_size": 750000.0},
+                        {"firm_name": "Apex Ventures", "partner": "Marcus Cole", "stage": "Diligence", "check_size": 1200000.0},
+                    ],
+                },
+                {
+                    "name": "FundingRound",
+                    "table": "funding_rounds",
+                    "fields": [
+                        {"name": "round_name", "type": "str", "required": True, "index": True},
+                        {"name": "amount_raised", "type": "float", "required": True, "default": 2500000.0, "min": 0.0},
+                        {"name": "monthly_burn", "type": "float", "required": True, "default": 110000.0, "min": 0.0},
+                        {"name": "runway_months", "type": "int", "required": True, "default": 22, "min": 1},
+                    ],
+                    "foreign_keys": [
+                        {"column": "investor_id", "references": "investors", "on_delete": "CASCADE", "required": True},
+                    ],
+                    "seed": [
+                        {"round_name": "Seed Round", "amount_raised": 2800000.0, "monthly_burn": 115000.0, "runway_months": 24, "investor_id": 1},
+                        {"round_name": "Series A Pipeline", "amount_raised": 1200000.0, "monthly_burn": 140000.0, "runway_months": 18, "investor_id": 2},
+                    ],
+                },
+                {
+                    "name": "Milestone",
+                    "table": "milestones",
+                    "fields": [
+                        {"name": "title", "type": "str", "required": True, "index": True},
+                        {"name": "status", "type": "str", "required": True, "default": "In Progress"},
+                        {"name": "due_date", "type": "str", "required": True, "default": "2026-12-30"},
+                    ],
+                    "foreign_keys": [
+                        {"column": "project_id", "references": "projects", "on_delete": "CASCADE", "required": True},
+                    ],
+                    "seed": [
+                        {"title": "SOC 2 Type I Readiness", "status": "In Progress", "due_date": "2026-12-28", "project_id": 1},
+                        {"title": "First 50 Design Partners", "status": "Completed", "due_date": "2026-12-15", "project_id": 2},
+                    ],
+                },
+            ],
+        }
+
+    if any(k in low for k in ("hospital", "clinic", "patient", "doctor", "medical", "healthcare")):
+        return {
+            "domain": "Clinical Operations & Scheduling",
+            "entities": [
+                {
+                    "name": "Doctor",
+                    "table": "doctors",
+                    "fields": [
+                        {"name": "full_name", "type": "str", "required": True, "index": True},
+                        {"name": "specialty", "type": "str", "required": True, "default": "Internal Medicine", "index": True},
+                        {"name": "utilization_pct", "type": "int", "required": True, "default": 78, "min": 0},
+                    ],
+                    "foreign_keys": [],
+                    "seed": [
+                        {"full_name": "Dr. Maya Lin", "specialty": "Cardiology", "utilization_pct": 84},
+                        {"full_name": "Dr. Arjun Rao", "specialty": "Neurology", "utilization_pct": 76},
+                    ],
+                },
+                {
+                    "name": "Patient",
+                    "table": "patients",
+                    "fields": [
+                        {"name": "full_name", "type": "str", "required": True, "index": True},
+                        {"name": "age", "type": "int", "required": True, "default": 32, "min": 0},
+                        {"name": "status", "type": "str", "required": True, "default": "Active"},
+                    ],
+                    "foreign_keys": [],
+                    "seed": [
+                        {"full_name": "Sam Carter", "age": 34, "status": "Active"},
+                        {"full_name": "Nadia Brooks", "age": 48, "status": "Follow-Up"},
+                    ],
+                },
+                {
+                    "name": "Appointment",
+                    "table": "appointments",
+                    "fields": [
+                        {"name": "scheduled_at", "type": "str", "required": True, "default": "2026-12-15 10:00"},
+                        {"name": "status", "type": "str", "required": True, "default": "Scheduled"},
+                        {"name": "reason", "type": "text", "required": True, "default": "Routine Consultation"},
+                    ],
+                    "foreign_keys": [
+                        {"column": "doctor_id", "references": "doctors", "on_delete": "CASCADE", "required": True},
+                        {"column": "patient_id", "references": "patients", "on_delete": "CASCADE", "required": True},
+                    ],
+                    "seed": [
+                        {"scheduled_at": "2026-12-15 10:00", "status": "Scheduled", "reason": "Annual Cardiac Review", "doctor_id": 1, "patient_id": 1},
+                        {"scheduled_at": "2026-12-15 11:30", "status": "Confirmed", "reason": "Neurology Follow-Up", "doctor_id": 2, "patient_id": 2},
+                    ],
+                },
+            ],
+        }
+
     if any(k in low for k in ("university", "study", "school", "college", "student", "course", "academic", "classroom")):
         return {
             "domain": "University Study Management",

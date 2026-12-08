@@ -61,6 +61,22 @@ _DOMAIN_PALETTES: dict[str, dict[str, str]] = {
         "accent_soft": "rgba(167, 139, 250, 0.15)",
         "default_theme": "dark",
     },
+    "startup": {
+        "name": "Foundry Obsidian",
+        "accent": "#6366f1",
+        "accent_hover": "#4f46e5",
+        "accent_2": "#38bdf8",
+        "accent_soft": "rgba(99, 102, 241, 0.16)",
+        "default_theme": "dark",
+    },
+    "hospital": {
+        "name": "Clinical Teal",
+        "accent": "#0ea5e9",
+        "accent_hover": "#0284c7",
+        "accent_2": "#10b981",
+        "accent_soft": "rgba(14, 165, 233, 0.15)",
+        "default_theme": "dark",
+    },
     "default": {
         "name": "OMNIS Slate",
         "accent": "#6366f1",
@@ -74,14 +90,20 @@ _DOMAIN_PALETTES: dict[str, dict[str, str]] = {
 _CARD_ENTITIES = {
     "products", "subjects", "courses", "materials", "projects", "recipes",
     "skills", "collections", "doctors", "listings", "properties", "events",
+    "teams", "investors",
 }
 _KANBAN_ENTITIES = {
     "opportunities", "leads", "tasks", "tickets", "assignments", "issues",
+    "milestones",
 }
 
 
 def select_domain_palette(domain: str, objective: str) -> dict[str, str]:
     low = f"{domain} {objective}".lower()
+    if any(k in low for k in ("startup", "founder", "runway", "investor", "funding", "foundry")):
+        return _DOMAIN_PALETTES["startup"]
+    if any(k in low for k in ("hospital", "clinic", "patient", "doctor", "medical", "healthcare")):
+        return _DOMAIN_PALETTES["hospital"]
     if any(k in low for k in ("commerce", "store", "shop", "retail", "product")):
         return _DOMAIN_PALETTES["ecommerce"]
     if any(k in low for k in ("university", "study", "school", "course", "academic")):
@@ -1005,8 +1027,10 @@ _SHELL_FOOTER_JS = """      </main>
 def generate_premium_dashboard_html(
     schema: dict[str, Any],
     project_name: str,
-    objective: str,
+    subtitle: str,
     palette: dict[str, str],
+    *,
+    domain_intel: dict[str, Any] | None = None,
 ) -> str:
     shell_open = _render_sidebar_and_shell_open(
         schema, project_name, "dashboard", "Dashboard", include_chart_js=True,
@@ -1015,6 +1039,13 @@ def generate_premium_dashboard_html(
         f'<a href="/pages/{e["table"].replace("_", "-")}.html" class="ds-btn ds-btn-secondary ds-btn-sm">+ {e["name"]}</a>'
         for e in schema["entities"][:4]
     )
+    persona_pills = ""
+    if domain_intel and domain_intel.get("users"):
+        persona_pills = (
+            '<div class="ds-toolbar-group" style="margin-top:10px;">'
+            + "".join(f'<span class="ds-badge ds-badge-neutral">{u}</span>' for u in domain_intel["users"][:4])
+            + "</div>"
+        )
     kpi_cards = "\n        ".join(
         f'<a href="/pages/{e["table"].replace("_", "-")}.html" class="ds-kpi">'
         f'<span class="ds-kpi-label">{e["table"].replace("_", " ").title()}</span>'
@@ -1043,7 +1074,8 @@ def generate_premium_dashboard_html(
         <section class="ds-hero" aria-label="Overview">
           <div>
             <h1>{project_name}</h1>
-            <p>{objective}</p>
+            <p>{subtitle}</p>
+            {persona_pills}
           </div>
           <div class="ds-toolbar-group">
             {quick_actions}
