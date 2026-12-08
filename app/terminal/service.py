@@ -24,7 +24,8 @@ class TerminalExecutionNotFoundError(LookupError):
 class TerminalExecutionService:
     _MAX_OUTPUT_BYTES = 1_000_000
     ALLOWED_EXECUTABLES = frozenset({
-        "python", "python.exe", "py", "py.exe", "pip", "pip.exe", "uv", "uv.exe",
+        "python", "python.exe", "python3", "python3.11", "python3.12", "python3.13", "python3.14",
+        "py", "py.exe", "pip", "pip.exe", "pip3", "uv", "uv.exe",
         "npm", "npm.cmd", "npx", "npx.cmd", "git", "git.exe", "pytest", "pytest.exe",
         "ruff", "ruff.exe", "mypy", "mypy.exe",
     })
@@ -188,7 +189,7 @@ class TerminalExecutionService:
         executable = Path(command[0]).name.lower()
         if executable not in cls.ALLOWED_EXECUTABLES:
             raise TerminalValidationError(f"executable is not allowlisted: {executable}")
-        if executable in {"python", "python.exe", "py", "py.exe"} and "-c" in command:
+        if executable.startswith(("python", "py")) and not executable.startswith("pytest") and "-c" in command:
             raise TerminalValidationError("inline Python execution is not allowed")
         return command
 
@@ -212,7 +213,7 @@ class TerminalExecutionService:
 
     @staticmethod
     def _filtered_environment() -> dict[str, str]:
-        allowed = {"PATH", "SystemRoot", "SYSTEMROOT", "TEMP", "TMP", "USERPROFILE", "VIRTUAL_ENV"}
+        allowed = {"HOME", "PATH", "SystemRoot", "SYSTEMROOT", "TEMP", "TMP", "USERPROFILE", "VIRTUAL_ENV"}
         return {key: value for key, value in os.environ.items() if key.upper() in allowed}
 
     def _collect(self, execution_id: str, stream: str, pipe: Iterable[str] | None,

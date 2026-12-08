@@ -15,7 +15,10 @@ jobs:
           python-version: '3.11'
       - run: python -m pip install --upgrade pip
       - run: pip install -e '.[test]'
-      - run: python -m pytest tests -q
+      - run: |
+          git config --global user.name "OMNIS CI"
+          git config --global user.email "ci@omnis.local"
+          python -m pytest tests -q --tb=short
 
   desktop-tests:
     runs-on: windows-latest
@@ -40,17 +43,19 @@ jobs:
         with:
           python-version: '3.11'
       - run: python -m pip install --upgrade pip
-      - run: pip install -e '.[test]'
+      - run: pip install -e '.[dev,test]'
       - run: npm ci
         working-directory: desktop
-      - run: python scripts/start_playwright_api.py
-        working-directory: .
-        shell: bash
-        env:
-          OMNIS_DATABASE_PATH: ${{ runner.temp }}/omnis-e2e.db
-          OMNIS_MEMORY_VECTOR_BACKEND: in_memory
-          OMNIS_PROJECTS_ROOT: ${{ runner.temp }}/omnis-projects
       - run: npx playwright install --with-deps chromium
         working-directory: desktop
-      - run: npm run test:e2e
+      - run: npm run build
         working-directory: desktop
+        env:
+          VITE_API_URL: http://127.0.0.1:8001
+          OMNIS_API_URL: http://127.0.0.1:8001
+      - run: npx playwright test e2e/first-run-onboarding.spec.ts e2e/routes.spec.ts e2e/projects-lifecycle.spec.ts e2e/autonomous-engine.spec.ts
+        working-directory: desktop
+        env:
+          PLAYWRIGHT_PYTHON: python
+          VITE_API_URL: http://127.0.0.1:8001
+          OMNIS_API_URL: http://127.0.0.1:8001

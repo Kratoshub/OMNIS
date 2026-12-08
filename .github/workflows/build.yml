@@ -14,9 +14,12 @@ jobs:
         with:
           python-version: '3.11'
       - run: python -m pip install --upgrade pip
-      - run: pip install -e '.[test]'
+      - run: pip install -e '.[dev,test]'
       - run: python -m ruff check app tests scripts
-      - run: python -m pytest --cov=app --cov-branch --cov-report=term-missing -q
+      - run: |
+          git config --global user.name "OMNIS CI"
+          git config --global user.email "ci@omnis.local"
+          python -m pytest tests -q --tb=short
 
   desktop:
     runs-on: windows-latest

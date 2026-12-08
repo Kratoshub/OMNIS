@@ -2,9 +2,8 @@ import { defineConfig } from "@playwright/test";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 
-const pythonExecutable = process.platform === "win32"
-  ? ".venv\\Scripts\\python.exe"
-  : ".venv/bin/python";
+const pythonExecutable = process.env.PLAYWRIGHT_PYTHON
+  || (process.platform === "win32" ? ".venv\\Scripts\\python.exe" : ".venv/bin/python");
 
 export default defineConfig({
   testDir: "./e2e",
