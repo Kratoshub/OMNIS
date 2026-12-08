@@ -11,8 +11,8 @@ Thank you for your interest in contributing to **OMNIS**! We welcome bug reports
 
 ### Setup Commands
 ```powershell
-git clone <your-repo-url>
-cd OMINS
+git clone https://github.com/Kratoshub/OMNIS.git
+cd OMNIS
 
 # Python backend
 python -m venv .venv

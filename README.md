@@ -112,8 +112,8 @@ Electron Desktop Shell (desktop/)
 **Prerequisites:** Python `3.11+`, Node.js `22.12+`, and [Ollama](https://ollama.com).
 
 ```powershell
-git clone <your-repo-url>
-cd OMINS
+git clone https://github.com/Kratoshub/OMNIS.git
+cd OMNIS
 
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
