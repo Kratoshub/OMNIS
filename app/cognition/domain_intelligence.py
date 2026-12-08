@@ -159,21 +159,30 @@ def analyze_domain_intelligence(
     model_used: str,
     ollama_caller: Callable[..., str] | None = None,
 ) -> dict[str, Any]:
-    """Phase 2: Produce structured domain_intelligence.json before architecture synthesis."""
+    """Phase 2: Produce structured domain_intelligence.json before architecture synthesis.
+
+    LLM-first: when ollama_caller is available, ALWAYS analyze the user's actual brief
+    rather than letting keyword heuristics override explicit user requirements.
+    """
     profile = _builtin_domain_profile(project_brief)
 
-    if ollama_caller is not None and profile["domain_key"] == "custom":
+    if ollama_caller is not None:
         prompt = (
             f'You are a Principal Product Strategist analyzing "{project_name}".\n'
-            f'PROJECT BRIEF: "{project_brief}"\n'
-            "Return ONLY valid JSON with:\n"
+            f'PROJECT BRIEF:\n"""\n{project_brief[:2400]}\n"""\n\n'
+            "Read the brief carefully and extract the EXACT domain, product tagline, user personas, "
+            "workflows, dashboard KPIs, and chart titles requested by the user.\n"
+            "Return ONLY valid JSON:\n"
             "{\n"
-            '  "domain": "Short 2-4 word domain category",\n'
-            '  "tagline": "Crisp 3-6 word product subtitle (NEVER start with Build/Create/Make)",\n'
-            '  "users": ["Persona 1", "Persona 2"],\n'
-            '  "business_goals": ["Goal 1", "Goal 2"],\n'
+            '  "domain": "Short 2-4 word domain category matching the brief",\n'
+            '  "tagline": "Crisp 3-7 word product subtitle (NEVER start with Build/Create/Make)",\n'
+            '  "users": ["Persona 1", "Persona 2", "Persona 3"],\n'
+            '  "business_goals": ["Goal 1", "Goal 2", "Goal 3"],\n'
             '  "workflows": ["Workflow 1", "Workflow 2", "Workflow 3"],\n'
-            '  "preferred_ui": ["Cards", "Timeline", "Analytics"]\n'
+            '  "dashboard_kpis": ["KPI 1", "KPI 2", "KPI 3", "KPI 4"],\n'
+            '  "preferred_ui": ["Timeline", "Kanban", "Cards", "Charts"],\n'
+            '  "primary_chart_title": "Domain-specific bar chart title (e.g. Sprint Velocity & Module Volume)",\n'
+            '  "secondary_chart_title": "Domain-specific doughnut chart title (e.g. Workstream Distribution)"\n'
             "}\n"
         )
         try:
@@ -181,7 +190,7 @@ def analyze_domain_intelligence(
                 model=model_used,
                 prompt=prompt,
                 json_mode=True,
-                max_tokens=900,
+                max_tokens=1200,
                 temperature=0.2,
             )
             parsed = json.loads(_strip_fences(raw))
@@ -191,10 +200,14 @@ def analyze_domain_intelligence(
                     profile["tagline"] = tagline
                 if isinstance(parsed.get("domain"), str) and parsed["domain"].strip():
                     profile["domain"] = parsed["domain"].strip()[:60]
-                for key in ("users", "business_goals", "workflows", "preferred_ui"):
+                for key in ("users", "business_goals", "workflows", "dashboard_kpis", "preferred_ui"):
                     vals = parsed.get(key)
                     if isinstance(vals, list) and vals:
-                        profile[key] = [str(v).strip()[:80] for v in vals[:6] if str(v).strip()]
+                        profile[key] = [str(v).strip()[:80] for v in vals[:8] if str(v).strip()]
+                for chart_key in ("primary_chart_title", "secondary_chart_title"):
+                    val = parsed.get(chart_key)
+                    if isinstance(val, str) and val.strip():
+                        profile[chart_key] = val.strip()[:70]
         except Exception:  # noqa: BLE001, S110
             pass
 
@@ -209,6 +222,8 @@ def analyze_domain_intelligence(
         "workflows": profile["workflows"],
         "dashboard_kpis": profile["dashboard_kpis"],
         "preferred_ui": profile["preferred_ui"],
+        "primary_chart_title": profile.get("primary_chart_title", "Workspace Volume Overview"),
+        "secondary_chart_title": profile.get("secondary_chart_title", "Workstream Distribution"),
         "analyzed_by": model_used,
         "analyzed_at": datetime.now(UTC).isoformat(timespec="seconds"),
     }

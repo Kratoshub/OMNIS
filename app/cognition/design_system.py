@@ -90,17 +90,21 @@ _DOMAIN_PALETTES: dict[str, dict[str, str]] = {
 _CARD_ENTITIES = {
     "products", "subjects", "courses", "materials", "projects", "recipes",
     "skills", "collections", "doctors", "listings", "properties", "events",
-    "teams", "investors",
+    "teams", "team_members", "investors", "releases", "feedback", "user_feedback",
+    "ideas", "product_ideas", "research_documents", "feature_requests",
 }
 _KANBAN_ENTITIES = {
     "opportunities", "leads", "tasks", "tickets", "assignments", "issues",
-    "milestones",
+    "sprints",
+}
+_TIMELINE_ENTITIES = {
+    "roadmaps", "product_roadmaps", "milestones", "schedules",
 }
 
 
 def select_domain_palette(domain: str, objective: str) -> dict[str, str]:
     low = f"{domain} {objective}".lower()
-    if any(k in low for k in ("startup", "founder", "runway", "investor", "funding", "foundry")):
+    if any(k in low for k in ("startup", "founder", "runway", "investor", "funding", "foundry", "product development", "roadmap", "sprint")):
         return _DOMAIN_PALETTES["startup"]
     if any(k in low for k in ("hospital", "clinic", "patient", "doctor", "medical", "healthcare")):
         return _DOMAIN_PALETTES["hospital"]
@@ -118,12 +122,17 @@ def select_domain_palette(domain: str, objective: str) -> dict[str, str]:
 
 
 def select_entity_view_mode(entity: dict[str, Any]) -> str:
-    """Phase 6 UI Intelligence: pick 'cards', 'kanban', or 'table' per entity."""
+    """Phase 6 UI Intelligence: honor LLM view_mode first, else pick timeline/kanban/cards/table."""
+    explicit = str(entity.get("view_mode") or "").strip().lower()
+    if explicit in {"cards", "kanban", "timeline", "table"}:
+        return explicit
     table = entity["table"].lower()
     field_names = {f["name"].lower() for f in entity.get("fields", [])}
-    if table in _KANBAN_ENTITIES and ("status" in field_names or "stage" in field_names):
+    if table in _TIMELINE_ENTITIES or "roadmap" in table:
+        return "timeline"
+    if table in _KANBAN_ENTITIES or ("status" in field_names and "task" in table):
         return "kanban"
-    if table in _CARD_ENTITIES:
+    if table in _CARD_ENTITIES or any(k in table for k in ("idea", "feedback", "release", "doc", "member")):
         return "cards"
     return "table"
 
@@ -451,6 +460,39 @@ def generate_layout_css() -> str:
   font-size: 13px;
   font-weight: 700;
   color: var(--ds-text);
+}
+
+.ds-timeline {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding-left: 28px;
+}
+
+.ds-timeline::before {
+  content: "";
+  position: absolute;
+  left: 9px;
+  top: 6px;
+  bottom: 6px;
+  width: 2px;
+  background: var(--ds-border-strong);
+}
+
+.ds-timeline-item {
+  position: relative;
+}
+
+.ds-timeline-dot {
+  position: absolute;
+  left: -24px;
+  top: 20px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--ds-accent);
+  box-shadow: 0 0 0 4px var(--ds-accent-soft);
 }
 
 @media (max-width: 900px) {
@@ -1070,6 +1112,17 @@ def generate_premium_dashboard_html(
         for e in schema["entities"]
     ])
 
+    primary_chart_title = (
+        domain_intel.get("primary_chart_title")
+        if domain_intel and domain_intel.get("primary_chart_title")
+        else "Workspace Volume Overview"
+    )
+    secondary_chart_title = (
+        domain_intel.get("secondary_chart_title")
+        if domain_intel and domain_intel.get("secondary_chart_title")
+        else "Workstream Distribution"
+    )
+
     return f"""{shell_open}
         <section class="ds-hero" aria-label="Overview">
           <div>
@@ -1090,8 +1143,8 @@ def generate_premium_dashboard_html(
           <div class="ds-panel">
             <div class="ds-panel-header">
               <div>
-                <h2 class="ds-panel-title">Entity Volume Overview</h2>
-                <p class="ds-panel-sub">Live record distribution across SQLAlchemy tables</p>
+                <h2 class="ds-panel-title">{primary_chart_title}</h2>
+                <p class="ds-panel-sub">Live metrics across {schema["domain"]} modules</p>
               </div>
               <span class="ds-badge">Chart.js Live</span>
             </div>
@@ -1103,8 +1156,8 @@ def generate_premium_dashboard_html(
           <div class="ds-panel">
             <div class="ds-panel-header">
               <div>
-                <h2 class="ds-panel-title">Composition Breakdown</h2>
-                <p class="ds-panel-sub">Proportional share across workspace entities</p>
+                <h2 class="ds-panel-title">{secondary_chart_title}</h2>
+                <p class="ds-panel-sub">Proportional share across active workspace entities</p>
               </div>
               <span class="ds-badge ds-badge-info">Real-Time</span>
             </div>
@@ -1323,6 +1376,7 @@ def generate_premium_entity_html(
               <button type="button" class="ds-btn ds-btn-secondary ds-btn-sm" data-view="cards">Cards</button>
               <button type="button" class="ds-btn ds-btn-secondary ds-btn-sm" data-view="table">Table</button>
               <button type="button" class="ds-btn ds-btn-secondary ds-btn-sm" data-view="kanban">Board</button>
+              <button type="button" class="ds-btn ds-btn-secondary ds-btn-sm" data-view="timeline">Timeline</button>
             </div>
           </div>
 
@@ -1419,6 +1473,30 @@ def generate_premium_entity_html(
               <button type="button" class="ds-btn ds-btn-danger ds-btn-sm" onclick="removeItem(${{r.id}})">Delete</button>
             </div>
           </article>
+        `).join("")}}</div>`;
+        return;
+      }}
+
+      if (currentView === "timeline") {{
+        const titleField = CFG.fields[0];
+        root.innerHTML = `<div class="ds-timeline">${{rows.map(r => `
+          <div class="ds-timeline-item">
+            <span class="ds-timeline-dot" aria-hidden="true"></span>
+            <article class="ds-card">
+              <div class="ds-card-meta">
+                <span class="ds-badge ds-badge-neutral">#${{r.id}}</span>
+                ${{CFG.foreignKeys.map(fk => `<span class="ds-badge">${{fkDisplay(fk, r[fk.column])}}</span>`).join("")}}
+              </div>
+              <h3 class="ds-card-title">${{r[titleField.name] ?? ("#" + r.id)}}</h3>
+              <div class="ds-card-body">
+                ${{CFG.fields.slice(1).map(f => `<div><strong style="color:var(--ds-muted);font-size:12px;">${{f.name.replace(/_/g, " ").toUpperCase()}}:</strong> ${{formatValue(f, r[f.name])}}</div>`).join("")}}
+              </div>
+              <div class="ds-card-footer">
+                <span style="font-size:12px;color:var(--ds-muted);">${{r.created_at || ""}}</span>
+                <button type="button" class="ds-btn ds-btn-danger ds-btn-sm" onclick="removeItem(${{r.id}})">Delete</button>
+              </div>
+            </article>
+          </div>
         `).join("")}}</div>`;
         return;
       }}

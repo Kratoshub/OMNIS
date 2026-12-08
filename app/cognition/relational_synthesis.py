@@ -606,7 +606,8 @@ def _validate_and_normalize_schema(raw_schema: dict[str, Any]) -> dict[str, Any]
 
     clean_entities: list[dict[str, Any]] = []
     seen_tables: set[str] = set()
-    for item in raw_entities[:6]:
+    allowed_views = {"cards", "kanban", "timeline", "table"}
+    for item in raw_entities[:10]:
         if not isinstance(item, dict):
             continue
         table = _to_snake(str(item.get("table") or ""))
@@ -614,6 +615,8 @@ def _validate_and_normalize_schema(raw_schema: dict[str, Any]) -> dict[str, Any]
         if not table or not _SAFE_IDENT_RE.match(table) or table in seen_tables or table in {"health", "stats"}:
             continue
         seen_tables.add(table)
+        raw_view = str(item.get("view_mode") or "").strip().lower()
+        view_mode = raw_view if raw_view in allowed_views else ""
 
         fields: list[dict[str, Any]] = []
         seen_cols: set[str] = {"id", "created_at"}
@@ -645,13 +648,16 @@ def _validate_and_normalize_schema(raw_schema: dict[str, Any]) -> dict[str, Any]
         if not fields:
             fields.append({"name": "title", "type": "str", "required": True, "index": True})
 
-        clean_entities.append({
+        ent_obj: dict[str, Any] = {
             "name": name,
             "table": table,
             "fields": fields,
             "foreign_keys": item.get("foreign_keys") if isinstance(item.get("foreign_keys"), list) else [],
             "seed": item.get("seed") if isinstance(item.get("seed"), list) else [],
-        })
+        }
+        if view_mode:
+            ent_obj["view_mode"] = view_mode
+        clean_entities.append(ent_obj)
 
     if len(clean_entities) < 2:
         return None
@@ -736,25 +742,34 @@ def discover_relational_schema(
     model_used: str,
     ollama_caller: Callable[..., str] | None = None,
 ) -> dict[str, Any]:
-    """Phase 1: Discover domain entities, relationships, cardinality, and ownership."""
-    builtin = _builtin_relational_blueprint(objective)
-    # Use LLM discovery when Ollama is live and objective is not already a specialized built-in,
-    # OR let LLM refine custom arbitrary domains (hospital, recipe, gym, real estate, etc.)
-    is_specialized = builtin["domain"] != "Relational Workspace Application"
-    schema = builtin
+    """Phase 1: Discover domain entities, relationships, view modes, and ownership.
 
-    if ollama_caller is not None and not is_specialized:
+    LLM-first: whenever ollama_caller is provided, ALWAYS let the coding model design the
+    EXACT entities, foreign keys, and preferred view modes requested in the user's brief
+    (e.g., all 9 modules of ForgeMind), falling back to built-in blueprints only if offline
+    or if the LLM output fails strict relational validation.
+    """
+    schema = _builtin_relational_blueprint(objective)
+
+    if ollama_caller is not None:
         prompt = (
-            f'You are a Principal Database Architect designing a relational SQLite + SQLAlchemy schema for "{project_name}".\n'
-            f'USER REQUEST: "{objective}"\n'
-            "Identify 3 to 4 domain-authentic relational entities with real 1:N foreign key relationships.\n"
-            "Return ONLY valid JSON matching this structure:\n"
+            f'You are a Principal Database Architect designing a relational SQLite + SQLAlchemy 2.0 schema for "{project_name}".\n'
+            f'PROJECT BRIEF:\n"""\n{objective[:2800]}\n"""\n\n'
+            "CRITICAL REQUIREMENT:\n"
+            "- If the brief explicitly lists modules or entities (e.g., Product Ideas, Research Documents, Feature Requests, "
+            "Product Roadmaps, Sprints, Tasks, Team Members, User Feedback, Releases), create a REAL relational table for EVERY "
+            "single one of them (up to 9 entities) with realistic fields, foreign keys, and 2-3 domain-authentic seed rows each!\n"
+            "- For each entity, also set `view_mode` to the best UI pattern requested by the brief: "
+            '`"timeline"` (for roadmaps/schedules/milestones), `"kanban"` (for tasks/sprints/pipelines/assignments), '
+            '`"cards"` (for ideas/products/releases/feedback/courses/documents/team), or `"table"` (for orders/ledgers/logs).\n'
+            "Return ONLY valid JSON matching this exact structure:\n"
             "{\n"
             '  "domain": "Short domain name",\n'
             '  "entities": [\n'
             "    {\n"
             '      "name": "PascalCaseEntity",\n'
             '      "table": "snake_case_plural",\n'
+            '      "view_mode": "cards|kanban|timeline|table",\n'
             '      "fields": [\n'
             '        {"name": "field_name", "type": "str|text|int|float|bool", "required": true, "index": true}\n'
             "      ],\n"
@@ -765,14 +780,14 @@ def discover_relational_schema(
             "    }\n"
             "  ]\n"
             "}\n"
-            "Rules: Parent entities first; at least 1 real foreign key relationship; 2 realistic seed rows per entity; no generic 'resources' table."
+            "Rules: Parent entities first; real 1:N foreign keys; 2-3 realistic seed rows per entity; no generic 'resources' table."
         )
         try:
             raw = ollama_caller(
                 model=model_used,
                 prompt=prompt,
                 json_mode=True,
-                max_tokens=2000,
+                max_tokens=4096,
                 temperature=0.2,
             )
             parsed = json.loads(_strip_fences(raw))

@@ -104,3 +104,69 @@ def test_hospital_medflow_synthesis_and_workflow_v2_api(tmp_path: Path, monkeypa
             assert proj["entity_count"] == 3
             assert proj["domain_score"] >= 90
             assert proj["design_score"] >= 95
+
+
+def test_forgemind_9_module_brief_is_llm_first_not_startup_template(tmp_path: Path) -> None:
+    """Brief mentioning 'startup' must STILL call the LLM and build all 9 explicit ForgeMind modules."""
+    root = tmp_path / "forgemind"
+    brief = (
+        "A product development operating system for startup teams. "
+        "Core modules: Product Ideas, Research Documents, Feature Requests, Product Roadmaps, "
+        "Sprints, Tasks, Team Members, User Feedback, Releases. "
+        "Product roadmaps should use timeline style views. Tasks should default to Kanban boards."
+    )
+
+    def fake_14b(*, model: str, prompt: str, json_mode: bool = False, **kwargs) -> str:
+        if "Principal Product Strategist" in prompt:
+            return json.dumps({
+                "domain": "Product Development OS",
+                "tagline": "Idea-to-Launch Product Operating System",
+                "users": ["Founders", "Designers", "Developers", "Product Managers"],
+                "business_goals": ["Track sprint progress", "Accelerate release readiness"],
+                "workflows": ["Product Discovery", "Roadmap Planning", "Sprint Execution", "Release Delivery"],
+                "dashboard_kpis": ["Product Health", "Sprint Progress", "Team Capacity", "Release Readiness"],
+                "preferred_ui": ["Timeline", "Kanban", "Milestone Cards", "Velocity Charts"],
+                "primary_chart_title": "Sprint Velocity & Module Volume",
+                "secondary_chart_title": "Product Workstream Breakdown",
+            })
+        return json.dumps({
+            "domain": "Product Development OS",
+            "entities": [
+                {"name": "TeamMember", "table": "team_members", "view_mode": "cards", "fields": [{"name": "full_name", "type": "str", "required": True, "index": True}, {"name": "role", "type": "str", "required": True}], "foreign_keys": [], "seed": [{"full_name": "Elena Vance", "role": "Product Lead"}]},
+                {"name": "ProductIdea", "table": "product_ideas", "view_mode": "cards", "fields": [{"name": "title", "type": "str", "required": True, "index": True}, {"name": "impact_score", "type": "int", "required": True, "min": 1}], "foreign_keys": [], "seed": [{"title": "AI Spec Assistant", "impact_score": 9}]},
+                {"name": "ResearchDocument", "table": "research_documents", "view_mode": "cards", "fields": [{"name": "title", "type": "str", "required": True, "index": True}, {"name": "summary", "type": "text", "required": True}], "foreign_keys": [{"column": "idea_id", "references": "product_ideas", "on_delete": "CASCADE", "required": True}], "seed": [{"title": "Founder Interviews Q4", "summary": "Top workflow bottlenecks", "idea_id": 1}]},
+                {"name": "FeatureRequest", "table": "feature_requests", "view_mode": "cards", "fields": [{"name": "title", "type": "str", "required": True, "index": True}, {"name": "votes", "type": "int", "required": True, "min": 0}], "foreign_keys": [{"column": "idea_id", "references": "product_ideas", "on_delete": "CASCADE", "required": True}], "seed": [{"title": "Roadmap Timeline Export", "votes": 42, "idea_id": 1}]},
+                {"name": "ProductRoadmap", "table": "product_roadmaps", "view_mode": "timeline", "fields": [{"name": "title", "type": "str", "required": True, "index": True}, {"name": "quarter", "type": "str", "required": True}], "foreign_keys": [], "seed": [{"title": "Q1 Collaboration Engine", "quarter": "Q1 2027"}]},
+                {"name": "Sprint", "table": "sprints", "view_mode": "kanban", "fields": [{"name": "name", "type": "str", "required": True, "index": True}, {"name": "status", "type": "str", "required": True}], "foreign_keys": [{"column": "roadmap_id", "references": "product_roadmaps", "on_delete": "CASCADE", "required": True}], "seed": [{"name": "Sprint 14", "status": "Active", "roadmap_id": 1}]},
+                {"name": "Task", "table": "tasks", "view_mode": "kanban", "fields": [{"name": "title", "type": "str", "required": True, "index": True}, {"name": "status", "type": "str", "required": True}], "foreign_keys": [{"column": "sprint_id", "references": "sprints", "on_delete": "CASCADE", "required": True}], "seed": [{"title": "Build Kanban Drag-and-Drop", "status": "In Progress", "sprint_id": 1}]},
+                {"name": "UserFeedback", "table": "user_feedback", "view_mode": "cards", "fields": [{"name": "title", "type": "str", "required": True, "index": True}, {"name": "sentiment", "type": "str", "required": True}], "foreign_keys": [], "seed": [{"title": "Love the timeline view", "sentiment": "Positive"}]},
+                {"name": "Release", "table": "releases", "view_mode": "cards", "fields": [{"name": "version", "type": "str", "required": True, "index": True}, {"name": "status", "type": "str", "required": True}], "foreign_keys": [{"column": "roadmap_id", "references": "product_roadmaps", "on_delete": "CASCADE", "required": True}], "seed": [{"version": "v1.4.0", "status": "Ready", "roadmap_id": 1}]},
+            ],
+        })
+
+    files, arch = synthesize_fullstack_workspace(
+        root,
+        brief,
+        "ForgeMind",
+        model_used="qwen2.5-coder:14b",
+        ollama_caller=fake_14b,
+    )
+
+    tables = [e["table"] for e in arch["entities"]]
+    assert len(tables) == 9
+    assert "investors" not in tables and "funding_rounds" not in tables
+    assert {"product_ideas", "research_documents", "feature_requests", "product_roadmaps", "sprints", "tasks", "team_members", "user_feedback", "releases"} == set(tables)
+
+    modes = {e["table"]: e["view_mode"] for e in arch["entities"]}
+    assert modes["product_roadmaps"] == "timeline"
+    assert modes["tasks"] == "kanban"
+    assert modes["releases"] == "cards"
+    assert modes["user_feedback"] == "cards"
+
+    dash = files["frontend/pages/dashboard.html"]
+    assert "Idea-to-Launch Product Operating System" in dash
+    assert "Sprint Velocity & Module Volume" in dash
+    assert "ds-timeline" in files["frontend/pages/product-roadmaps.html"]
+
+    val = run_fullstack_validation_suite(root)
+    assert val["all_passed"] is True, val["failures"]
