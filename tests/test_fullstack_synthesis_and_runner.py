@@ -203,8 +203,9 @@ def test_bespoke_llm_synthesis_adapts_to_arbitrary_domain(tmp_path: Path) -> Non
     )
     assert arch["resource"] == "recipes"
     assert [p["slug"] for p in arch["pages"]] == ["recipes", "meal-plan", "shopping"]
-    assert "culinary-bg" in files["frontend/styles.css"]
-    assert "Culinary Recipe Workspace" in files["frontend/pages/recipes.html"]
+    assert "design-tokens.css" in files["frontend/styles.css"]
+    assert "Recipe Book" in files["frontend/pages/recipes.html"]
+    assert arch["design_score"] >= 90.0
     assert "Total Value" not in files["frontend/pages/recipes.html"]
 
     val = run_fullstack_validation_suite(tmp_path)

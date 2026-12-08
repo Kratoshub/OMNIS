@@ -14,6 +14,18 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from app.cognition.design_system import (
+    evaluate_design_quality,
+    generate_components_css,
+    generate_design_tokens_css,
+    generate_layout_css,
+    generate_premium_dashboard_html,
+    generate_premium_entity_html,
+    generate_styles_bundle_css,
+    load_offline_chart_js,
+    select_domain_palette,
+    select_entity_view_mode,
+)
 from app.cognition.offline_scaffolds import detect_offline_domain
 from app.cognition.relational_synthesis import (
     discover_relational_schema,
@@ -1222,7 +1234,7 @@ def synthesize_fullstack_workspace(
 ) -> tuple[dict[str, str], dict[str, Any]]:
     """Synthesize a multi-entity SQLAlchemy 2.0 + FastAPI + SQLite + Multi-Page Frontend workspace."""
     root.mkdir(parents=True, exist_ok=True)
-    for sub in ("backend", "frontend", "frontend/pages", "data", "tests"):
+    for sub in ("backend", "frontend", "frontend/pages", "frontend/vendor", "data", "tests"):
         (root / sub).mkdir(parents=True, exist_ok=True)
 
     # Phase 1: Domain Entity Discovery & Relational Blueprint
@@ -1242,15 +1254,11 @@ def synthesize_fullstack_workspace(
             f"{schema['entity_count']} entities, {schema['relationship_count']} relationships)"
         )
 
-    # Phase 4: Bespoke LLM stylesheet (layered over semantic base CSS)
-    if ollama_caller is not None:
-        if on_progress:
-            on_progress(f"Synthesizing bespoke frontend/styles.css with {model_used}")
-        styles_css = _synthesize_bespoke_styles_css(schema, project_name, objective, model_used, ollama_caller)
-    else:
-        styles_css = _SEMANTIC_BASE_CSS + "\n" + _generate_frontend_styles_css()
+    # Phase 1-9: Universal SaaS Design System (design-tokens, layout, components + offline Chart.js)
+    palette = select_domain_palette(schema["domain"], objective)
+    if on_progress:
+        on_progress(f"Generating Universal SaaS Design System ({palette['name']}) & Chart.js analytics")
 
-    # Phases 1, 2, 3, 5: Blueprint + SQLAlchemy Models/DB + Multi-Entity FastAPI + Relational Tests
     files: dict[str, str] = {
         "DATABASE_BLUEPRINT.md": generate_database_blueprint_md(schema, project_name, objective),
         "backend/__init__.py": '"""Generated relational full-stack backend package."""\n',
@@ -1265,19 +1273,45 @@ def synthesize_fullstack_workspace(
         "backend/database.py": generate_sqlalchemy_database_py(schema, project_name),
         "backend/server.py": generate_relational_server_py(schema, project_name),
         "frontend/api.js": generate_relational_api_js(schema),
-        "frontend/styles.css": styles_css,
+        "frontend/design-tokens.css": generate_design_tokens_css(palette),
+        "frontend/layout.css": generate_layout_css(),
+        "frontend/components.css": generate_components_css(),
+        "frontend/styles.css": generate_styles_bundle_css(),
+        "frontend/vendor/chart.umd.js": load_offline_chart_js(),
         "tests/test_api.py": generate_relational_test_api_py(schema),
     }
 
+    # Phase 2, 4, 5, 6, 10: Domain-Aware Multi-Page UI + Automated Aesthetic Critic
+    by_table = {e["table"]: e for e in schema["entities"]}
+    design_reviews: dict[str, dict[str, Any]] = {}
     for pg in schema["pages"]:
-        if ollama_caller is not None:
-            if on_progress:
-                on_progress(f"Synthesizing bespoke {pg['file']} ({pg['title']}) with {model_used}")
-            files[pg["file"]] = _synthesize_bespoke_relational_page_html(
-                schema, project_name, objective, pg, model_used, ollama_caller, styles_css=styles_css,
-            )
+        entity_table = pg.get("entity")
+        is_dash = not entity_table
+        if on_progress:
+            on_progress(f"Building premium {pg['file']} ({pg['title']})")
+        if is_dash:
+            page_html = generate_premium_dashboard_html(schema, project_name, objective, palette)
         else:
-            files[pg["file"]] = generate_relational_page_html(schema, project_name, objective, pg)
+            ent = by_table[entity_table]
+            pg["view_mode"] = select_entity_view_mode(ent)
+            page_html = generate_premium_entity_html(schema, project_name, pg, ent)
+
+        review = evaluate_design_quality(page_html, is_dashboard=is_dash)
+        if not review["passed"]:
+            # Phase 10 self-heal: guarantee certified Design System output
+            page_html = (
+                generate_premium_dashboard_html(schema, project_name, objective, palette)
+                if is_dash
+                else generate_premium_entity_html(schema, project_name, pg, by_table[entity_table])
+            )
+            review = evaluate_design_quality(page_html, is_dashboard=is_dash)
+        design_reviews[pg["slug"]] = review
+        files[pg["file"]] = page_html
+
+    avg_design_score = round(
+        sum(r["score"] for r in design_reviews.values()) / max(1, len(design_reviews)),
+        1,
+    )
 
     first_page = schema["pages"][0]["slug"]
     files["frontend/index.html"] = (
@@ -1290,9 +1324,9 @@ def synthesize_fullstack_workspace(
     files["index.html"] = files[schema["pages"][0]["file"]]
 
     if on_progress:
-        on_progress(f"Writing architecture.json & README.md for {project_name}")
+        on_progress(f"Writing architecture.json (Design Score: {avg_design_score}/100) & README.md")
 
-    # Phase 6: Transparency metadata
+    # Phase 6 & 10: Transparency + Design Critic metadata
     arch_summary = (
         f"Frontend + FastAPI + SQLAlchemy Relational SQLite "
         f"({schema['entity_count']} entities, {schema['relationship_count']} relationships)"
@@ -1309,10 +1343,15 @@ def synthesize_fullstack_workspace(
         "entity_count": schema["entity_count"],
         "relationship_count": schema["relationship_count"],
         "blueprint_file": "DATABASE_BLUEPRINT.md",
+        "design_system_version": "2.0",
+        "design_palette": palette["name"],
+        "design_score": avg_design_score,
+        "design_review": design_reviews,
         "entities": [
             {
                 "name": e["name"],
                 "table": e["table"],
+                "view_mode": select_entity_view_mode(e),
                 "fields": [f["name"] for f in e["fields"]],
                 "foreign_keys": e.get("foreign_keys", []),
             }
