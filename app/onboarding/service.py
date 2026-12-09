@@ -313,6 +313,45 @@ class OnboardingService:
             "tiers": tiers_payload,
         }
 
+    def stream_install_ollama(self, user_id: str) -> Iterator[dict[str, object]]:
+        """Auto-install/start local Ollama and emit a refreshed tier recommendation once ready."""
+        final_reachable = False
+        final_installed: list[str] = []
+        for evt in self._installer.stream_install_ollama():
+            if evt.get("stage") == "ready" and evt.get("reachable") is True:
+                final_reachable = True
+                raw_models = evt.get("installed_models")
+                if isinstance(raw_models, list):
+                    final_installed = [str(m) for m in raw_models]
+            yield evt
+
+        if final_reachable:
+            profile = detect_hardware_profile()
+            installed_set = set(final_installed)
+            rec = recommend_tier(profile, installed_set, self._embedding_model)
+            tiers_payload: dict[str, dict[str, object]] = {}
+            for tier in ModelTier:
+                role_map = resolve_onboarding_models(tier, None, self._embedding_model)
+                missing = models_to_pull(
+                    tier, installed_set, self._embedding_model, use_onboarding_profile=True,
+                )
+                tiers_payload[tier.value] = {
+                    "tier": tier.value,
+                    "models": role_map,
+                    "unique_models": sorted(set(role_map.values())),
+                    "missing": missing,
+                    "estimated_download_gb": estimate_download_gb(missing),
+                }
+            yield {
+                "event_type": "recommendation",
+                "ollama": {
+                    "reachable": True,
+                    "installed_models": final_installed,
+                },
+                "recommendation": rec.as_dict(),
+                "tiers": tiers_payload,
+            }
+
     def stream_install_models(
         self,
         user_id: str,

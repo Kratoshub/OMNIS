@@ -1351,6 +1351,22 @@ def stream_onboarding_hardware_scan(
     )
 
 
+@router.post("/onboarding/ollama/install")
+def stream_onboarding_ollama_install(
+    request: Request, payload: dict | None = None,
+):
+    from fastapi.responses import StreamingResponse
+
+    body = payload or {}
+    user_id = str(body.get("user_id", "desktop-user"))
+    events = request.app.state.onboarding_service.stream_install_ollama(user_id)
+    return StreamingResponse(
+        _ndjson_stream(events),
+        media_type="application/x-ndjson",
+        headers={"Cache-Control": "no-cache"},
+    )
+
+
 @router.post("/onboarding/models/install")
 def stream_onboarding_model_install(request: Request, payload: dict):
     from fastapi import HTTPException

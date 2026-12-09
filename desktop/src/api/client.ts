@@ -384,6 +384,10 @@ export interface ApiClient {
     onEvent: (event: Json) => void,
     signal?: AbortSignal,
   ): Promise<void>;
+  streamOnboardingOllamaInstall(
+    onEvent: (event: Json) => void,
+    signal?: AbortSignal,
+  ): Promise<void>;
   streamOnboardingModelInstall(
     tier: string,
     customModels: Record<string, string> | undefined,
@@ -852,6 +856,8 @@ export const api: ApiClient = {
     }),
   streamOnboardingScan: (onEvent, signal) =>
     streamNdjsonPost("/system/onboarding/scan", { user_id: userId() }, onEvent, signal),
+  streamOnboardingOllamaInstall: (onEvent, signal) =>
+    streamNdjsonPost("/system/onboarding/ollama/install", { user_id: userId() }, onEvent, signal),
   streamOnboardingModelInstall: (tier, customModels, onEvent, signal) =>
     streamNdjsonPost(
       "/system/onboarding/models/install",

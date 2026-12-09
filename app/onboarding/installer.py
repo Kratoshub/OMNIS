@@ -2,16 +2,23 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
+import subprocess
+import tempfile
 import threading
 import time
 from collections.abc import Iterator
 from datetime import UTC, datetime
+from pathlib import Path
 from uuid import uuid4
 
 import httpx
 
 from app.hardware import is_valid_ollama_model_tag
 from app.onboarding.models import ModelDownloadJob
+
+OLLAMA_WINDOWS_INSTALLER_URL = "https://ollama.com/download/OllamaSetup.exe"
 
 
 class OllamaModelInstaller:
@@ -42,6 +49,239 @@ class OllamaModelInstaller:
             return True, names
         except (httpx.HTTPError, OSError, ValueError):
             return False, []
+
+    @staticmethod
+    def _find_ollama_executable() -> Path | None:
+        which_path = shutil.which("ollama")
+        if which_path:
+            return Path(which_path)
+        if os.name == "nt":
+            candidates = [
+                Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama.exe",
+                Path(os.environ.get("ProgramFiles", "")) / "Ollama" / "ollama.exe",
+            ]
+            for candidate in candidates:
+                if candidate.is_file():
+                    return candidate
+        return None
+
+    @staticmethod
+    def _start_ollama_daemon(exe_path: Path) -> None:
+        kwargs: dict[str, object] = {
+            "stdin": subprocess.DEVNULL,
+            "stdout": subprocess.DEVNULL,
+            "stderr": subprocess.DEVNULL,
+        }
+        if os.name == "nt":
+            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(
+                subprocess, "DETACHED_PROCESS", 0,
+            )
+            kwargs["creationflags"] = flags
+        else:
+            kwargs["start_new_session"] = True
+        subprocess.Popen([str(exe_path), "serve"], **kwargs)
+
+    def _wait_for_ollama(self, timeout_seconds: float = 20.0) -> tuple[bool, list[str]]:
+        deadline = time.monotonic() + timeout_seconds
+        while time.monotonic() < deadline:
+            reachable, installed = self.probe_ollama()
+            if reachable:
+                return True, installed
+            time.sleep(0.75)
+        return self.probe_ollama()
+
+    def stream_install_ollama(self) -> Iterator[dict[str, object]]:
+        """Install and/or start the local Ollama runtime with real download progress."""
+        reachable, installed = self.probe_ollama()
+        if reachable:
+            yield {
+                "event_type": "ollama_status",
+                "stage": "ready",
+                "reachable": True,
+                "installed_models": installed,
+                "percent": 100,
+                "detail": "Local Ollama is already running and ready.",
+            }
+            return
+
+        existing_exe = self._find_ollama_executable()
+        if existing_exe is not None:
+            yield {
+                "event_type": "ollama_status",
+                "stage": "starting",
+                "reachable": False,
+                "percent": 80,
+                "detail": "Ollama is installed locally — starting local AI service...",
+            }
+            try:
+                self._start_ollama_daemon(existing_exe)
+            except OSError as exc:
+                yield {
+                    "event_type": "ollama_status",
+                    "stage": "failed",
+                    "reachable": False,
+                    "detail": f"Could not launch Ollama: {exc}",
+                    "manual_url": "https://ollama.com/download",
+                }
+                return
+            ok, models = self._wait_for_ollama(timeout_seconds=18.0)
+            if ok:
+                yield {
+                    "event_type": "ollama_status",
+                    "stage": "ready",
+                    "reachable": True,
+                    "installed_models": models,
+                    "percent": 100,
+                    "detail": "Local Ollama started and ready.",
+                }
+                return
+
+        if os.name != "nt":
+            yield {
+                "event_type": "ollama_status",
+                "stage": "failed",
+                "reachable": False,
+                "detail": (
+                    "Automatic Ollama installation is supported on Windows. "
+                    "Please install Ollama from ollama.com/download and click Re-check."
+                ),
+                "manual_url": "https://ollama.com/download",
+            }
+            return
+
+        installer_path = Path(tempfile.gettempdir()) / "OllamaSetup.exe"
+        yield {
+            "event_type": "ollama_status",
+            "stage": "downloading",
+            "reachable": False,
+            "percent": 0,
+            "completed_bytes": 0,
+            "total_bytes": 0,
+            "detail": "Downloading official Ollama Windows installer...",
+        }
+        try:
+            timeout = httpx.Timeout(connect=15.0, read=60.0, write=30.0, pool=15.0)
+            with (
+                httpx.Client(follow_redirects=True, timeout=timeout) as client,
+                client.stream("GET", OLLAMA_WINDOWS_INSTALLER_URL) as resp,
+            ):
+                    resp.raise_for_status()
+                    total_bytes = int(resp.headers.get("content-length", "0") or "0")
+                    completed = 0
+                    last_emit = 0.0
+                    with installer_path.open("wb") as handle:
+                        for chunk in resp.iter_bytes(chunk_size=131_072):
+                            if not chunk:
+                                continue
+                            handle.write(chunk)
+                            completed += len(chunk)
+                            now = time.monotonic()
+                            if now - last_emit >= 0.35:
+                                pct = (
+                                    min(99, int((completed / total_bytes) * 100))
+                                    if total_bytes > 0
+                                    else 0
+                                )
+                                yield {
+                                    "event_type": "ollama_status",
+                                    "stage": "downloading",
+                                    "reachable": False,
+                                    "percent": pct,
+                                    "completed_bytes": completed,
+                                    "total_bytes": total_bytes,
+                                    "detail": (
+                                        f"Downloading Ollama installer "
+                                        f"({completed / (1024 * 1024):.1f} MB"
+                                        + (
+                                            f" / {total_bytes / (1024 * 1024):.1f} MB)"
+                                            if total_bytes > 0
+                                            else ")"
+                                        )
+                                    ),
+                                }
+                                last_emit = now
+        except (httpx.HTTPError, OSError) as exc:
+            yield {
+                "event_type": "ollama_status",
+                "stage": "failed",
+                "reachable": False,
+                "detail": f"Could not download Ollama installer: {exc}",
+                "manual_url": "https://ollama.com/download",
+            }
+            return
+
+        yield {
+            "event_type": "ollama_status",
+            "stage": "installing",
+            "reachable": False,
+            "percent": 100,
+            "detail": "Installing Ollama locally (this takes ~15–30 seconds)...",
+        }
+        try:
+            proc = subprocess.run(
+                [str(installer_path), "/VERYSILENT", "/NORESTART"],
+                capture_output=True,
+                text=True,
+                timeout=300,
+                check=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            if proc.returncode != 0:
+                yield {
+                    "event_type": "ollama_status",
+                    "stage": "failed",
+                    "reachable": False,
+                    "detail": (
+                        f"Ollama installer exited with code {proc.returncode}. "
+                        "You can install it manually from ollama.com/download."
+                    ),
+                    "manual_url": "https://ollama.com/download",
+                }
+                return
+        except (OSError, subprocess.SubprocessError) as exc:
+            yield {
+                "event_type": "ollama_status",
+                "stage": "failed",
+                "reachable": False,
+                "detail": f"Ollama installation failed: {exc}",
+                "manual_url": "https://ollama.com/download",
+            }
+            return
+
+        yield {
+            "event_type": "ollama_status",
+            "stage": "starting",
+            "reachable": False,
+            "percent": 100,
+            "detail": "Starting local Ollama AI runtime...",
+        }
+        installed_exe = self._find_ollama_executable()
+        if installed_exe is not None:
+            try:
+                self._start_ollama_daemon(installed_exe)
+            except OSError:
+                pass
+        ok, models = self._wait_for_ollama(timeout_seconds=25.0)
+        if ok:
+            yield {
+                "event_type": "ollama_status",
+                "stage": "ready",
+                "reachable": True,
+                "installed_models": models,
+                "percent": 100,
+                "detail": "Ollama installed and running! Starting model downloads...",
+            }
+        else:
+            yield {
+                "event_type": "ollama_status",
+                "stage": "failed",
+                "reachable": False,
+                "detail": (
+                    "Ollama installed, but the local daemon did not respond in time. "
+                    "Launch Ollama from the Start Menu and click Re-check."
+                ),
+                "manual_url": "https://ollama.com/download",
+            }
 
     def cancel(self, user_id: str, model_name: str | None = None) -> list[dict[str, object]]:
         """Signal cancellation for active pull(s) and mark matching jobs paused for resume."""

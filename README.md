@@ -10,6 +10,8 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/License-Apache_2.0-blue.svg" alt="License: Apache-2.0" />
+  <img src="https://img.shields.io/github/downloads/Kratoshub/OMNIS/total?color=22c55e&label=Downloads" alt="GitHub Downloads" />
+  <img src="https://img.shields.io/github/actions/workflow/status/Kratoshub/OMNIS/build.yml?branch=main&label=CI" alt="CI Status" />
   <img src="https://img.shields.io/badge/Python-3.11%2B-3776AB.svg" alt="Python 3.11+" />
   <img src="https://img.shields.io/badge/Electron-React_18_%7C_TypeScript-47848F.svg" alt="Electron + React + TypeScript" />
   <img src="https://img.shields.io/badge/Local_AI-Ollama_14B%2F7B-10b981.svg" alt="Ollama Local AI" />

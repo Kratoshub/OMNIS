@@ -140,7 +140,17 @@ export function FirstRunOnboarding({ initialStatus, onClose }: Props) {
   const [installing, setInstalling] = useState(false);
   const [installDone, setInstallDone] = useState(false);
   const [recheckingOllama, setRecheckingOllama] = useState(false);
+  const [ollamaInstalling, setOllamaInstalling] = useState(false);
+  const [ollamaInstallStage, setOllamaInstallStage] = useState("");
+  const [ollamaInstallPercent, setOllamaInstallPercent] = useState(0);
+  const [ollamaInstallDetail, setOllamaInstallDetail] = useState("");
+  const autoTriggeredOllamaRef = useRef(false);
+  const autoTriggeredModelsRef = useRef(false);
   const pullAbortRef = useRef<AbortController | null>(null);
+
+  const isAutomatedTest = () =>
+    import.meta.env.MODE === "test" ||
+    (typeof navigator !== "undefined" && Boolean(navigator.webdriver));
 
   // Step 5: Workspace Initialization
   const [initializing, setInitializing] = useState(false);
@@ -297,7 +307,8 @@ export function FirstRunOnboarding({ initialStatus, onClose }: Props) {
     }
   };
 
-  const handleInstallModels = async () => {
+  const handleInstallModels = async (tierOverride?: string) => {
+    const activeTier = tierOverride ?? selectedTier;
     setError("");
     setInstalling(true);
     setInstallDone(false);
@@ -305,8 +316,8 @@ export function FirstRunOnboarding({ initialStatus, onClose }: Props) {
     pullAbortRef.current = controller;
     try {
       await api.streamOnboardingModelInstall(
-        selectedTier,
-        selectedTier === "custom" ? customModels : undefined,
+        activeTier,
+        activeTier === "custom" ? customModels : undefined,
         applyDownloadEvent,
         controller.signal,
       );
@@ -319,6 +330,84 @@ export function FirstRunOnboarding({ initialStatus, onClose }: Props) {
       setInstalling(false);
     }
   };
+
+  const handleAutoInstallOllamaAndModels = async () => {
+    setError("");
+    setOllamaInstalling(true);
+    setOllamaInstallStage("starting");
+    setOllamaInstallPercent(0);
+    setOllamaInstallDetail("Preparing automatic local Ollama setup...");
+    let readyTier: string | null = null;
+    let readyMissingCount = 0;
+    try {
+      await api.streamOnboardingOllamaInstall((event: Json) => {
+        if (event.event_type === "ollama_status") {
+          const stage = String(event.stage ?? "");
+          setOllamaInstallStage(stage);
+          if (typeof event.percent === "number") {
+            setOllamaInstallPercent(event.percent);
+          }
+          if (typeof event.detail === "string") {
+            setOllamaInstallDetail(event.detail);
+          }
+          if (event.reachable === true) {
+            setOllamaReachable(true);
+          }
+        } else if (event.event_type === "recommendation") {
+          const rec = event.recommendation as RecommendationPayload | undefined;
+          const tiersMap = event.tiers as Record<string, TierOption> | undefined;
+          const ollamaObj = event.ollama as { reachable?: boolean } | undefined;
+          if (ollamaObj && typeof ollamaObj.reachable === "boolean") {
+            setOllamaReachable(ollamaObj.reachable);
+          }
+          if (tiersMap) setTiers(tiersMap);
+          if (rec) {
+            setRecommendation(rec);
+            const target = rec.recommended_tier || selectedTier || "standard";
+            setSelectedTier((prev) => (prev === "custom" ? prev : target));
+            readyTier = target;
+            readyMissingCount = tiersMap?.[target]?.missing?.length ?? 0;
+          }
+        }
+      });
+    } catch (err) {
+      setOllamaInstallStage("failed");
+      setError(err instanceof Error ? err.message : "Automatic Ollama setup failed.");
+    } finally {
+      setOllamaInstalling(false);
+    }
+
+    if (readyTier && readyMissingCount > 0) {
+      autoTriggeredModelsRef.current = true;
+      await handleInstallModels(readyTier);
+    }
+  };
+
+  // Automatically install Ollama (if missing) or pull remaining recommended models (if 0 or partial installed)
+  useEffect(() => {
+    if (step !== "models" || isAutomatedTest()) return;
+    if (!ollamaReachable) {
+      if (!ollamaInstalling && !autoTriggeredOllamaRef.current) {
+        autoTriggeredOllamaRef.current = true;
+        void handleAutoInstallOllamaAndModels();
+      }
+      return;
+    }
+    if (
+      ollamaReachable &&
+      !installing &&
+      !installDone &&
+      selectedTier !== "custom" &&
+      !autoTriggeredModelsRef.current
+    ) {
+      const missing = tiers[selectedTier]?.missing ?? [];
+      if (missing.length > 0) {
+        autoTriggeredModelsRef.current = true;
+        void handleInstallModels(selectedTier);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step, ollamaReachable, selectedTier, tiers]);
 
   const handlePauseDownloads = async () => {
     try {
@@ -627,34 +716,62 @@ export function FirstRunOnboarding({ initialStatus, onClose }: Props) {
 
             {!ollamaReachable && (
               <div className="notice" style={{ marginTop: 12 }} data-testid="ollama-guided-setup">
-                <strong>Guided Local Ollama Setup</strong>
+                <strong>Automatic Local Ollama Setup</strong>
                 <p style={{ margin: "6px 0 8px" }}>
-                  Local Ollama was not detected at <code>127.0.0.1:11434</code>. OMNIS runs 100%
-                  locally using Ollama for private AI inference:
+                  Local Ollama was not detected at <code>127.0.0.1:11434</code>. OMNIS can install
+                  Ollama and download your recommended local models automatically:
                 </p>
-                <ol style={{ margin: "0 0 10px", paddingLeft: 20 }}>
-                  <li>
-                    Download &amp; install Ollama from{" "}
-                    <a
-                      href="https://ollama.com/download"
-                      target="_blank"
-                      rel="noreferrer"
-                      style={{ color: "var(--cyan)" }}
-                    >
-                      ollama.com/download
-                    </a>
-                  </li>
-                  <li>Launch Ollama (or run <code>ollama serve</code> in a terminal).</li>
-                  <li>Click <strong>Re-check Ollama</strong> below to install models automatically, or continue and configure models later in System Setup.</li>
-                </ol>
-                <button
-                  type="button"
-                  className="secondary-button"
-                  disabled={recheckingOllama}
-                  onClick={() => void handleRecheckOllama()}
-                >
-                  {recheckingOllama ? "Checking Ollama…" : "Re-check Ollama"}
-                </button>
+                {ollamaInstalling && (
+                  <div style={{ marginBottom: 10 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, marginBottom: 4 }}>
+                      <span>{ollamaInstallDetail || "Setting up Ollama..."}</span>
+                      <span>{ollamaInstallPercent}%</span>
+                    </div>
+                    <div className="onboarding-progress-track">
+                      <div
+                        className="onboarding-progress-fill"
+                        style={{ width: `${Math.max(4, Math.min(100, ollamaInstallPercent))}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+                {!ollamaInstalling && ollamaInstallStage === "failed" && ollamaInstallDetail && (
+                  <p style={{ margin: "0 0 8px", color: "var(--rose)" }}>
+                    {ollamaInstallDetail}
+                  </p>
+                )}
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 8 }}>
+                  <button
+                    type="button"
+                    className="primary-button"
+                    disabled={ollamaInstalling}
+                    onClick={() => void handleAutoInstallOllamaAndModels()}
+                  >
+                    {ollamaInstalling
+                      ? "Installing Ollama…"
+                      : "Install Ollama & Download Recommended Models"}
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    disabled={recheckingOllama || ollamaInstalling}
+                    onClick={() => void handleRecheckOllama()}
+                  >
+                    {recheckingOllama ? "Checking Ollama…" : "Re-check Ollama"}
+                  </button>
+                </div>
+                <p style={{ margin: 0, fontSize: 12, color: "var(--muted)" }}>
+                  Prefer manual setup? Download from{" "}
+                  <a
+                    href="https://ollama.com/download"
+                    target="_blank"
+                    rel="noreferrer"
+                    style={{ color: "var(--cyan)" }}
+                  >
+                    ollama.com/download
+                  </a>{" "}
+                  and click <strong>Re-check Ollama</strong>.
+                </p>
               </div>
             )}
 

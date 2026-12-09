@@ -280,3 +280,59 @@ def test_onboarding_skip_endpoint(tmp_path: Path, monkeypatch) -> None:
 
         st = client.get("/system/onboarding/status").json()
         assert st["is_first_run"] is False
+
+
+def test_onboarding_ollama_auto_install_and_partial_model_completion(
+    tmp_path: Path, monkeypatch,
+) -> None:
+    """Auto-install Ollama endpoint starts local Ollama and pulls ONLY missing models when half are installed."""
+    pulled_models: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/tags":
+            # Simulate half of the recommended models already installed
+            return httpx.Response(200, json={"models": [{"name": "llama3.1:8b"}]})
+        if request.url.path == "/api/pull":
+            body = json.loads(request.content.decode("utf-8"))
+            pulled_models.append(body["name"])
+            lines = [
+                json.dumps({"status": "downloading", "total": 1000, "completed": 1000}),
+                json.dumps({"status": "success"}),
+            ]
+            return httpx.Response(200, text="\n".join(lines) + "\n")
+        return httpx.Response(404)
+
+    mock_transport = httpx.MockTransport(handler)
+    orig_client = httpx.Client
+
+    def _client_factory(*args, **kwargs):
+        kwargs["transport"] = mock_transport
+        return orig_client(*args, **kwargs)
+
+    with (
+        _make_client(tmp_path, monkeypatch) as client,
+        patch("app.onboarding.installer.httpx.Client", side_effect=_client_factory),
+    ):
+        # 1. Auto-install Ollama endpoint returns ready + refreshed recommendation showing missing models
+        res = client.post("/system/onboarding/ollama/install", json={})
+        assert res.status_code == 200
+        evts = _parse_ndjson(res.text)
+        assert any(e.get("event_type") == "ollama_status" and e.get("stage") == "ready" for e in evts)
+        rec_evts = [e for e in evts if e.get("event_type") == "recommendation"]
+        assert len(rec_evts) == 1
+        assert "llama3.1:8b" in rec_evts[0]["ollama"]["installed_models"]
+
+        # 2. Installing tier pulls ONLY missing models (skips already-installed llama3.1:8b!)
+        inst = client.post(
+            "/system/onboarding/models/install",
+            json={
+                "tier": "custom",
+                "custom_models": {
+                    "general": "llama3.1:8b",
+                    "coding": "qwen2.5-coder:7b",
+                },
+            },
+        )
+        assert inst.status_code == 200
+        assert "llama3.1:8b" not in pulled_models
+        assert "qwen2.5-coder:7b" in pulled_models

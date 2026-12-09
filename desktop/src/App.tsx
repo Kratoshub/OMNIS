@@ -1,4 +1,4 @@
-import { Component, type ErrorInfo, type ReactNode, useEffect, useState } from "react";
+import { Component, type ErrorInfo, type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { AnimatePresence, motion, MotionConfig } from "framer-motion";
 import { useAppStore } from "./state/app-store";
@@ -35,6 +35,14 @@ export default function App() {
   const [renewalError, setRenewalError] = useState("");
   const [onboardingStatus, setOnboardingStatus] = useState<OnboardingStatusResponse | null>(null);
   const [showOnboarding, setShowOnboarding] = useState(false);
+  const [autoModelBanner, setAutoModelBanner] = useState<{
+    active: boolean;
+    model: string;
+    percent: number;
+    detail: string;
+  } | null>(null);
+  const autoSyncStartedRef = useRef(false);
+  const autoSyncAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -73,6 +81,72 @@ export default function App() {
       window.removeEventListener("omnis:open-onboarding", onOpenWizard);
     };
   }, []);
+
+  // Background auto-download of remaining recommended models if 0 or partial models are installed
+  useEffect(() => {
+    if (showOnboarding || autoSyncStartedRef.current) return;
+    if (import.meta.env.MODE === "test") return;
+    if (typeof navigator !== "undefined" && navigator.webdriver) return;
+    let cancelled = false;
+
+    const ensureRecommendedModels = async () => {
+      try {
+        const profile = (await api.systemProfile?.()) as Record<string, unknown> | undefined;
+        if (cancelled || !profile) return;
+        const ollama = (profile.ollama ?? {}) as Record<string, unknown>;
+        if (!ollama.reachable) return;
+        const recommendedTier = String(profile.recommended_tier ?? "standard");
+        const tiers = (profile.tiers ?? {}) as Record<string, Record<string, unknown>>;
+        const tierInfo = tiers[recommendedTier];
+        const missing = Array.isArray(tierInfo?.missing) ? tierInfo.missing.map(String) : [];
+        if (missing.length === 0) return;
+
+        autoSyncStartedRef.current = true;
+        const controller = new AbortController();
+        autoSyncAbortRef.current = controller;
+        setAutoModelBanner({
+          active: true,
+          model: missing[0],
+          percent: 0,
+          detail: `Auto-downloading ${missing.length} missing recommended model(s)...`,
+        });
+
+        await api.streamOnboardingModelInstall(
+          recommendedTier,
+          undefined,
+          (event) => {
+            if (cancelled) return;
+            const job = event.job as Record<string, unknown> | undefined;
+            if (job && typeof job.model_name === "string") {
+              setAutoModelBanner({
+                active: true,
+                model: job.model_name,
+                percent: Number(job.percent ?? 0),
+                detail: String(job.status_detail ?? `Downloading ${job.model_name}...`),
+              });
+            }
+            if (event.event_type === "complete") {
+              setAutoModelBanner(null);
+              void refresh();
+            }
+          },
+          controller.signal,
+        );
+      } catch {
+        if (!cancelled) setAutoModelBanner(null);
+      } finally {
+        autoSyncAbortRef.current = null;
+      }
+    };
+
+    const timer = window.setTimeout(() => {
+      void ensureRecommendedModels();
+    }, 2500);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [showOnboarding, refresh]);
   useEffect(() => {
     void refresh();
     const approvalsTimer = window.setInterval(() => {
@@ -154,7 +228,35 @@ export default function App() {
     <Link to="/approvals">Review approval center</Link>
     {renewalError && <span role="alert">{renewalError}</span>}
     <button type="button" aria-label="Dismiss expired approval notice" onClick={() => setExpiredApproval(undefined)}>Dismiss</button>
-  </div>}<AnimatePresence mode="wait" initial={false}><motion.div key={location.pathname} variants={pageVariants} initial="initial" animate="animate" exit="exit"><Routes location={location}>
+  </div>}{autoModelBanner?.active && (
+    <div
+      className="notice"
+      role="status"
+      style={{
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        gap: 12,
+        margin: "8px 16px 0",
+      }}
+    >
+      <span>
+        <strong>Auto-installing local AI model:</strong> <code>{autoModelBanner.model}</code> ·{" "}
+        {autoModelBanner.percent}% ({autoModelBanner.detail})
+      </span>
+      <button
+        type="button"
+        className="secondary-button"
+        onClick={() => {
+          void api.cancelOnboardingModelInstall?.();
+          autoSyncAbortRef.current?.abort();
+          setAutoModelBanner(null);
+        }}
+      >
+        Pause
+      </button>
+    </div>
+  )}<AnimatePresence mode="wait" initial={false}><motion.div key={location.pathname} variants={pageVariants} initial="initial" animate="animate" exit="exit"><Routes location={location}>
     <Route path="/" element={<DashboardPage />} />
     <Route path="/chat" element={<ChatPage />} />
     <Route path="/workflows" element={<WorkflowCenterPage />} />

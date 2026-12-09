@@ -164,12 +164,21 @@ export function SetupPage() {
       </div>
 
       {pullCommands.length > 0 && <section className="panel setup-pull">
-        <div className="panel-heading"><div><p className="eyebrow">DOWNLOAD MODELS</p><h3>Run these in a terminal</h3></div></div>
+        <div className="panel-heading">
+          <div><p className="eyebrow">DOWNLOAD MODELS</p><h3>Missing recommended models ({pullCommands.length})</h3></div>
+          <button
+            type="button"
+            className="primary-button"
+            onClick={() => window.dispatchEvent(new CustomEvent("omnis:open-onboarding"))}
+          >
+            Auto-Install Missing Models
+          </button>
+        </div>
         {pullCommands.map((command) => <div className="pull-row" key={command}>
           <code>{command}</code>
           <button type="button" onClick={() => void copy(command)}>{copied === command ? "Copied" : "Copy"}</button>
         </div>)}
-        <p className="muted">OMNIS never downloads models on its own. After pulling, set <code>OMNIS_MODEL_TIER=auto</code> in <code>.env</code> and remove any pinned <code>OMNIS_DEFAULT_*_MODEL</code> lines so the tier can take effect.</p>
+        <p className="muted">OMNIS automatically downloads missing recommended models when Ollama is running, or you can run the commands above manually in a terminal.</p>
       </section>}
 
       <section className="panel">
