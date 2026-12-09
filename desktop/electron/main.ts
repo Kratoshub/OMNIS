@@ -745,3 +745,13 @@ app.on("will-quit", () => {
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin" && (!tray || isQuitting)) app.quit();
 });
+
+// Phase 3 Stability Guards: never crash silently on uncaught errors or unhandled rejections
+process.on("uncaughtException", (error) => {
+  appendBackendLog(`[electron] uncaughtException: ${error?.stack || error?.message || String(error)}`);
+});
+
+process.on("unhandledRejection", (reason) => {
+  const detail = reason instanceof Error ? reason.stack || reason.message : String(reason);
+  appendBackendLog(`[electron] unhandledRejection: ${detail}`);
+});

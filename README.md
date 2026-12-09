@@ -105,9 +105,9 @@ Electron Desktop Shell (desktop/)
 
 ### Option A: Windows Desktop Release (Recommended)
 1. Download the latest release from **GitHub Releases**:
-   - **Installer:** `OMNIS-1.1.0-x64.exe` (or `OMNIS-1.0.0-x64.exe`)
+   - **Installer:** `OMNIS-1.2.0-x64.exe`
    - **Checksums:** `SHA256SUMS.txt`
-2. Verify the SHA-256 hash and launch. On fresh Windows laptops, OMNIS automatically installs/starts local Ollama and downloads any missing recommended models for your hardware tier. *(Note: binaries are currently unsigned; if Windows SmartScreen prompts, click **More info → Run anyway**.)*
+2. Verify the SHA-256 hash and launch. On fresh Windows laptops, OMNIS automatically installs/starts local Ollama and downloads any missing recommended models for your hardware tier. Uninstalling OMNIS never deletes your local projects or database (`deleteAppDataOnUninstall: false`). *(Note: binaries are currently unsigned; if Windows SmartScreen prompts, click **More info → Run anyway**.)*
 
 ### Option B: Developer Setup (From Source)
 **Prerequisites:** Python `3.11+`, Node.js `22.12+`, and [Ollama](https://ollama.com).
@@ -174,23 +174,25 @@ Google Suite integration (Gmail, Calendar, Drive, Docs, Maps) is **off by defaul
 
 ---
 
-## Trust, Security & Hardening (v1.1)
+## Trust, Security & Reliability (v1.2)
 
 - **Immutable Acceptance Verification:** Repair loops may only patch application source code — never delete, weaken, or replace acceptance tests (`requirements_manifest.json` + SHA-256 integrity checks). Failing acceptance tests honestly return `AWAITING_APPROVAL`.
 - **Transactional Workspace Rollback:** Pre-repair snapshots (`workspace_manifest.json`) restore modified and deleted files **and** remove any newly created files and directories on regression.
-- **Generated App Sandbox & Process Safety:** Generated apps run with a minimal environment allowlist (blocking host secrets, API keys, and OMNIS internals), symlink-safe workspace containment, and full process-tree cleanup (`taskkill /T /F` on Windows; `killpg` on POSIX).
-- **Bounded Ollama Deadlines & Prompt-Injection Defense:** Per-stage and global generation timeouts return `TIMED_OUT` instead of hanging indefinitely; uploaded PRDs/attachments are isolated inside `<untrusted_data>` delimiters.
-- **Hardened Electron Desktop:** Runs with `sandbox: true`, `contextIsolation: true`, `nodeIntegration: false`, strict IPC channel allowlists, and sender-origin verification.
+- **Versioned SQLite Migrations & Corrupt-DB Recovery:** `schema_migrations` tracks schema versions with `WAL` + `busy_timeout`, atomic online backups (`sqlite3.Connection.backup`), pre-restore integrity checks, and non-destructive quarantine of corrupt databases (`.corrupt-*.bak`).
+- **Generated App Sandbox & Process Safety:** Generated apps run with a minimal environment allowlist (blocking host secrets, API keys, and OMNIS internals), symlink-safe workspace containment, full process-tree cleanup (`taskkill /T /F` on Windows; `killpg` on POSIX), and verified SQLite data persistence across stop/restart.
+- **Bounded Ollama Deadlines, Log Redaction & Prompt-Injection Defense:** Per-stage and global generation timeouts return `TIMED_OUT` cleanly; uploaded PRDs/attachments are isolated inside `<untrusted_data>` delimiters; logs automatically redact Bearer tokens, API keys, and OAuth secrets.
+- **Hardened Electron Desktop:** Runs with `sandbox: true`, `contextIsolation: true`, `nodeIntegration: false`, strict IPC channel allowlists, sender-origin verification, and global crash/rejection guards.
 
 ---
 
 ## Documentation & Guides
 
 - [docs/USER_GUIDE.md](docs/USER_GUIDE.md) — Complete end-user handbook
+- [docs/RECOVERY_GUIDE.md](docs/RECOVERY_GUIDE.md) — Backup, rollback, upgrade & corrupt-DB recovery guide
 - [ARCHITECTURE_OVERVIEW.md](ARCHITECTURE_OVERVIEW.md) — System architecture & runtime flows
 - [docs/REPOSITORY_STRUCTURE.md](docs/REPOSITORY_STRUCTURE.md) — Directory map
-- [docs/audits/OMNIS_TRUST_CERTIFICATION.md](docs/audits/OMNIS_TRUST_CERTIFICATION.md) — v1.1 Trust & Hardening Certification
-- [docs/RELEASE_NOTES_V1.md](docs/RELEASE_NOTES_V1.md) — v1.0.0 release notes & checksums
+- [docs/audits/OMNIS_V1_2_RELEASE_CERTIFICATION.md](docs/audits/OMNIS_V1_2_RELEASE_CERTIFICATION.md) — v1.2 Release & Measured Benchmark Certification
+- [docs/audits/OMNIS_V1_2_DEFECT_REGISTER.md](docs/audits/OMNIS_V1_2_DEFECT_REGISTER.md) — Complete Defect Register
 - [CHANGELOG.md](CHANGELOG.md) — Full version history
 - [SECURITY.md](SECURITY.md) — Privacy model, security boundaries & vulnerability reporting
 

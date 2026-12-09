@@ -2,6 +2,17 @@
 
 All notable changes to **OMNIS** are documented in this file.
 
+## [1.2.0] — 2026-12-09 (Reliability, Database Recovery & Benchmark Milestone)
+### Added
+- **Versioned SQLite Migrations & Recovery (`app/infrastructure/db_migrations.py`):** Added `schema_migrations` table (`v2`), `PRAGMA journal_mode=WAL` + `busy_timeout=10000`, atomic online backups (`sqlite3.Connection.backup`), pre-restore integrity verification, and non-destructive corrupt-database quarantine (`.corrupt-*.bak`).
+- **Automatic Log Secret Redaction (`app/infrastructure/log_redaction.py`):** Scrubs Bearer tokens, OpenAI/Anthropic keys, OAuth access/refresh tokens, and `OMNIS_API_TOKEN` from startup and runtime logs.
+- **Electron Crash Guards & Uninstaller Data Safety:** Added global `uncaughtException` and `unhandledRejection` logging in `desktop/electron/main.ts` and locked `nsis.deleteAppDataOnUninstall: false` in `desktop/package.json` so uninstalling OMNIS never deletes user projects.
+- **Real Performance & Local Model Benchmark Suite (`scripts/benchmark_models.py`):** Measures real backend cold/warm startup, SQLite write/read/backup speed, LiveAppRunner boot/teardown, and live local Ollama JSON + Python syntax benchmarks.
+- **Reliability & Restart Persistence Tests (`tests/test_v1_2_reliability_and_recovery.py`):** Proves corrupt-DB recovery, concurrent WAL writes, log redaction, and full-stack generated-app SQLite data persistence across stop/restart.
+- **Release Documentation:** Added [docs/RECOVERY_GUIDE.md](docs/RECOVERY_GUIDE.md), [docs/audits/OMNIS_V1_2_DEFECT_REGISTER.md](docs/audits/OMNIS_V1_2_DEFECT_REGISTER.md), and [docs/audits/OMNIS_V1_2_RELEASE_CERTIFICATION.md](docs/audits/OMNIS_V1_2_RELEASE_CERTIFICATION.md).
+
+---
+
 ## [1.1.0] — 2026-12-09 (Trust, Security & Reliability Hardening)
 ### Added
 - **Immutable Acceptance Tests & Requirements Traceability:** Repair workflows are strictly forbidden from deleting, weakening, or replacing acceptance tests (`ACCEPTANCE_TEST_PATHS`) with smoke tests; SHA-256 tamper detection enforces immutability and every synthesized project emits `requirements_manifest.json` mapping requirements, entities, and workflows to acceptance tests.

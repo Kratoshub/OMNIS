@@ -50,6 +50,7 @@ from app.experience.services import (
     RuntimeSessionController,
 )
 from app.identity import IdentityService
+from app.infrastructure.log_redaction import install_log_redaction
 from app.infrastructure.logging_config import configure_logging
 from app.infrastructure.memory import EmbeddingVectorStore, InMemoryVectorStore
 from app.infrastructure.ollama import OllamaModelProvider
@@ -134,6 +135,7 @@ from app.workflow_readiness_service import WorkflowReadinessService
 from app.world_awareness import WorldAwarenessService
 
 logger = logging.getLogger("omnis.startup")
+install_log_redaction()
 
 
 def build_model_registry(settings: Settings) -> StaticModelRegistry:

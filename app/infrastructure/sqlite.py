@@ -16,6 +16,15 @@ from app.coding.models import (
     CodingSessionState,
 )
 from app.execution.models import ExecutionAuditEvent, ExecutionRun, RunState
+from app.infrastructure.db_migrations import (
+    apply_migrations,
+    backup_database,
+    check_database_integrity,
+    configure_sqlite_connection,
+    get_schema_version,
+    quarantine_corrupt_database,
+    restore_database,
+)
 from app.integration.models import AgentRequest, Intent
 from app.jobs.models import DurableJob, JobState
 from app.memory.models import Memory
@@ -52,15 +61,34 @@ def _serialize_database_access(database_type):
 class SQLiteDatabase:
     def __init__(self, path: Path | str):
         self.path = Path(path)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self._connection = sqlite3.connect(self.path, check_same_thread=False)
-        self._connection.row_factory = sqlite3.Row
+        self.last_recovery_backup: Path | None = None
+        if str(path) != ":memory:":
+            self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = RLock()
+        self._connection = self._open_verified_connection()
+
+    def _open_verified_connection(self) -> sqlite3.Connection:
+        try:
+            conn = sqlite3.connect(self.path, check_same_thread=False, timeout=15.0)
+            conn.row_factory = sqlite3.Row
+            configure_sqlite_connection(conn, self.path)
+            ok, _detail = check_database_integrity(conn)
+            if ok:
+                return conn
+            conn.close()
+        except sqlite3.DatabaseError:
+            pass
+
+        if str(self.path) != ":memory:" and self.path.exists():
+            self.last_recovery_backup = quarantine_corrupt_database(self.path)
+        conn = sqlite3.connect(self.path, check_same_thread=False, timeout=15.0)
+        conn.row_factory = sqlite3.Row
+        configure_sqlite_connection(conn, self.path)
+        return conn
 
     def initialize(self) -> None:
         if self._connection is None:
-            self._connection = sqlite3.connect(self.path, check_same_thread=False)
-            self._connection.row_factory = sqlite3.Row
+            self._connection = self._open_verified_connection()
         with self._connection:
             self._connection.executescript(
                 """
@@ -787,6 +815,28 @@ class SQLiteDatabase:
                     ON model_download_jobs(user_id, model_name);
                 """
             )
+        apply_migrations(self._connection, self.path)
+
+    def schema_version(self) -> int:
+        return get_schema_version(self._db())
+
+    def integrity_check(self) -> tuple[bool, str]:
+        return check_database_integrity(self._db())
+
+    def create_backup(self, *, label: str = "manual", backup_dir: Path | None = None) -> Path:
+        if str(self.path) == ":memory:":
+            raise ValueError("Cannot create file backup of an in-memory SQLite database")
+        return backup_database(self.path, backup_dir=backup_dir, label=label)
+
+    def restore_from_backup(self, backup_path: Path) -> None:
+        if str(self.path) == ":memory:":
+            raise ValueError("Cannot restore file backup into an in-memory SQLite database")
+        if self._connection is not None:
+            self._connection.close()
+            self._connection = None
+        restore_database(Path(backup_path), self.path)
+        self._connection = self._open_verified_connection()
+        apply_migrations(self._connection, self.path)
 
     def recover_interrupted_work(self) -> None:
         with self._lock, self._db() as connection:
