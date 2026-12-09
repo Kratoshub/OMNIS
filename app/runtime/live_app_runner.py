@@ -1,13 +1,17 @@
-"""OMNIS Managed Live App Runner (Phase 5).
+"""OMNIS Managed Live App Runner (v1.1 Hardened Sandbox & Process Tree Manager).
 
 Launches generated full-stack FastAPI applications on a dynamically allocated
-free localhost port, monitors process health, supports restart/stop/diagnostics,
-works in both dev Python and frozen PyInstaller omnis-backend.exe, and broadcasts
-real-time state changes over EventBus SSE so every UI page stays synchronized.
+free localhost port with:
+- Strict minimal environment allowlist (blocks host secrets, tokens, and OMNIS internals)
+- Workspace & symlink boundary enforcement (server entrypoint must reside inside workspace)
+- Full process-tree lifecycle cleanup (Windows taskkill /T + POSIX process groups/killpg)
+- Real-time health monitoring and EventBus SSE synchronization
 """
 from __future__ import annotations
 
+import atexit
 import os
+import signal
 import socket
 import subprocess
 import sys
@@ -19,6 +23,138 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+
+# Phase 4: Strict minimal environment allowlist for generated apps
+_ALLOWED_HOST_ENV_KEYS: frozenset[str] = frozenset({
+    "PATH",
+    "SYSTEMROOT",
+    "TEMP",
+    "TMP",
+    "PATHEXT",
+    "WINDIR",
+    "HOME",
+    "LANG",
+    "LC_ALL",
+})
+
+# Path to OMNIS's own source tree — generated apps must NEVER launch from or escape into it
+_OMNIS_REPO_APP_DIR: Path = Path(__file__).resolve().parents[1]
+
+
+def build_sandboxed_env(root: Path, port: int) -> dict[str, str]:
+    """Build a minimal allowlisted environment for a generated application subprocess.
+
+    Blocks all host secrets, API keys, OAuth tokens, and OMNIS internal configuration.
+    """
+    resolved_root = root.resolve()
+    env: dict[str, str] = {}
+    for key, value in os.environ.items():
+        if key.upper() in _ALLOWED_HOST_ENV_KEYS:
+            env[key] = value
+    env["PORT"] = str(port)
+    env["APP_PORT"] = str(port)
+    env["APP_DATABASE_PATH"] = str(resolved_root / "data" / "app.db")
+    # Strictly scope PYTHONPATH to the generated workspace ONLY (never inherit OMNIS PYTHONPATH)
+    env["PYTHONPATH"] = str(resolved_root)
+    return env
+
+
+def validate_workspace_boundary(
+    root_path: str | Path,
+    *,
+    allowed_projects_root: Path | None = None,
+) -> Path:
+    """Enforce that a generated workspace and its entrypoint stay strictly inside allowed boundaries."""
+    raw = Path(root_path)
+    if not raw.exists() or not raw.is_dir():
+        raise PermissionError(f"Workspace does not exist: {root_path}")
+    root = raw.resolve(strict=True)
+
+    # Reject launching OMNIS's own source tree as a generated app
+    try:
+        overlaps_omnis = (
+            root == _OMNIS_REPO_APP_DIR
+            or _OMNIS_REPO_APP_DIR in root.parents
+            or root in _OMNIS_REPO_APP_DIR.parents
+        )
+        if overlaps_omnis and (
+            root != _OMNIS_REPO_APP_DIR.parent or (root / "app" / "main.py").is_file()
+        ):
+            raise PermissionError("Generated workspace cannot overlap OMNIS source directory")
+    except ValueError:
+        pass
+
+    if allowed_projects_root is not None:
+        base = allowed_projects_root.resolve()
+        if root != base and base not in root.parents:
+            raise PermissionError(
+                f"Workspace {root} escapes allowed projects root {base}"
+            )
+
+    entrypoint = root / "backend" / "server.py"
+    if not entrypoint.is_file():
+        raise ValueError(f"Workspace {root} does not contain backend/server.py")
+
+    resolved_entry = entrypoint.resolve(strict=True)
+    if root not in resolved_entry.parents:
+        raise PermissionError(
+            f"Symlink boundary violation: {entrypoint} resolves outside workspace {root}"
+        )
+    return root
+
+
+def terminate_process_tree(proc: subprocess.Popen[Any], *, timeout: float = 5.0) -> None:
+    """Phase 5: Terminate a managed process AND all of its child/descendant processes."""
+    if proc.poll() is not None:
+        return
+    pid = proc.pid
+    if os.name == "nt":
+        try:
+            subprocess.run(
+                ["taskkill", "/PID", str(pid), "/T", "/F"],
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                check=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        except Exception:  # noqa: BLE001
+            try:
+                proc.terminate()
+            except OSError:
+                pass
+        try:
+            proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            try:
+                proc.kill()
+                proc.wait(timeout=2)
+            except OSError:
+                pass
+    else:
+        try:
+            pgid = os.getpgid(pid)
+            os.killpg(pgid, signal.SIGTERM)
+        except (ProcessLookupError, PermissionError, OSError):
+            try:
+                proc.terminate()
+            except OSError:
+                pass
+        try:
+            proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            try:
+                pgid = os.getpgid(pid)
+                os.killpg(pgid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError, OSError):
+                try:
+                    proc.kill()
+                except OSError:
+                    pass
+            try:
+                proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                pass
 
 
 @dataclass
@@ -43,10 +179,12 @@ def find_free_localhost_port() -> int:
 class LiveAppRunner:
     """Lifecycle manager for generated full-stack FastAPI workspaces."""
 
-    def __init__(self, event_bus: Any = None) -> None:
+    def __init__(self, event_bus: Any = None, *, allowed_projects_root: Path | None = None) -> None:
         self._event_bus = event_bus
+        self._allowed_projects_root = allowed_projects_root
         self._instances: dict[str, ManagedAppInstance] = {}
         self._lock = threading.RLock()
+        atexit.register(self.close)
 
     def _broadcast(self, project_id: str, payload: dict[str, Any]) -> None:
         if self._event_bus is None:
@@ -114,9 +252,10 @@ class LiveAppRunner:
             return {pid: self.status(pid) for pid in list(self._instances)}
 
     def start(self, project_id: str, root_path: str | Path, *, restart: bool = False) -> dict[str, Any]:
-        root = Path(root_path).resolve()
-        if not self.is_fullstack_workspace(root):
-            raise ValueError(f"Workspace {root} does not contain backend/server.py")
+        root = validate_workspace_boundary(
+            root_path,
+            allowed_projects_root=self._allowed_projects_root,
+        )
 
         with self._lock:
             existing = self._instances.get(project_id)
@@ -132,25 +271,30 @@ class LiveAppRunner:
             logs_dir = root / "data"
             logs_dir.mkdir(parents=True, exist_ok=True)
             log_path = logs_dir / "live_runner.log"
-            env = os.environ.copy()
-            env["PORT"] = str(port)
-            env["APP_PORT"] = str(port)
-            env["PYTHONPATH"] = str(root) + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+            # Phase 4: Minimal allowlisted environment — never inherit host secrets/tokens
+            env = build_sandboxed_env(root, port)
             cmd = self._build_launch_command(root, port)
 
             log_file = log_path.open("a", encoding="utf-8")
             log_file.write(f"\n[{datetime.now(UTC).isoformat(timespec='seconds')}] Launching: {' '.join(cmd)}\n")
             log_file.flush()
 
-            proc = subprocess.Popen(
-                cmd,
-                cwd=str(root),
-                env=env,
-                stdout=log_file,
-                stderr=log_file,
-                text=True,
-                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
-            )
+            popen_kwargs: dict[str, Any] = {
+                "cwd": str(root),
+                "env": env,
+                "stdout": log_file,
+                "stderr": log_file,
+                "text": True,
+            }
+            if os.name == "nt":
+                popen_kwargs["creationflags"] = (
+                    getattr(subprocess, "CREATE_NO_WINDOW", 0)
+                    | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+                )
+            else:
+                popen_kwargs["start_new_session"] = True
+
+            proc = subprocess.Popen(cmd, **popen_kwargs)
             inst = ManagedAppInstance(
                 project_id=project_id,
                 root_path=root,
@@ -190,11 +334,7 @@ class LiveAppRunner:
         with self._lock:
             inst = self._instances.pop(project_id, None)
         if inst is not None and inst.process.poll() is None:
-            inst.process.terminate()
-            try:
-                inst.process.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                inst.process.kill()
+            terminate_process_tree(inst.process, timeout=5.0)
         st = self.status(project_id)
         self._broadcast(project_id, st)
         return st

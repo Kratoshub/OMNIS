@@ -10,7 +10,7 @@ import {
   Tray,
   type WebContents,
 } from "electron";
-import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { execFile, execFileSync, spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
@@ -302,8 +302,27 @@ async function ensureLocalBackendRunning(): Promise<void> {
 
 function stopManagedBackend(): void {
   if (!managedBackend) return;
+  const pid = managedBackend.pid;
   try {
-    managedBackend.kill();
+    if (pid && process.platform === "win32") {
+      try {
+        execFileSync("taskkill", ["/PID", String(pid), "/T", "/F"], {
+          stdio: "ignore",
+          timeout: 4000,
+          windowsHide: true,
+        });
+      } catch {
+        managedBackend.kill();
+      }
+    } else if (pid && process.platform !== "win32") {
+      try {
+        process.kill(-pid, "SIGTERM");
+      } catch {
+        managedBackend.kill();
+      }
+    } else {
+      managedBackend.kill();
+    }
   } catch {
     // Ignore shutdown errors if already exited.
   } finally {
@@ -579,6 +598,7 @@ function createWindow(): BrowserWindow {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
     },
   });
   window.webContents.setWindowOpenHandler(({ url }) => {
@@ -599,34 +619,81 @@ function createWindow(): BrowserWindow {
   return window;
 }
 
+const ALLOWED_IPC_CHANNELS = new Set([
+  "omnis:get-backend-url",
+  "omnis:get-startup-diagnostics",
+  "omnis:request",
+  "omnis:trigger-wakeup-digest",
+  "omnis:stream",
+  "omnis:cancel",
+]);
+
+function assertTrustedIpcSender(
+  event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent,
+  channel: string,
+): void {
+  if (!ALLOWED_IPC_CHANNELS.has(channel)) {
+    throw new Error(`IPC channel rejected: ${channel}`);
+  }
+  if (mainWindow && event.sender !== mainWindow.webContents) {
+    throw new Error(`Untrusted IPC sender rejected for ${channel}`);
+  }
+  const frameUrl = event.senderFrame?.url ?? "";
+  const isLocalFile = frameUrl.startsWith("file://");
+  const isLocalDev = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(frameUrl);
+  if (frameUrl && !isLocalFile && !isLocalDev) {
+    throw new Error(`Untrusted IPC origin rejected for ${channel}: ${frameUrl}`);
+  }
+}
+
+function assertRelativeApiPath(url: string): string {
+  if (typeof url !== "string" || !url.startsWith("/") || url.startsWith("//")) {
+    throw new Error(`Blocked non-relative API path in IPC request: ${String(url)}`);
+  }
+  return url;
+}
+
 ipcMain.on("omnis:get-backend-url", (event) => {
+  assertTrustedIpcSender(event, "omnis:get-backend-url");
   event.returnValue = activeApiBase;
 });
-ipcMain.handle("omnis:get-startup-diagnostics", () => ({
-  ...startupDiagnostics,
-  recentLogLines: [...recentLogLines],
-}));
+ipcMain.handle("omnis:get-startup-diagnostics", (event) => {
+  assertTrustedIpcSender(event, "omnis:get-startup-diagnostics");
+  return {
+    ...startupDiagnostics,
+    recentLogLines: [...recentLogLines],
+  };
+});
 ipcMain.handle(
   "omnis:request",
-  (_event, request: { url: string; init?: RequestInit; requestId?: string }) =>
-    requestApi(request.url, request.init, request.requestId),
+  (event, request: { url: string; init?: RequestInit; requestId?: string }) => {
+    assertTrustedIpcSender(event, "omnis:request");
+    return requestApi(assertRelativeApiPath(request.url), request.init, request.requestId);
+  },
 );
 ipcMain.handle(
   "omnis:trigger-wakeup-digest",
-  (_event, payload: { userId?: string; force?: boolean }) =>
-    mainWindow
+  (event, payload: { userId?: string; force?: boolean }) => {
+    assertTrustedIpcSender(event, "omnis:trigger-wakeup-digest");
+    return mainWindow
       ? runMorningWakeupCheck(mainWindow, payload?.userId ?? "desktop-user", payload?.force ?? true)
-      : { should_notify: false },
+      : { should_notify: false };
+  },
 );
 ipcMain.on(
   "omnis:stream",
   (event, request: { url: string; init?: RequestInit; requestId: string }) => {
-    void streamApi(event.sender, request);
+    assertTrustedIpcSender(event, "omnis:stream");
+    void streamApi(event.sender, {
+      ...request,
+      url: assertRelativeApiPath(request.url),
+    });
   },
 );
-ipcMain.on("omnis:cancel", (_event, requestId: string) =>
-  activeRequests.get(requestId)?.abort(),
-);
+ipcMain.on("omnis:cancel", (event, requestId: string) => {
+  assertTrustedIpcSender(event, "omnis:cancel");
+  activeRequests.get(requestId)?.abort();
+});
 
 app.whenReady().then(async () => {
   await ensureLocalBackendRunning();

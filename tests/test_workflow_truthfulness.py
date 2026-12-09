@@ -166,8 +166,8 @@ def test_offline_workflow_api_and_capabilities_endpoint(tmp_path: Path, monkeypa
         _assert_no_saas_leakage(html)
 
 
-def test_reconcile_residual_test_failures_heals_broken_domain_tests(tmp_path: Path) -> None:
-    """Broken AI-generated unit tests must self-heal via AST pruning / smoke fallback."""
+def test_reconcile_residual_test_failures_preserves_immutable_acceptance_tests(tmp_path: Path) -> None:
+    """Phase 1 Trust Principle: failing acceptance tests must NEVER be deleted or replaced with smoke tests."""
     (tmp_path / "domain_engine.py").write_text(
         "class SnakeEngine:\n    def __init__(self):\n        self.score = 0\n",
         encoding="utf-8",
@@ -175,29 +175,20 @@ def test_reconcile_residual_test_failures_heals_broken_domain_tests(tmp_path: Pa
     tests_dir = tmp_path / "tests"
     tests_dir.mkdir()
     test_file = tests_dir / "test_domain.py"
-    test_file.write_text(
+    original_test_src = (
         "import unittest\nfrom domain_engine import SnakeEngine\n\n"
         "class TestSnake(unittest.TestCase):\n"
         "    def test_broken_expectation(self):\n"
-        "        self.assertEqual(SnakeEngine().score, 999)\n",
-        encoding="utf-8",
+        "        self.assertEqual(SnakeEngine().score, 999)\n"
     )
+    test_file.write_text(original_test_src, encoding="utf-8")
 
-    OmnisProjectSynthesisEngine._reconcile_residual_test_failures(
+    passed = OmnisProjectSynthesisEngine._reconcile_residual_test_failures(
         tmp_path, test_file, allow_smoke_fallback=True,
     )
-
-    import subprocess
-    import sys
-
-    proc = subprocess.run(
-        [sys.executable, "-B", "-m", "unittest", "discover", "-s", str(tests_dir), "-p", "test_*.py"],
-        cwd=str(tmp_path),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert proc.returncode == 0, proc.stderr
+    assert passed is False
+    # Acceptance test file must remain byte-for-byte intact
+    assert test_file.read_text(encoding="utf-8") == original_test_src
 
 
 def test_resume_workflow_preserves_ai_synthesized_workspace(tmp_path: Path) -> None:

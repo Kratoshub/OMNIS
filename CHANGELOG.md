@@ -2,6 +2,19 @@
 
 All notable changes to **OMNIS** are documented in this file.
 
+## [1.1.0] — 2026-12-09 (Trust, Security & Reliability Hardening)
+### Added
+- **Immutable Acceptance Tests & Requirements Traceability:** Repair workflows are strictly forbidden from deleting, weakening, or replacing acceptance tests (`ACCEPTANCE_TEST_PATHS`) with smoke tests; SHA-256 tamper detection enforces immutability and every synthesized project emits `requirements_manifest.json` mapping requirements, entities, and workflows to acceptance tests.
+- **Transactional Workspace Rollback (`workspace_manifest.json`):** Pre-repair snapshots capture all file hashes and directory trees; rollback restores modified & deleted files AND removes newly created files and empty directories.
+- **Generated App Sandbox & Process Tree Cleanup:** `LiveAppRunner` isolates generated apps with a minimal environment allowlist (blocking host secrets, tokens, and OMNIS internals), enforces symlink-safe workspace boundaries, and terminates complete process trees (`taskkill /T /F` on Windows, `os.killpg` on POSIX) including on Electron quit.
+- **Bounded Ollama Deadlines & Cancellation:** Replaced unbounded `read=None` inference timeouts with configurable per-stage timeouts (`STAGE_TIMEOUT_SECONDS`), global workflow deadlines, and user cancellation returning honest `TIMED_OUT` / `CANCELLED` states.
+- **Prompt Injection Defense:** Untrusted user documents, PRDs, and attachments are isolated inside `<untrusted_data>` delimiters with tag-escape sanitization.
+- **Electron Hardening:** Enabled `sandbox: true`, strict IPC channel allowlist (`ALLOWED_IPC_CHANNELS`), sender-origin validation (`assertTrustedIpcSender`), and relative API path enforcement (`assertRelativeApiPath`).
+- **Automatic Local Ollama & Partial-Model Setup:** Fresh Windows laptops can automatically download, install, and start Ollama, and OMNIS automatically downloads missing or partially installed recommended models.
+- **Security Regression Test Suite & Trust Certification:** Added [tests/test_security_and_trust_hardening.py](tests/test_security_and_trust_hardening.py) and [docs/audits/OMNIS_TRUST_CERTIFICATION.md](docs/audits/OMNIS_TRUST_CERTIFICATION.md).
+
+---
+
 ## [1.0.0] — 2026-12-09 (V1 Public Release)
 ### Added
 - **Official OMNIS Branding & Windows Icon:** Multi-resolution (`256px`–`16px`) Windows `.ico` across NSIS installer, uninstaller, Portable EXE, favicon, and sidebar.

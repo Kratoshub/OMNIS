@@ -49,7 +49,7 @@ def test_8_stage_synthesis_engine_anti_template_browser_error_trap_surgical_repa
 
     call_counts = {"js_calls": 0}
 
-    def fake_ollama_call(self, *, model: str, prompt: str, system: str = "", json_mode: bool = False, max_tokens: int = 2000, temperature: float = 0.1) -> str:
+    def fake_ollama_call(self, *, model: str, prompt: str, system: str = "", json_mode: bool = False, max_tokens: int = 2000, temperature: float = 0.1, **_kwargs) -> str:
         if json_mode:
             return json.dumps({
                 "stage_1_objective": {

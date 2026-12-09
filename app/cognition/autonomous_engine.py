@@ -36,7 +36,13 @@ from app.cognition.offline_scaffolds import (
     detect_offline_domain,
     write_offline_domain_scaffold,
 )
-from app.cognition.project_synthesis import OmnisProjectSynthesisEngine, _detect_domain_archetype
+from app.cognition.project_synthesis import (
+    DEFAULT_WORKFLOW_DEADLINE_SECONDS,
+    OmnisProjectSynthesisEngine,
+    SynthesisCancelledError,
+    SynthesisTimeoutError,
+    _detect_domain_archetype,
+)
 from app.config import get_settings
 from app.hardware import (
     detect_hardware_profile,
@@ -649,19 +655,127 @@ class AutonomousExecutionEngine:
             "timestamp": datetime.now(UTC).isoformat(timespec="seconds"),
         }
 
-    @staticmethod
-    def _snapshot_workspace_files(root: Path) -> dict[Path, bytes]:
+    _SNAPSHOT_IGNORED_DIRS: ClassVar[frozenset[str]] = frozenset(
+        {".git", "__pycache__", "dist", "data", "node_modules"}
+    )
+
+    @classmethod
+    def _is_snapshot_ignored(cls, root: Path, path: Path) -> bool:
+        try:
+            rel_parts = path.relative_to(root).parts
+        except ValueError:
+            return True
+        if any(part in cls._SNAPSHOT_IGNORED_DIRS for part in rel_parts):
+            return True
+        return path.name == "workspace_manifest.json"
+
+    @classmethod
+    def _snapshot_workspace_files(cls, root: Path) -> dict[Path, bytes]:
+        """Phase 3: Capture full transactional workspace snapshot and persist workspace_manifest.json."""
         snap: dict[Path, bytes] = {}
-        for p in root.rglob("*"):
-            if p.is_file() and ".git" not in p.parts and "__pycache__" not in p.parts and "dist" not in p.parts and "data" not in p.parts:
-                snap[p] = p.read_bytes()
+        dirs: list[str] = []
+        manifest_files: dict[str, dict[str, Any]] = {}
+        for p in sorted(root.rglob("*")):
+            if cls._is_snapshot_ignored(root, p):
+                continue
+            rel = p.relative_to(root).as_posix()
+            if p.is_dir():
+                dirs.append(rel)
+            elif p.is_file():
+                data = p.read_bytes()
+                snap[p] = data
+                manifest_files[rel] = {
+                    "sha256": hashlib.sha256(data).hexdigest(),
+                    "size_bytes": len(data),
+                }
+        manifest = {
+            "schema_version": "1.1",
+            "captured_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            "root": str(root.resolve()),
+            "directories": sorted(dirs),
+            "files": manifest_files,
+        }
+        try:
+            (root / "workspace_manifest.json").write_text(
+                json.dumps(manifest, indent=2),
+                encoding="utf-8",
+            )
+        except OSError:
+            pass
         return snap
 
-    @staticmethod
-    def _restore_workspace_snapshot(snap: dict[Path, bytes]) -> None:
+    @classmethod
+    def _restore_workspace_snapshot(
+        cls,
+        snap: dict[Path, bytes],
+        root: Path | None = None,
+    ) -> dict[str, int]:
+        """Phase 3: Transactional rollback — restore modified/deleted files AND remove newly created files & dirs."""
+        restored_files = 0
+        deleted_new_files = 0
+        removed_new_dirs = 0
+
+        if root is None and snap:
+            # Infer root from common parent containing workspace_manifest.json if available
+            first_parent = next(iter(snap)).parent
+            candidate = first_parent
+            while candidate != candidate.parent:
+                if (candidate / "workspace_manifest.json").is_file():
+                    root = candidate
+                    break
+                candidate = candidate.parent
+
+        expected_dirs: set[str] = set()
+        if root is not None and (root / "workspace_manifest.json").is_file():
+            try:
+                manifest = json.loads((root / "workspace_manifest.json").read_text(encoding="utf-8"))
+                expected_dirs = set(manifest.get("directories") or [])
+            except (OSError, ValueError):
+                expected_dirs = set()
+
+        # 1. Remove any newly created files that did NOT exist in the pre-repair snapshot
+        if root is not None and root.is_dir():
+            snap_resolved = {p.resolve() for p in snap}
+            for current in list(root.rglob("*")):
+                if cls._is_snapshot_ignored(root, current):
+                    continue
+                if current.is_file() and current.resolve() not in snap_resolved:
+                    try:
+                        current.unlink()
+                        deleted_new_files += 1
+                    except OSError:
+                        pass
+
+        # 2. Restore all modified and deleted files from snapshot
         for p, content in snap.items():
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_bytes(content)
+            restored_files += 1
+
+        # 3. Restore deleted directories and remove newly created empty directories
+        if root is not None and root.is_dir():
+            for rel_dir in sorted(expected_dirs):
+                (root / rel_dir).mkdir(parents=True, exist_ok=True)
+            all_dirs = sorted(
+                (d for d in root.rglob("*") if d.is_dir() and not cls._is_snapshot_ignored(root, d)),
+                key=lambda d: len(d.parts),
+                reverse=True,
+            )
+            for d in all_dirs:
+                rel = d.relative_to(root).as_posix()
+                if rel not in expected_dirs:
+                    try:
+                        if not any(d.iterdir()):
+                            d.rmdir()
+                            removed_new_dirs += 1
+                    except OSError:
+                        pass
+
+        return {
+            "restored_files": restored_files,
+            "deleted_new_files": deleted_new_files,
+            "removed_new_dirs": removed_new_dirs,
+        }
 
     @staticmethod
     def _apply_self_healing_patch(root: Path, failures: list[dict[str, str]], attempt: int) -> str:
@@ -1224,6 +1338,18 @@ class AutonomousExecutionEngine:
             self._complete_subtask(wf, 3, created_task_ids, created_milestones, user_id)
             completed_stages.add("Testing")
 
+            # Phase 1 & 2: Freeze immutable acceptance test hashes + write requirements_manifest.json
+            OmnisProjectSynthesisEngine.build_and_write_requirements_manifest(
+                proot,
+                project_name=project.name,
+                objective=str(wf.get("objective") or ""),
+                blueprint=blueprint or {},
+            )
+            immutable_test_hashes = OmnisProjectSynthesisEngine.capture_acceptance_test_hashes(proot)
+            workflow_deadline = time.monotonic() + float(
+                os.environ.get("OMNIS_WORKFLOW_DEADLINE_SECONDS", DEFAULT_WORKFLOW_DEADLINE_SECONDS)
+            )
+
             t4 = time.perf_counter()
             seen_fingerprints: set[str] = set()
             for attempt in range(1, self.MAX_REPAIR_ATTEMPTS + 1):
@@ -1241,34 +1367,65 @@ class AutonomousExecutionEngine:
                 if use_live_synthesis and blueprint is not None and self._synthesis is not None:
                     try:
                         patch_summary, repair_model = self._synthesis.surgical_repair(
-                            proot, blueprint, val_run["failures"], attempt, escalate=escalate,
+                            proot,
+                            blueprint,
+                            val_run["failures"],
+                            attempt,
+                            escalate=escalate,
+                            deadline_monotonic=workflow_deadline,
                         )
                         wf["active_model"] = repair_model
+                    except SynthesisTimeoutError as timeout_exc:
+                        self._restore_workspace_snapshot(pre_patch_snapshot, root=proot)
+                        wf["state"] = "TIMED_OUT"
+                        wf["blocker_reason"] = str(timeout_exc)
+                        self._push_proactive_status(
+                            wf, "Workflow timed out safely.", severity="critical", notify_hub=True,
+                        )
+                        return self._save_and_broadcast(wf)
+                    except SynthesisCancelledError as cancel_exc:
+                        self._restore_workspace_snapshot(pre_patch_snapshot, root=proot)
+                        wf["state"] = "CANCELLED"
+                        wf["blocker_reason"] = str(cancel_exc)
+                        return self._save_and_broadcast(wf)
                     except Exception as repair_exc:  # noqa: BLE001
-                        test_file = proot / "tests" / "test_domain.py"
-                        if test_file.is_file():
-                            self._synthesis._reconcile_residual_test_failures(
-                                proot, test_file, allow_smoke_fallback=True,
-                            )
+                        # Phase 1 Trust Principle: NEVER weaken or delete acceptance tests on error
                         patch_summary = (
-                            f"Attempt {attempt}: Fallback AST test reconciliation after Ollama error "
-                            f"({repair_exc})"
+                            f"Attempt {attempt}: Repair call failed honestly ({repair_exc}); "
+                            "acceptance tests kept intact."
                         )
                 else:
                     patch_summary = self._apply_self_healing_patch(
                         proot, val_run["failures"], attempt,
                     )
-                recheck = self._run_validation_suite(
-                    proot,
-                    user_id=user_id,
-                    workflow_id=wf["id"],
-                    live_browser=use_live_synthesis,
+
+                # Phase 1: Verify immutable acceptance tests were NOT modified or deleted
+                tests_intact, test_violations = OmnisProjectSynthesisEngine.verify_acceptance_tests_immutable(
+                    proot, immutable_test_hashes,
                 )
-                # Surgical Rollback Guard: if patch introduced more failures than before, revert cleanly!
-                if not recheck["all_passed"] and len(recheck["failures"]) > len(val_run["failures"]):
-                    self._restore_workspace_snapshot(pre_patch_snapshot)
-                    patch_summary += " (rolled back regression snapshot)"
-                    recheck = val_run
+                if not tests_intact:
+                    self._restore_workspace_snapshot(pre_patch_snapshot, root=proot)
+                    patch_summary += " (rolled back: immutable acceptance test modification blocked)"
+                    recheck = {
+                        **val_run,
+                        "all_passed": False,
+                        "failures": [
+                            *val_run["failures"],
+                            {"gate": "acceptance_integrity", "diagnostic": "; ".join(test_violations)},
+                        ],
+                    }
+                else:
+                    recheck = self._run_validation_suite(
+                        proot,
+                        user_id=user_id,
+                        workflow_id=wf["id"],
+                        live_browser=use_live_synthesis,
+                    )
+                    # Transactional Rollback Guard: if patch introduced more failures than before, revert completely!
+                    if not recheck["all_passed"] and len(recheck["failures"]) > len(val_run["failures"]):
+                        self._restore_workspace_snapshot(pre_patch_snapshot, root=proot)
+                        patch_summary += " (rolled back regression snapshot)"
+                        recheck = val_run
 
                 wf["validation_runs"].append({"attempt": attempt, **recheck})
                 wf["repair_history"].append({
