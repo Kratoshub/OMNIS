@@ -34,25 +34,32 @@ def _migration_v1_baseline(conn: sqlite3.Connection) -> None:
     conn.execute("PRAGMA foreign_keys = ON")
 
 
+def _table_columns(conn: sqlite3.Connection, table_name: str) -> set[str]:
+    return {
+        str(row[1])
+        for row in conn.execute(f"PRAGMA table_info({table_name})").fetchall()
+    }
+
+
 def _migration_v2_reliability_indexes(conn: sqlite3.Connection) -> None:
-    """Add idempotent performance & deduplication indexes on core tables if present."""
+    """Add idempotent performance & deduplication indexes on core tables when columns exist."""
     existing_tables = {
         row[0]
         for row in conn.execute(
             "SELECT name FROM sqlite_master WHERE type = 'table'"
         ).fetchall()
     }
-    if "conversations" in existing_tables:
+    if "conversations" in existing_tables and {"user_id", "updated_at"} <= _table_columns(conn, "conversations"):
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_conversations_user_updated "
             "ON conversations(user_id, updated_at DESC)"
         )
-    if "memories" in existing_tables:
+    if "memories" in existing_tables and {"user_id", "project_id", "memory_timestamp"} <= _table_columns(conn, "memories"):
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_memories_user_project "
             "ON memories(user_id, project_id, memory_timestamp DESC)"
         )
-    if "projects" in existing_tables:
+    if "projects" in existing_tables and {"user_id", "updated_at"} <= _table_columns(conn, "projects"):
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_projects_user_updated "
             "ON projects(user_id, updated_at DESC)"
