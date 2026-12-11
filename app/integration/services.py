@@ -862,10 +862,12 @@ class RequestPipeline:
                 "generic capability statement. Ask at most one concise follow-up only when "
                 "the request is genuinely impossible to answer as stated.\n\n"
             )
-        # v1.3 Fast-path for short basic conversational prompts: avoid dumping 2000+ tokens of OS/repo context
+        # v1.3 Fast-path for short basic conversational prompts: avoid dumping heavy OS snapshot context
         lower_msg = request.message.strip().lower()
         is_simple_chat = (
-            question_type == QuestionType.GENERAL
+            question_type == QuestionType.GENERAL_KNOWLEDGE
+            and not context.memories
+            and not context.project
             and len(lower_msg) <= 140
             and not any(
                 kw in lower_msg

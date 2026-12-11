@@ -35,12 +35,12 @@ def test_autonomous_execution_loop_model_orchestrator_self_healing_eta_and_notif
             assert wf["errors_fixed"] >= 1
             assert wf["success_rate"] == 100.0
 
-            # Verify multi-model orchestration (not one model for everything!)
-            stage_models = {m["stage"]: m["recommended_model"] for m in wf["model_decisions"]}
-            assert stage_models["Planning"] == "deepseek-r1:14b"
-            assert stage_models["Code Generation"] == "qwen2.5-coder:14b"
-            assert stage_models["Testing"] == "qwen2.5-coder:7b"
-            assert stage_models["Verification"] == "llama3.1:8b"
+            # Verify v1.3 truthful model reporting (when Ollama is offline, never display fake uninstalled models!)
+            stage_models = {m["stage"]: m["active_model"] for m in wf["model_decisions"]}
+            assert stage_models["Planning"] == "Offline Scaffold"
+            assert stage_models["Code Generation"] == "Offline Scaffold"
+            assert stage_models["Testing"] == "Offline Scaffold"
+            assert stage_models["Verification"] == "Offline Scaffold"
 
             # Verify real files were written & repaired on disk
             projects = client.get("/projects", params={"user_id": uid}).json()

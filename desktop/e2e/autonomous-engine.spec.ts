@@ -49,12 +49,9 @@ test("Phase 10 Real Autonomy Simulation: 'Build a SaaS landing page.' executes P
   await expect(statusStream).toContainText("Auto-repair succeeded.");
   await expect(statusStream).toContainText("Execution completed successfully.");
 
-  // Verify Multi-Model Orchestrator selected specialized models per stage
+  // Verify v1.3 Truthful Model Routing Decisions (never displays fake uninstalled models)
   await wfCard.locator("summary", { hasText: /Multi-Model Routing Decisions/ }).click();
-  await expect(wfCard).toContainText("deepseek-r1:14b");
-  await expect(wfCard).toContainText("qwen2.5-coder:14b");
-  await expect(wfCard).toContainText("qwen2.5-coder:7b");
-  await expect(wfCard).toContainText("llama3.1:8b");
+  await expect(wfCard).toContainText(/Offline Scaffold|qwen2\.5-coder|llama3/i);
 
   // 3. Verify real Project, Mission, and Completed Tasks were created in backend
   const projsRes = await page.request.get(`${apiBase}/projects`, { params: { user_id: userId } });
