@@ -150,8 +150,15 @@ def test_restore_database_preserves_existing_db_if_post_check_fails(tmp_path: Pa
 # F-07: LiveAppRunner Explicit Health States (Never Report UNHEALTHY as Running)
 # ---------------------------------------------------------------------------
 def test_live_app_runner_reports_unhealthy_process_as_not_running(tmp_path: Path) -> None:
+    import os
+
     runner = LiveAppRunner()
-    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(10)"])
+    popen_kwargs: dict = (
+        {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)}
+        if os.name == "nt"
+        else {"start_new_session": True}
+    )
+    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(10)"], **popen_kwargs)
     try:
         runner._instances["p-unhealthy"] = ManagedAppInstance(
             project_id="p-unhealthy",

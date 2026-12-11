@@ -132,9 +132,13 @@ def terminate_process_tree(proc: subprocess.Popen[Any], *, timeout: float = 5.0)
             except OSError:
                 pass
     else:
+        my_pgid = os.getpgrp()
         try:
             pgid = os.getpgid(pid)
-            os.killpg(pgid, signal.SIGTERM)
+            if pgid != my_pgid:
+                os.killpg(pgid, signal.SIGTERM)
+            else:
+                proc.terminate()
         except (ProcessLookupError, PermissionError, OSError):
             try:
                 proc.terminate()
@@ -145,7 +149,10 @@ def terminate_process_tree(proc: subprocess.Popen[Any], *, timeout: float = 5.0)
         except subprocess.TimeoutExpired:
             try:
                 pgid = os.getpgid(pid)
-                os.killpg(pgid, signal.SIGKILL)
+                if pgid != my_pgid:
+                    os.killpg(pgid, signal.SIGKILL)
+                else:
+                    proc.kill()
             except (ProcessLookupError, PermissionError, OSError):
                 try:
                     proc.kill()
