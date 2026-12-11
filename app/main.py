@@ -611,7 +611,7 @@ def _authentication_middleware(app: FastAPI) -> None:
     app.add_middleware(APITokenASGIMiddleware)
 
 
-app = FastAPI(title="OMNIS", version="1.0.0", lifespan=lifespan)
+app = FastAPI(title="OMNIS", version="1.3.0", lifespan=lifespan)
 _cors_origins = [
     origin.strip()
     for origin in get_settings().cors_allowed_origins.split(",")

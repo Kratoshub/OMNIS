@@ -89,6 +89,9 @@ def _matches_image_type(suffix: str, content: bytes) -> bool:
     return False
 
 
+MAX_PDF_PAGES = 50
+
+
 def _extract_pdf(name: str, content: bytes) -> str:
     try:
         from pypdf import PdfReader
@@ -96,7 +99,20 @@ def _extract_pdf(name: str, content: bytes) -> str:
         reader = PdfReader(io.BytesIO(content), strict=False)
         if reader.is_encrypted:
             raise ValueError(f"{name}: encrypted PDFs are not supported")
-        text = "\n".join(page.extract_text() or "" for page in reader.pages)
+        if len(reader.pages) > MAX_PDF_PAGES:
+            raise ValueError(
+                f"{name}: PDF exceeds the {MAX_PDF_PAGES}-page safety limit ({len(reader.pages)} pages)"
+            )
+        chunks: list[str] = []
+        total_chars = 0
+        for page in reader.pages[:MAX_PDF_PAGES]:
+            piece = page.extract_text() or ""
+            if piece:
+                chunks.append(piece)
+                total_chars += len(piece)
+                if total_chars >= MAX_EXTRACTED_CHARS:
+                    break
+        text = "\n".join(chunks)
     except ValueError:
         raise
     except Exception as exc:

@@ -89,15 +89,15 @@ def _fmt_remaining(seconds: float, state: str) -> str:
 
 
 class StageModelOrchestrator:
-    """Phase 2 + Enhancement 3: Selects the optimal model per stage with hardware-aware fallback."""
+    """Phase 2 + v1.3 Truthfulness: Selects ONLY actually installed local Ollama models per stage."""
 
     STAGE_ROLES: ClassVar[dict[str, tuple[str, str]]] = {
-        "Planning": ("deepseek-r1:14b", "Strategic objective decomposition & risk analysis"),
-        "Architecture": ("deepseek-r1:14b", "Component boundaries, data contracts & file graph"),
+        "Planning": ("qwen2.5-coder:7b", "Strategic objective decomposition & risk analysis"),
+        "Architecture": ("qwen2.5-coder:7b", "Component boundaries, data contracts & file graph"),
         "Code Generation": ("qwen2.5-coder:14b", "Production HTML/CSS/JS/Python synthesis"),
         "Testing": ("qwen2.5-coder:7b", "Fast lint, type-checking & test diagnostics"),
-        "Repair": ("qwen2.5-coder:14b", "Targeted root-cause patch generation"),
-        "Repair_Escalated": ("deepseek-r1:14b", "Deep reasoning repair escalation (Attempt 3)"),
+        "Repair": ("qwen2.5-coder:7b", "Targeted root-cause patch generation"),
+        "Repair_Escalated": ("qwen2.5-coder:14b", "Escalated root-cause repair (Attempt 2+)"),
         "Verification": ("llama3.1:8b", "Holistic verification synthesis & user report"),
     }
 
@@ -106,40 +106,47 @@ class StageModelOrchestrator:
         self._synthesis = synthesis_engine
 
     def select_for_stage(self, stage_key: str) -> dict[str, Any]:
-        recommended, rationale = self.STAGE_ROLES.get(
-            stage_key, ("qwen2.5-coder:14b", "General autonomous execution"),
+        preferred, rationale = self.STAGE_ROLES.get(
+            stage_key, ("qwen2.5-coder:7b", "General autonomous execution"),
         )
-        available_names: set[str] = set()
-        if self._registry is not None and hasattr(self._registry, "list_models"):
+        available_names: list[str] = []
+        if self._synthesis is not None and hasattr(self._synthesis, "available_models"):
             try:
-                available_names = {
+                raw_models = list(self._synthesis.available_models())
+                available_names = [
+                    m for m in raw_models if not self._synthesis.is_embedding_model(m)
+                ]
+            except Exception:  # noqa: BLE001
+                available_names = []
+        if not available_names and self._registry is not None and hasattr(self._registry, "list_models"):
+            try:
+                available_names = [
                     str(m.name)
                     for m in self._registry.list_models()
-                    if getattr(m, "available", False)
-                }
+                    if getattr(m, "available", False) and "embed" not in str(m.name).lower()
+                ]
             except Exception:  # noqa: BLE001
-                available_names = set()
-        if not available_names and self._synthesis is not None and hasattr(self._synthesis, "available_models"):
-            try:
-                available_names = set(self._synthesis.available_models())
-            except Exception:  # noqa: BLE001
-                available_names = set()
+                available_names = []
 
-        if recommended in available_names:
-            active = recommended
+        if preferred in available_names:
+            active = preferred
             fallback_used = False
         elif available_names:
-            # Prefer coder weight for coding/testing, reasoning weight otherwise
-            coder_match = next((n for n in sorted(available_names) if "coder" in n), None)
-            active = coder_match or min(available_names)
+            if self._synthesis is not None and hasattr(self._synthesis, "rank_coding_models"):
+                ranked = self._synthesis.rank_coding_models(available_names)
+                active = ranked[0] if ranked else available_names[0]
+            else:
+                coder_match = next((n for n in sorted(available_names) if "coder" in n.lower()), None)
+                active = coder_match or min(available_names)
             fallback_used = True
         else:
-            active = f"{recommended} (local-deterministic-engine)"
+            # v1.3 Truthfulness: NEVER display uninstalled model names (e.g. deepseek-r1:14b)
+            active = "Offline Scaffold"
             fallback_used = True
 
         return {
             "stage": stage_key.replace("_Escalated", ""),
-            "recommended_model": recommended,
+            "recommended_model": active,
             "active_model": active,
             "rationale": rationale,
             "fallback_used": fallback_used,
@@ -868,11 +875,15 @@ class AutonomousExecutionEngine:
             {
                 "name": name,
                 "target_percent": pct,
-                "recommended_model": rec_model,
+                "recommended_model": (
+                    self.model_orchestrator.select_for_stage(name)["active_model"]
+                    if use_live_synthesis
+                    else "Offline Scaffold"
+                ),
                 "description": desc,
                 "status": "in_progress" if idx == 0 else "pending",
             }
-            for idx, (name, pct, rec_model, desc) in enumerate(STAGE_DEFINITIONS)
+            for idx, (name, pct, _rec_model, desc) in enumerate(STAGE_DEFINITIONS)
         ]
 
         wf: dict[str, Any] = {

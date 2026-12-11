@@ -105,7 +105,7 @@ Electron Desktop Shell (desktop/)
 
 ### Option A: Windows Desktop Release (Recommended)
 1. Download the latest release from **GitHub Releases**:
-   - **Installer:** `OMNIS-1.2.0-x64.exe`
+   - **Installer:** `OMNIS-1.3.0-x64.exe`
    - **Checksums:** `SHA256SUMS.txt`
 2. Verify the SHA-256 hash and launch. On fresh Windows laptops, OMNIS automatically installs/starts local Ollama and downloads any missing recommended models for your hardware tier. Uninstalling OMNIS never deletes your local projects or database (`deleteAppDataOnUninstall: false`). *(Note: binaries are currently unsigned; if Windows SmartScreen prompts, click **More info → Run anyway**.)*
 
@@ -174,14 +174,14 @@ Google Suite integration (Gmail, Calendar, Drive, Docs, Maps) is **off by defaul
 
 ---
 
-## Trust, Security & Reliability (v1.2)
+## Trust, Security & Reliability (v1.3)
 
 - **Immutable Acceptance Verification:** Repair loops may only patch application source code — never delete, weaken, or replace acceptance tests (`requirements_manifest.json` + SHA-256 integrity checks). Failing acceptance tests honestly return `AWAITING_APPROVAL`.
 - **Transactional Workspace Rollback:** Pre-repair snapshots (`workspace_manifest.json`) restore modified and deleted files **and** remove any newly created files and directories on regression.
-- **Versioned SQLite Migrations & Corrupt-DB Recovery:** `schema_migrations` tracks schema versions with `WAL` + `busy_timeout`, atomic online backups (`sqlite3.Connection.backup`), pre-restore integrity checks, and non-destructive quarantine of corrupt databases (`.corrupt-*.bak`).
-- **Generated App Sandbox & Process Safety:** Generated apps run with a minimal environment allowlist (blocking host secrets, API keys, and OMNIS internals), symlink-safe workspace containment, full process-tree cleanup (`taskkill /T /F` on Windows; `killpg` on POSIX), and verified SQLite data persistence across stop/restart.
-- **Bounded Ollama Deadlines, Log Redaction & Prompt-Injection Defense:** Per-stage and global generation timeouts return `TIMED_OUT` cleanly; uploaded PRDs/attachments are isolated inside `<untrusted_data>` delimiters; logs automatically redact Bearer tokens, API keys, and OAuth secrets.
-- **Hardened Electron Desktop:** Runs with `sandbox: true`, `contextIsolation: true`, `nodeIntegration: false`, strict IPC channel allowlists, sender-origin verification, and global crash/rejection guards.
+- **Versioned SQLite Migrations & Mandatory Verified Backups:** `schema_migrations` tracks schema versions with `WAL` + `busy_timeout`, mandatory verified pre-migration backups (including legacy v0 DBs; migration aborts if backup fails), rollback-protected restore, and non-destructive quarantine of corrupt databases (`.corrupt-*.bak`).
+- **Managed Execution Environment & Process Safety:** Generated apps run in a managed local execution environment with a minimal environment allowlist (blocking host secrets, API keys, and OMNIS internals), symlink-safe workspace containment, explicit `STARTING`/`HEALTHY`/`UNHEALTHY`/`STOPPED` health states, and full process-tree cleanup (`taskkill /T /F` on Windows; `killpg` on POSIX) across both `LiveAppRunner` and `TerminalExecutionService`. *(Note: OS-level container/AppContainer isolation is planned for v2.)*
+- **Trusted Terminal Execution, Log Redaction & Prompt-Injection Defense:** Terminal commands validate resolved executable directories (rejecting untrusted paths), redact secrets in both Python and Electron logs, isolate uploaded PRDs/attachments inside `<untrusted_data>` delimiters, and cap PDF parsing to 50 pages.
+- **Hardened Electron Desktop:** Runs with `sandbox: true`, `contextIsolation: true`, `nodeIntegration: false`, strict IPC channel allowlists, main-frame sender-origin verification, per-session tokens, and global crash/rejection guards.
 
 ---
 

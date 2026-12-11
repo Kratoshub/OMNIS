@@ -166,6 +166,7 @@ class ManagedAppInstance:
     process: subprocess.Popen[str]
     started_at: str
     log_path: Path
+    health_state: str = "starting"
     last_error: str = ""
     restarts: int = 0
 
@@ -222,6 +223,7 @@ class LiveAppRunner:
                     "project_id": project_id,
                     "running": False,
                     "status": "stopped",
+                    "health_state": "stopped",
                     "port": None,
                     "url": None,
                     "pid": None,
@@ -233,14 +235,35 @@ class LiveAppRunner:
             alive = inst.process.poll() is None
             if not alive:
                 exit_code = inst.process.returncode
+                inst.health_state = "stopped"
                 inst.last_error = inst.last_error or f"Process exited with code {exit_code}"
+                return {
+                    "project_id": project_id,
+                    "running": False,
+                    "status": "crashed",
+                    "health_state": "stopped",
+                    "port": inst.port,
+                    "url": None,
+                    "pid": None,
+                    "started_at": inst.started_at,
+                    "restarts": inst.restarts,
+                    "log_path": str(inst.log_path),
+                    "last_error": inst.last_error,
+                }
+            is_healthy = inst.health_state == "healthy"
+            status_label = (
+                "running"
+                if is_healthy
+                else inst.health_state
+            )
             return {
                 "project_id": project_id,
-                "running": alive,
-                "status": "running" if alive else "crashed",
+                "running": is_healthy,
+                "status": status_label,
+                "health_state": inst.health_state,
                 "port": inst.port,
-                "url": inst.url if alive else None,
-                "pid": inst.process.pid if alive else None,
+                "url": inst.url if is_healthy else None,
+                "pid": inst.process.pid,
                 "started_at": inst.started_at,
                 "restarts": inst.restarts,
                 "log_path": str(inst.log_path),
@@ -266,17 +289,24 @@ class LiveAppRunner:
                 self.stop(project_id)
                 prev_restarts += 1
 
+        # Finding 08: Retry up to 3 times with fresh free ports if a port-bind race occurs
+        logs_dir = root / "data"
+        logs_dir.mkdir(parents=True, exist_ok=True)
+        log_path = logs_dir / "live_runner.log"
+        inst: ManagedAppInstance | None = None
+
+        for attempt in range(1, 4):
             port = find_free_localhost_port()
             url = f"http://127.0.0.1:{port}"
-            logs_dir = root / "data"
-            logs_dir.mkdir(parents=True, exist_ok=True)
-            log_path = logs_dir / "live_runner.log"
-            # Phase 4: Minimal allowlisted environment — never inherit host secrets/tokens
+            # Managed Execution Environment: minimal allowlisted env (blocks host secrets/tokens)
             env = build_sandboxed_env(root, port)
             cmd = self._build_launch_command(root, port)
 
             log_file = log_path.open("a", encoding="utf-8")
-            log_file.write(f"\n[{datetime.now(UTC).isoformat(timespec='seconds')}] Launching: {' '.join(cmd)}\n")
+            log_file.write(
+                f"\n[{datetime.now(UTC).isoformat(timespec='seconds')}] "
+                f"Launching (attempt {attempt}/3): {' '.join(cmd)}\n"
+            )
             log_file.flush()
 
             popen_kwargs: dict[str, Any] = {
@@ -303,28 +333,49 @@ class LiveAppRunner:
                 process=proc,
                 started_at=datetime.now(UTC).isoformat(timespec="seconds"),
                 log_path=log_path,
+                health_state="starting",
                 restarts=prev_restarts,
             )
-            self._instances[project_id] = inst
+            with self._lock:
+                self._instances[project_id] = inst
 
-        # Wait up to 15s for /health to become ready
-        ready = False
-        deadline = time.monotonic() + 15.0
-        while time.monotonic() < deadline:
-            if inst.process.poll() is not None:
-                inst.last_error = f"Generated server exited early with code {inst.process.returncode}"
-                break
-            try:
-                resp = httpx.get(f"{url}/health", timeout=1.0)
-                if resp.status_code == 200:
-                    ready = True
+            # Wait up to 15s for /health to become ready
+            ready = False
+            exited_early = False
+            deadline = time.monotonic() + 15.0
+            while time.monotonic() < deadline:
+                if inst.process.poll() is not None:
+                    exited_early = True
+                    inst.last_error = f"Generated server exited early with code {inst.process.returncode}"
                     break
-            except httpx.HTTPError:
-                pass
-            time.sleep(0.25)
+                try:
+                    resp = httpx.get(f"{url}/health", timeout=1.0)
+                    if resp.status_code == 200:
+                        ready = True
+                        break
+                except httpx.HTTPError:
+                    pass
+                time.sleep(0.25)
 
-        if not ready and inst.process.poll() is None:
-            inst.last_error = f"Server did not respond on {url}/health within 15s"
+            if ready:
+                inst.health_state = "healthy"
+                inst.last_error = ""
+                break
+
+            if exited_early and attempt < 3:
+                try:
+                    tail = log_path.read_text(encoding="utf-8", errors="ignore")[-800:].lower()
+                except OSError:
+                    tail = ""
+                if "address already in use" in tail or "10048" in tail:
+                    continue
+
+            if inst.process.poll() is None:
+                inst.health_state = "unhealthy"
+                inst.last_error = f"Server did not respond on {url}/health within 15s"
+            else:
+                inst.health_state = "stopped"
+            break
 
         st = self.status(project_id)
         self._broadcast(project_id, st)

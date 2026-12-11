@@ -845,8 +845,10 @@ class RequestPipeline:
             )
         elif question_type == QuestionType.WORLD_AWARENESS:
             instruction = (
-                "Use only supplied world-awareness items for current-event claims. "
-                "Distinguish verified facts from uncertainty and do not invent news.\n\n"
+                "Use the supplied world-awareness items to summarize current events clearly with source labels "
+                "(Local Cache vs Live Online News). If no verified news items are available (e.g., offline), "
+                "state honestly that OMNIS is offline or has no synced headlines yet and suggest opening World Awareness to sync. "
+                "Never invent news headlines.\n\n"
             )
         elif question_type == QuestionType.PERSONAL_FACT:
             instruction = (
@@ -856,10 +858,32 @@ class RequestPipeline:
             )
         else:
             instruction = (
-            "Answer the user's request directly and conversationally. Do not repeat a "
-            "generic capability statement. Ask at most one concise follow-up only when "
-            "the request is genuinely impossible to answer as stated.\n\n"
+                "Answer the user's request directly and conversationally. Do not repeat a "
+                "generic capability statement. Ask at most one concise follow-up only when "
+                "the request is genuinely impossible to answer as stated.\n\n"
             )
+        # v1.3 Fast-path for short basic conversational prompts: avoid dumping 2000+ tokens of OS/repo context
+        lower_msg = request.message.strip().lower()
+        is_simple_chat = (
+            question_type == QuestionType.GENERAL
+            and len(lower_msg) <= 140
+            and not any(
+                kw in lower_msg
+                for kw in (
+                    "project", "repo", "codebase", "mission", "task", "approval",
+                    "memory", "remember", "email", "gmail", "calendar", "drive",
+                    "workflow", "file", "architecture", "my ",
+                )
+            )
+        )
+        if is_simple_chat:
+            history_text = (
+                "Recent conversation:\n"
+                f"{conversation_history[-1200:]}\n\n"
+                if conversation_history else ""
+            )
+            return instruction + history_text + f"User request:\n{request.message}"
+
         partner = getattr(self, "_proactive_partner", None)
         os_snapshot = (
             f"Operating system context:\n{partner.prompt_context(request.user_id)}\n\n"
@@ -1258,6 +1282,22 @@ class RequestPipeline:
                 request.user_id, request.message, request.project_id,
                 sources=sources,
             )
+            # v1.3: If user asks about world awareness / latest news and local cache is empty,
+            # attempt a fast bounded live RSS sync (4s) before answering!
+            if (
+                question_type == QuestionType.WORLD_AWARENESS
+                and not retrieval.evidence
+                and getattr(self, "_conversation_brain", None) is not None
+                and getattr(self._conversation_brain, "_world", None) is not None
+            ):
+                try:
+                    self._conversation_brain._world.sync(request.user_id, timeout_seconds=4)
+                    retrieval = self._evidence_retrieval.retrieve(
+                        request.user_id, request.message, request.project_id,
+                        sources=sources,
+                    )
+                except Exception:  # noqa: BLE001, S110
+                    pass
             context = AgentContext(
                 memories=context.memories + retrieval.evidence,
                 project=context.project,

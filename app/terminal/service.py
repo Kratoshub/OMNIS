@@ -1,6 +1,8 @@
 import os
 import shlex
+import shutil
 import subprocess
+import sys
 import threading
 from collections.abc import Iterable
 from datetime import UTC, datetime
@@ -9,6 +11,7 @@ from uuid import uuid4
 
 from app.domain.services import AuthorizationService
 from app.projects.service import ProjectService
+from app.runtime.live_app_runner import terminate_process_tree
 from app.terminal.models import ExecutionState, TerminalExecution
 from app.terminal.ports import TerminalExecutionRepository
 
@@ -90,17 +93,24 @@ class TerminalExecutionService:
         stderr_lines: list[str] = []
         process: subprocess.Popen[str] | None = None
         try:
-            process = subprocess.Popen(
-                execution.command,
-                cwd=cwd,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                shell=False,
-                env=self._filtered_environment(),
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            )
+            resolved_cmd = self._resolve_trusted_argv(execution.command)
+            popen_kwargs: dict[str, object] = {
+                "cwd": cwd,
+                "stdin": subprocess.DEVNULL,
+                "stdout": subprocess.PIPE,
+                "stderr": subprocess.PIPE,
+                "text": True,
+                "shell": False,
+                "env": self._filtered_environment(),
+            }
+            if os.name == "nt":
+                popen_kwargs["creationflags"] = (
+                    getattr(subprocess, "CREATE_NO_WINDOW", 0)
+                    | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+                )
+            else:
+                popen_kwargs["start_new_session"] = True
+            process = subprocess.Popen(resolved_cmd, **popen_kwargs)
             with self._process_lock:
                 self._processes[execution.id] = process
             threads = [
@@ -112,10 +122,10 @@ class TerminalExecutionService:
             try:
                 exit_code = process.wait(timeout=execution.timeout_seconds)
             except subprocess.TimeoutExpired:
-                process.kill()
+                terminate_process_tree(process, timeout=5.0)
                 exit_code = -1
-                stderr_lines.append("process terminated after timeout\n")
-                self._repository.append_log(execution.id, "stderr", "process terminated after timeout")
+                stderr_lines.append("process tree terminated after timeout\n")
+                self._repository.append_log(execution.id, "stderr", "process tree terminated after timeout")
             for thread in threads:
                 thread.join(timeout=2)
             current = self._repository.get(execution.id, user_id)
@@ -150,7 +160,7 @@ class TerminalExecutionService:
         with self._process_lock:
             process = self._processes.get(execution_id)
         if process and process.poll() is None:
-            process.kill()
+            terminate_process_tree(process, timeout=5.0)
         result = self._repository.set_state(
             execution_id, user_id, ExecutionState.CANCELLED,
             finished_at=datetime.now(UTC).isoformat(),
@@ -181,14 +191,55 @@ class TerminalExecutionService:
             raise PermissionError(decision.reason)
 
     @classmethod
+    def _trusted_bin_dirs(cls) -> set[Path]:
+        trusted: set[Path] = {Path(sys.executable).resolve().parent}
+        for entry in os.environ.get("PATH", "").split(os.pathsep):
+            entry = entry.strip()
+            if not entry:
+                continue
+            try:
+                p = Path(entry).resolve()
+                if p.is_dir():
+                    trusted.add(p)
+            except OSError:
+                continue
+        return trusted
+
+    @classmethod
+    def _resolve_trusted_argv(cls, command: list[str]) -> list[str]:
+        raw_exe = command[0]
+        if any(sep in raw_exe for sep in ("/", "\\")):
+            resolved = Path(raw_exe).resolve()
+            if not resolved.is_file() or resolved.parent not in cls._trusted_bin_dirs():
+                raise TerminalValidationError(
+                    f"executable path is outside trusted directories: {raw_exe}"
+                )
+            return [str(resolved), *command[1:]]
+        found = shutil.which(raw_exe, path=os.environ.get("PATH", ""))
+        if not found:
+            return command
+        return [str(Path(found).resolve()), *command[1:]]
+
+    @classmethod
     def _validate_command(cls, command: list[str]) -> list[str]:
         if not command or not all(isinstance(part, str) and part for part in command):
             raise TerminalValidationError("command must be a non-empty argv list")
         if any(token in part for part in command for token in cls._SHELL_TOKENS):
             raise TerminalValidationError("shell operators are not allowed")
-        executable = Path(command[0]).name.lower()
+        raw_exe = command[0]
+        executable = Path(raw_exe).name.lower()
         if executable not in cls.ALLOWED_EXECUTABLES:
             raise TerminalValidationError(f"executable is not allowlisted: {executable}")
+        # Finding 01: Reject arbitrary paths outside trusted executable directories
+        if any(sep in raw_exe for sep in ("/", "\\")):
+            try:
+                resolved = Path(raw_exe).resolve()
+            except OSError as exc:
+                raise TerminalValidationError(f"invalid executable path: {raw_exe}") from exc
+            if resolved.parent not in cls._trusted_bin_dirs():
+                raise TerminalValidationError(
+                    f"executable path is outside trusted directories: {raw_exe}"
+                )
         if executable.startswith(("python", "py")) and not executable.startswith("pytest") and "-c" in command:
             raise TerminalValidationError("inline Python execution is not allowed")
         return command

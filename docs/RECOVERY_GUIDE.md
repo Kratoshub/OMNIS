@@ -32,9 +32,9 @@ Before every automated repair attempt, OMNIS snapshots your workspace into `work
 ---
 
 ## 4. Upgrading & Uninstalling Safely
-- **Upgrading from v1.0 / v1.1 → v1.2:** Run the new `OMNIS-1.2.0-x64.exe` installer directly. Your database is backed up automatically before schema migrations run, and all existing projects remain untouched.
+- **Upgrading from v1.0 / v1.1 / v1.2 → v1.3:** Run the new `OMNIS-1.3.0-x64.exe` installer directly. OMNIS takes a **mandatory, integrity-verified pre-migration backup** before applying schema upgrades (if the backup cannot be created, the migration aborts safely without modifying your database).
 - **Uninstalling:** The Windows NSIS uninstaller sets `deleteAppDataOnUninstall: false`, so uninstalling OMNIS removes only the program binaries — your `%APPDATA%\OMNIS\` projects and database remain safe unless you delete them manually.
-- **Rolling back to an older version:** Uninstall the newer version, restore your pre-upgrade backup from `%APPDATA%\OMNIS\backups\`, and install the previous release binary from GitHub Releases.
+- **Rolling back to an older version (Schema Compatibility Warning):** Newer schema versions are **not** guaranteed to be readable by older OMNIS binaries. Always restore the matching `pre-v*` backup created before the upgrade from `%APPDATA%\OMNIS\backups\` before launching an older OMNIS version — never open a newer migrated database directly in an older release.
 
 ---
 

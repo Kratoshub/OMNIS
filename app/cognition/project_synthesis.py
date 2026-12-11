@@ -54,7 +54,7 @@ STAGE_TIMEOUT_SECONDS: dict[str, float] = {
     "repair": 150.0,
     "verification": 60.0,
 }
-DEFAULT_WORKFLOW_DEADLINE_SECONDS: float = 600.0
+DEFAULT_WORKFLOW_DEADLINE_SECONDS: float = 900.0
 
 
 class SynthesisTimeoutError(TimeoutError):

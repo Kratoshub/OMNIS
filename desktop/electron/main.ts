@@ -11,6 +11,7 @@ import {
   type WebContents,
 } from "electron";
 import { execFile, execFileSync, spawn, type ChildProcess } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
@@ -44,6 +45,20 @@ let managedBackend: ChildProcess | null = null;
 let latestDigestHeadline = "Personal Intelligence OS";
 let isQuitting = false;
 const recentLogLines: string[] = [];
+const localSessionToken = crypto.randomBytes(32).toString("hex");
+
+function redactSecrets(text: string): string {
+  if (!text) return text;
+  return text
+    .replace(/(Bearer\s+)[A-Za-z0-9\-._~+/]+=*/gi, "$1[REDACTED]")
+    .replace(/\bsk-(?:proj-|live-|ant-)?[A-Za-z0-9_\-]{12,}\b/g, "[REDACTED_API_KEY]")
+    .replace(/\bya29\.[A-Za-z0-9_\-]{16,}\b/g, "[REDACTED_OAUTH_TOKEN]")
+    .replace(/\b1\/\/[A-Za-z0-9_\-]{16,}\b/g, "[REDACTED_REFRESH_TOKEN]")
+    .replace(
+      /\b(OMNIS_API_TOKEN|OPENAI_API_KEY|ANTHROPIC_API_KEY|GOOGLE_CLIENT_SECRET|client_secret|access_token|refresh_token|password)\s*([=:])\s*['"]?[^\s,'";}\r\n]+['"]?/gi,
+      "$1$2[REDACTED]",
+    );
+}
 
 const startupDiagnostics: BackendStartupDiagnostics = {
   status: "starting",
@@ -66,7 +81,8 @@ function getBackendLogPath(): string {
 
 function appendBackendLog(line: string): void {
   const stamp = new Date().toISOString();
-  const formatted = `[${stamp}] ${line}`;
+  const safeLine = redactSecrets(line);
+  const formatted = `[${stamp}] ${safeLine}`;
   recentLogLines.push(formatted);
   if (recentLogLines.length > 40) {
     recentLogLines.splice(0, recentLogLines.length - 40);
@@ -338,7 +354,13 @@ async function requestApi(
   let response: Response | undefined;
   const controller = requestId ? new AbortController() : undefined;
   if (requestId && controller) activeRequests.set(requestId, controller);
-  const requestInit = controller ? { ...init, signal: controller.signal } : init;
+  const mergedHeaders = new Headers(init?.headers ?? {});
+  if (!mergedHeaders.has("X-OMNIS-Session")) {
+    mergedHeaders.set("X-OMNIS-Session", localSessionToken);
+  }
+  const requestInit: RequestInit = controller
+    ? { ...init, headers: mergedHeaders, signal: controller.signal }
+    : { ...init, headers: mergedHeaders };
   try {
     for (let attempt = 0; attempt < 10; attempt += 1) {
       try {
@@ -637,6 +659,9 @@ function assertTrustedIpcSender(
   }
   if (mainWindow && event.sender !== mainWindow.webContents) {
     throw new Error(`Untrusted IPC sender rejected for ${channel}`);
+  }
+  if (mainWindow && event.senderFrame && event.senderFrame !== mainWindow.webContents.mainFrame) {
+    throw new Error(`Subframe IPC sender rejected for ${channel}`);
   }
   const frameUrl = event.senderFrame?.url ?? "";
   const isLocalFile = frameUrl.startsWith("file://");

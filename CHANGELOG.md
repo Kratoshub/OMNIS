@@ -2,6 +2,23 @@
 
 All notable changes to **OMNIS** are documented in this file.
 
+## [1.3.0] — 2026-12-11 (Final Pre-v2 Security, Correctness & UX Hardening)
+### Security & Data Integrity
+- **Terminal Allowlist & Process-Tree Cleanup (`app/terminal/service.py`):** Validates resolved executable paths against trusted directories (rejecting arbitrary paths even with allowlisted filenames) and terminates full parent+child process trees on cancel/timeout.
+- **Electron Log Redaction & Main-Frame IPC Guard (`desktop/electron/main.ts`):** Added `redactSecrets()` inside `appendBackendLog()` (covering stdout/stderr, diagnostics, and crash stacks), `mainFrame` sender verification, and per-session `X-OMNIS-Session` tokens.
+- **Mandatory Verified Pre-Migration Backups & Rollback-Protected Restore (`app/infrastructure/db_migrations.py`):** Existing legacy v0 databases with user data now trigger mandatory verified pre-migration backups (aborting migration if backup fails), and `restore_database()` preserves a rollback copy until post-replace `PRAGMA quick_check` passes.
+- **PDF Safety Limit & CI Permissions:** Enforced `MAX_PDF_PAGES = 50` in `app/api/attachments.py` and explicit `permissions: contents: read` in GitHub Actions workflows.
+
+### Fixed (Real-User Bugs & Reliability)
+- **Eliminated Fake Stage Models (`autonomous_engine.py`, `AutonomousWorkflowCard.tsx`):** Stage cards and `Model Being Used` now display ONLY actually installed local Ollama models (or `Offline Scaffold` when absent) — never uninstalled models like `deepseek-r1:14b`.
+- **Fixed Mission & Goals Horizontal Overflow (`MissionCenterPage.tsx`):** Refactored goals into clean vertical cards with wrapped milestone bars and aligned status dropdowns.
+- **Fixed Workflow Center 85% Repair Timeouts:** Preferred fast coding models for Planning/Architecture and increased default global workflow deadline to `900s` (15 min).
+- **Faster Basic Chat & Live World-Awareness News (`app/integration/services.py`):** Added a lightweight fast-path for short general chat questions and automatic bounded live RSS sync (4s) when users ask for the latest news with an empty local cache.
+- **LiveAppRunner Explicit Health States & Port Retry (`app/runtime/live_app_runner.py`):** Added `STARTING`/`HEALTHY`/`UNHEALTHY`/`STOPPED` states (never reporting unhealthy processes as `running`) and 3x bind-race retry.
+- **New OMNIS Brand Emblem & Unified `1.3.0` Metadata:** Updated `assets/omnis-logo.png`, `desktop/public/omnis-icon.png`, and 6-resolution `desktop/build/icon.ico`, and unified all manifests (`pyproject.toml`, `app/main.py`, `desktop/package.json`, `desktop/package-lock.json`) to `1.3.0`.
+
+---
+
 ## [1.2.0] — 2026-12-09 (Reliability, Database Recovery & Benchmark Milestone)
 ### Added
 - **Versioned SQLite Migrations & Recovery (`app/infrastructure/db_migrations.py`):** Added `schema_migrations` table (`v2`), `PRAGMA journal_mode=WAL` + `busy_timeout=10000`, atomic online backups (`sqlite3.Connection.backup`), pre-restore integrity verification, and non-destructive corrupt-database quarantine (`.corrupt-*.bak`).

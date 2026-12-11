@@ -28,7 +28,7 @@ export function AutonomousWorkflowCard({
   const currentStage = String(wf.current_stage ?? "Planning");
   const currentSubtask = String(wf.current_subtask ?? "");
   const progress = Number(wf.progress_percent ?? 0);
-  const recommendedModel = String(wf.recommended_model ?? "qwen2.5-coder:14b");
+  const recommendedModel = String(wf.recommended_model ?? "Offline Scaffold");
   const activeModel = String(wf.active_model ?? recommendedModel);
   const tasksComplete = Number(wf.tasks_complete ?? 0);
   const tasksRemaining = Number(wf.tasks_remaining ?? 0);
@@ -299,8 +299,8 @@ export function AutonomousWorkflowCard({
         </div>
         <div className="awf-metric">
           <span>Model Being Used</span>
-          <strong>{recommendedModel}</strong>
-          <small>{activeModel}</small>
+          <strong>{activeModel}</strong>
+          <small>{generationMode === "offline_scaffold" ? "Offline deterministic scaffold" : "Active local Ollama model"}</small>
         </div>
         <div className="awf-metric">
           <span>Task Progress</span>

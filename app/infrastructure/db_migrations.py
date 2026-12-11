@@ -119,7 +119,7 @@ def backup_database(
     *,
     label: str = "auto",
 ) -> Path:
-    """Create a consistent online backup of a SQLite database using SQLite's backup API."""
+    """Create and integrity-verify an online backup of a SQLite database."""
     if not source_path.is_file():
         raise FileNotFoundError(f"Database file not found: {source_path}")
     target_dir = backup_dir or (source_path.parent / "backups")
@@ -130,14 +130,26 @@ def backup_database(
     dst_conn = sqlite3.connect(dest, timeout=15.0)
     try:
         src_conn.backup(dst_conn)
-    finally:
+        ok, detail = check_database_integrity(dst_conn)
+        if not ok:
+            raise RuntimeError(f"Created backup failed integrity check: {detail}")
+    except Exception:
+        dst_conn.close()
+        src_conn.close()
+        if dest.exists():
+            try:
+                dest.unlink()
+            except OSError:
+                pass
+        raise
+    else:
         dst_conn.close()
         src_conn.close()
     return dest
 
 
 def restore_database(backup_path: Path, target_path: Path) -> None:
-    """Verify backup integrity and atomically restore it to target_path."""
+    """Verify backup integrity and perform a rollback-protected replacement of target_path."""
     if not backup_path.is_file():
         raise FileNotFoundError(f"Backup file not found: {backup_path}")
     check_conn = sqlite3.connect(backup_path, timeout=10.0)
@@ -150,15 +162,69 @@ def restore_database(backup_path: Path, target_path: Path) -> None:
 
     target_path.parent.mkdir(parents=True, exist_ok=True)
     tmp_restore = target_path.with_suffix(".restoring")
+    prev_copy = target_path.with_suffix(".pre-restore.bak")
     shutil.copy2(backup_path, tmp_restore)
-    for sidecar_suffix in ("-wal", "-shm"):
-        sidecar = Path(f"{target_path}{sidecar_suffix}")
-        if sidecar.exists():
-            try:
+
+    # Verify temporary copy before touching the live database
+    tmp_conn = sqlite3.connect(tmp_restore, timeout=10.0)
+    try:
+        ok, detail = check_database_integrity(tmp_conn)
+        if not ok:
+            raise ValueError(f"Staged restore copy failed integrity check: {detail}")
+    finally:
+        tmp_conn.close()
+
+    had_existing = target_path.is_file()
+    if had_existing:
+        shutil.copy2(target_path, prev_copy)
+
+    try:
+        for sidecar_suffix in ("-wal", "-shm"):
+            sidecar = Path(f"{target_path}{sidecar_suffix}")
+            if sidecar.exists():
                 sidecar.unlink()
+        shutil.move(str(tmp_restore), str(target_path))
+
+        # Post-replace integrity verification
+        post_conn = sqlite3.connect(target_path, timeout=10.0)
+        try:
+            ok, detail = check_database_integrity(post_conn)
+            if not ok:
+                raise RuntimeError(f"Restored database failed post-replace check: {detail}")
+        finally:
+            post_conn.close()
+    except Exception:
+        # Roll back previous database copy if replacement or verification failed
+        if had_existing and prev_copy.is_file():
+            shutil.move(str(prev_copy), str(target_path))
+        if tmp_restore.exists():
+            try:
+                tmp_restore.unlink()
             except OSError:
                 pass
-    shutil.move(str(tmp_restore), str(target_path))
+        raise
+    else:
+        if prev_copy.exists():
+            try:
+                prev_copy.unlink()
+            except OSError:
+                pass
+
+
+def _database_has_existing_user_data(conn: sqlite3.Connection) -> bool:
+    """Detect whether an existing (including legacy v0) database contains user rows."""
+    existing_tables = {
+        row[0]
+        for row in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+        ).fetchall()
+    }
+    for table in ("conversations", "projects", "memories", "missions", "tasks", "autonomous_workflows"):
+        if table in existing_tables:
+            row = conn.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone()
+            if row is not None:
+                return True
+    return False
 
 
 def ensure_migrations_table(conn: sqlite3.Connection) -> None:
@@ -180,20 +246,28 @@ def get_schema_version(conn: sqlite3.Connection) -> int:
 
 
 def apply_migrations(conn: sqlite3.Connection, db_path: Path | str) -> list[int]:
-    """Apply all pending versioned migrations transactionally with pre-upgrade backup."""
+    """Apply all pending versioned migrations transactionally with mandatory verified backup."""
     ensure_migrations_table(conn)
     current_version = get_schema_version(conn)
     pending = [m for m in MIGRATIONS if m.version > current_version]
     if not pending:
         return []
 
-    # Take an automatic pre-upgrade backup when upgrading an existing non-empty database
+    # Finding 05: Mandatory verified pre-migration backup for any existing DB with data (including legacy v0)
     path_obj = Path(db_path) if str(db_path) != ":memory:" else None
-    if path_obj is not None and current_version > 0 and path_obj.is_file() and path_obj.stat().st_size > 0:
+    needs_backup = (
+        path_obj is not None
+        and path_obj.is_file()
+        and path_obj.stat().st_size > 0
+        and (current_version > 0 or _database_has_existing_user_data(conn))
+    )
+    if needs_backup and path_obj is not None:
         try:
             backup_database(path_obj, label=f"pre-v{pending[-1].version}")
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("Pre-migration backup skipped: %s", exc)
+        except Exception as exc:
+            raise RuntimeError(
+                f"Aborting database migration: mandatory pre-migration backup failed: {exc}"
+            ) from exc
 
     applied: list[int] = []
     now_iso = datetime.now(UTC).isoformat(timespec="seconds")
