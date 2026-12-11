@@ -6,6 +6,21 @@ if (-not $pythonExecutable) {
   $pythonExecutable = Join-Path $repositoryRoot ".venv\Scripts\python.exe"
 }
 if (-not (Test-Path -LiteralPath $pythonExecutable)) {
+  $commonGitDir = (& git -C $repositoryRoot rev-parse --git-common-dir 2>$null)
+  if ($commonGitDir) {
+    $resolvedGitDir = if ([System.IO.Path]::IsPathRooted($commonGitDir)) {
+      (Resolve-Path -LiteralPath $commonGitDir).Path
+    } else {
+      (Resolve-Path -LiteralPath (Join-Path $repositoryRoot $commonGitDir)).Path
+    }
+    $mainRepoRoot = Split-Path -Parent $resolvedGitDir
+    $sharedPython = Join-Path $mainRepoRoot ".venv\Scripts\python.exe"
+    if (Test-Path -LiteralPath $sharedPython) {
+      $pythonExecutable = $sharedPython
+    }
+  }
+}
+if (-not (Test-Path -LiteralPath $pythonExecutable)) {
   $python = Get-Command python -ErrorAction SilentlyContinue
   if (-not $python) {
     throw "Python 3.11+ is required to build the OMNIS backend sidecar."
