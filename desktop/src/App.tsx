@@ -5,6 +5,7 @@ import { useAppStore } from "./state/app-store";
 import { api, apiBaseUrl, type OnboardingStatusResponse } from "./api/client";
 import { Shell } from "./components/Shell";
 import { FirstRunOnboarding } from "./components/FirstRunOnboarding";
+import { CinematicIntro } from "./components/CinematicIntro";
 import { ChatPage } from "./pages/ChatPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { ProjectsPage } from "./pages/ProjectsPage";
@@ -24,6 +25,7 @@ import { SetupPage } from "./pages/SetupPage";
 import { GoogleSuitePage } from "./pages/GoogleSuitePage";
 import { WorkflowCenterPage } from "./pages/WorkflowCenterPage";
 import { NotificationsPage } from "./pages/NotificationsPage";
+import { SettingsPage } from "./pages/SettingsPage";
 import { motionTransition, pageVariants } from "./motion";
 
 export default function App() {
@@ -220,7 +222,7 @@ export default function App() {
       setRenewingApproval(false);
     }
   };
-  return <MotionConfig transition={motionTransition} reducedMotion="user"><RendererErrorBoundary>{showOnboarding && onboardingStatus && <FirstRunOnboarding initialStatus={onboardingStatus} onClose={() => setShowOnboarding(false)} />}<Shell>{expiredApproval && <div className="notice" role="status">
+  return <MotionConfig transition={motionTransition} reducedMotion="user"><RendererErrorBoundary><CinematicIntro />{showOnboarding && onboardingStatus && <FirstRunOnboarding initialStatus={onboardingStatus} onClose={() => setShowOnboarding(false)} />}<Shell>{expiredApproval && <div className="notice" role="status">
     Approval for {expiredApproval.kind.replace(/_/g, " ")} {expiredApproval.id} expired. Execution is blocked until a fresh approval is requested.
     {expiredApproval.kind === "plan" && <button type="button" disabled={renewingApproval} onClick={() => void requestFreshApproval()}>
       {renewingApproval ? "Requesting…" : "Request fresh approval"}
@@ -276,6 +278,7 @@ export default function App() {
     <Route path="/repairs" element={<RepairsPage />} />
     <Route path="/tools" element={<ToolsPage />} />
     <Route path="/setup" element={<SetupPage />} />
+    <Route path="/settings" element={<SettingsPage />} />
     <Route path="*" element={<Navigate to="/" replace />} />
   </Routes></motion.div></AnimatePresence></Shell></RendererErrorBoundary></MotionConfig>;
 }

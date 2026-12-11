@@ -5,6 +5,7 @@ import {
 import { PageHeader } from "../components/Shell";
 import { api, type ChatAttachment, type ResponseInstruction } from "../api/client";
 import { useAppStore } from "../state/app-store";
+import { useCoreStore } from "../state/core-store";
 import "../chat.css";
 import "../interaction-controls.css";
 import { cardVariants, motionTransition } from "../motion";
@@ -37,6 +38,22 @@ export function ChatPage() {
     deleteConversation, pinConversation, forkConversation, editAndResubmit,
     reviewMemorySuggestion, sendMessage, cancelMessage,
   } = useAppStore();
+  const triggerKeystrokePulse = useCoreStore((s) => s.triggerKeystrokePulse);
+  const setCoreState = useCoreStore((s) => s.setCoreState);
+
+  useEffect(() => {
+    if (!busy) return;
+    const progressText = String(cognitiveProgress ?? "").toLowerCase();
+    if (progressText.includes("memory") || progressText.includes("recall")) {
+      setCoreState("MEMORY_RETRIEVAL", String(cognitiveProgress));
+    } else if (progressText.includes("workflow") || progressText.includes("build") || progressText.includes("generat")) {
+      setCoreState("WORKFLOW_EXECUTION", String(cognitiveProgress), 45);
+    } else if (messages.at(-1)?.role === "assistant" && messages.at(-1)?.content) {
+      setCoreState("STREAMING_RESPONSE", "Synthesizing live response...");
+    } else {
+      setCoreState("AI_THINKING", cognitiveProgress ? String(cognitiveProgress) : undefined);
+    }
+  }, [busy, cognitiveProgress, messages, setCoreState]);
   useEffect(() => {
     void initializeConversations();
   }, [initializeConversations]);
@@ -473,7 +490,10 @@ export function ChatPage() {
             >Attach</button>
             <textarea
               value={input}
-              onChange={(event) => setInput(event.target.value)}
+              onChange={(event) => {
+                setInput(event.target.value);
+                triggerKeystrokePulse();
+              }}
               onKeyDown={onComposerKeyDown}
               placeholder="Ask OMNIS to do something..."
               aria-label="Message OMNIS"

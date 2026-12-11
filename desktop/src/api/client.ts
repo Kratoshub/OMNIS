@@ -308,7 +308,7 @@ export interface ApiClient {
   deleteConversation(id: string): Promise<void>;
   action(action: string, payload: Json, projectId?: string): Promise<Json>;
   projects(): Promise<Project[]>;
-  createProject(name: string): Promise<Project>;
+  createProject(name: string, path?: string): Promise<Project>;
   setActiveProject(id: string): Promise<Project>;
   deleteProject(id: string): Promise<void>;
   analyzeProject(id: string): Promise<Json>;
@@ -747,7 +747,8 @@ export const api: ApiClient = {
   action: (action, payload, projectId) => post<Json>("/actions", {
     user_id: userId(), action, payload, project_id: projectId,
   }),
-  createProject: (name) => post<Project>("/projects", { user_id: userId(), name }),
+  createProject: (name, path) =>
+    post<Project>("/projects", path ? { user_id: userId(), name, path } : { user_id: userId(), name }),
   setActiveProject: (id) =>
     post<Project>(`/projects/${id}/active?user_id=${encodeURIComponent(userId())}`, {}),
   deleteProject: (id) => request<void>(`/projects/${id}?user_id=${encodeURIComponent(userId())}`, { method: "DELETE" }),
