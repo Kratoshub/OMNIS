@@ -128,6 +128,11 @@ function shortScope(url: string): string {
   return url.replace("https://www.googleapis.com/auth/", "");
 }
 
+function cleanUiError(err: unknown, fallback: string): string {
+  const raw = err instanceof Error ? err.message : fallback;
+  return raw.replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/i, "").trim() || fallback;
+}
+
 export function GoogleWorkspacePage() {
   const navigate = useNavigate();
   const projects = useAppStore((s) => s.projects);
@@ -318,7 +323,7 @@ export function GoogleWorkspacePage() {
       setNotice("Opened Google sign-in in your system browser. Approve the requested permissions to complete sync.");
       window.open(url, "_blank", "noopener,noreferrer");
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Could not initiate Google sign-in.";
+      const msg = cleanUiError(err, "Could not initiate Google sign-in.");
       setErrorText(msg);
       setCoreState("ERROR", msg);
     }
@@ -614,9 +619,9 @@ export function GoogleWorkspacePage() {
             </>
           )}
           {!signedIn && (
-            <span className={`pill-badge ${online ? "gold" : "amber"}`}>
-              <span className={`live-dot ${online ? "gold" : "amber"}`} />
-              {online ? "Ready for One-Click OAuth" : "Device Offline"}
+            <span className={`pill-badge ${!online ? "amber" : oneClickReady ? "gold" : "amber"}`}>
+              <span className={`live-dot ${!online ? "amber" : oneClickReady ? "gold" : "amber"}`} />
+              {!online ? "Device Offline" : oneClickReady ? "One-Click OAuth Ready" : "OAuth Setup Needed"}
             </span>
           )}
         </div>
