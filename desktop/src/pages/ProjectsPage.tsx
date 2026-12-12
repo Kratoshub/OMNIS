@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api, type Json } from "../api/client";
+import { api, getApiBaseUrl, type Json } from "../api/client";
 import { useAppStore } from "../state/app-store";
 import { useCoreStore } from "../state/core-store";
 
@@ -104,13 +104,21 @@ export function ProjectsPage() {
 
   const handleRunner = async (start: boolean) => {
     if (!selectedId) return;
+    setNotice("");
     try {
       const res = start ? await api.startLiveApp?.(selectedId) : await api.stopLiveApp?.(selectedId);
       if (res) setLiveStatus(res);
       const url = String((res as Record<string, unknown> | undefined)?.url ?? "");
       if (start && url) window.open(url, "_blank", "noopener,noreferrer");
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : "Live Runner command failed.");
+      const msg = err instanceof Error ? err.message : "";
+      if (start && msg.includes("backend/server.py")) {
+        const baseUrl = getApiBaseUrl().replace(/\/+$/, "");
+        window.open(`${baseUrl}/system/projects/${selectedId}/preview/index.html`, "_blank", "noopener,noreferrer");
+        setNotice("Opened static web app preview.");
+        return;
+      }
+      setNotice(msg || "Live Runner command failed.");
     }
   };
 

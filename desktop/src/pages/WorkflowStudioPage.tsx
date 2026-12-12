@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
-import { api, type ChatAttachment, type Json } from "../api/client";
+import { api, getApiBaseUrl, type ChatAttachment, type Json } from "../api/client";
 import { glassCardVariants } from "../motion";
 import { useAppStore } from "../state/app-store";
 import { useCoreStore } from "../state/core-store";
@@ -128,14 +128,32 @@ export function WorkflowStudioPage() {
     }
   };
 
-  const launchLiveApp = async (projectId: string) => {
+  const launchLiveApp = async (wf: Json) => {
+    const projectId = String(wf.project_id ?? "");
+    if (!projectId) return;
+    const baseUrl = getApiBaseUrl().replace(/\/+$/, "");
+    const previewPath = String(wf.live_preview_url ?? `/system/projects/${projectId}/preview/index.html`);
+    const previewUrl = previewPath.startsWith("http") ? previewPath : `${baseUrl}${previewPath.startsWith("/") ? "" : "/"}${previewPath}`;
+
+    // Static / HTML5 canvas / frontend-only apps (e.g. 2048 game) launch directly via static preview
+    if (wf.is_fullstack === false && wf.live_preview_url) {
+      window.open(previewUrl, "_blank", "noopener,noreferrer");
+      return;
+    }
+
+    setError("");
     try {
       const res = await api.startLiveApp?.(projectId);
       const url = String((res as Record<string, unknown> | undefined)?.url ?? "");
       if (url) window.open(url, "_blank", "noopener,noreferrer");
       await loadWorkflows();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to start live application.");
+      const msg = err instanceof Error ? err.message : "";
+      if (msg.includes("backend/server.py")) {
+        window.open(previewUrl, "_blank", "noopener,noreferrer");
+        return;
+      }
+      setError(msg || "Unable to start live application.");
     }
   };
 
@@ -355,7 +373,7 @@ export function WorkflowStudioPage() {
                             type="button"
                             className="btn-gold"
                             style={{ padding: "5px 11px" }}
-                            onClick={() => void launchLiveApp(projId)}
+                            onClick={() => void launchLiveApp(wf)}
                           >
                             ▶ Launch App
                           </button>
