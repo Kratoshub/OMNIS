@@ -754,6 +754,27 @@ kbd {
   height: 210px;
 }
 
+.omnis-core-btn.mini {
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+}
+
+.omnis-core-btn.decorative {
+  cursor: default;
+  pointer-events: none;
+}
+
+.omnis-core-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  transition: opacity 280ms var(--ease-spatial);
+}
+
 .omnis-core-canvas {
   width: 100%;
   height: 100%;
@@ -761,11 +782,29 @@ kbd {
 }
 
 .omnis-core-svg-wrap {
-  position: relative;
   width: 100%;
   height: 100%;
   display: grid;
   place-items: center;
+}
+
+.omnis-core-btn.pulse-kick .omnis-core-plasma-layer {
+  filter: brightness(1.32) drop-shadow(0 0 12px var(--cyan));
+}
+
+.omnis-core-plasma-arcs {
+  animation: omnis-orbit-ccw 8.5s linear infinite;
+}
+
+.omnis-core-btn[data-state="USER_TYPING"] .omnis-core-plasma-arcs,
+.omnis-core-btn[data-state="AI_THINKING"] .omnis-core-plasma-arcs,
+.omnis-core-btn[data-state="STREAMING_RESPONSE"] .omnis-core-plasma-arcs {
+  animation-duration: 2.6s;
+}
+
+@keyframes omnis-orbit-ccw {
+  from { transform: rotate(360deg); }
+  to { transform: rotate(0deg); }
 }
 
 .omnis-core-celestial {

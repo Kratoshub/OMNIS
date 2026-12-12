@@ -23,7 +23,13 @@ class OllamaModelProvider:
             payload["system"] = request.system
         if request.images:
             payload["images"] = list(request.images)
-        async with httpx.AsyncClient(timeout=self._timeout) as client:
+        timeout = httpx.Timeout(
+            connect=min(self._timeout, 10.0),
+            read=self._timeout,
+            write=min(self._timeout, 15.0),
+            pool=min(self._timeout, 10.0),
+        )
+        async with httpx.AsyncClient(timeout=timeout) as client:
             response = await client.post(f"{self._base_url}/api/generate", json=payload)
             response.raise_for_status()
             data = response.json()
@@ -43,7 +49,13 @@ class OllamaModelProvider:
             payload["system"] = request.system
         if request.images:
             payload["images"] = list(request.images)
-        async with httpx.AsyncClient(timeout=self._timeout) as client, client.stream(
+        timeout = httpx.Timeout(
+            connect=min(self._timeout, 10.0),
+            read=self._timeout,
+            write=min(self._timeout, 15.0),
+            pool=min(self._timeout, 10.0),
+        )
+        async with httpx.AsyncClient(timeout=timeout) as client, client.stream(
             "POST", f"{self._base_url}/api/generate", json=payload,
         ) as response:
             response.raise_for_status()
@@ -72,7 +84,7 @@ class OllamaModelProvider:
                 raise RuntimeError("Ollama stream ended before completion")
 
     async def available_models(self) -> set[str]:
-        async with httpx.AsyncClient(timeout=self._timeout) as client:
+        async with httpx.AsyncClient(timeout=min(self._timeout, 5.0)) as client:
             response = await client.get(f"{self._base_url}/api/tags")
             response.raise_for_status()
             data = response.json()
@@ -85,7 +97,7 @@ class OllamaModelProvider:
     async def inspect_model(self, model: str) -> tuple[bool, float | None, str | None]:
         started = time.perf_counter()
         try:
-            async with httpx.AsyncClient(timeout=self._timeout) as client:
+            async with httpx.AsyncClient(timeout=min(self._timeout, 5.0)) as client:
                 response = await client.post(f"{self._base_url}/api/show", json={"name": model})
                 response.raise_for_status()
             return True, (time.perf_counter() - started) * 1000, None
@@ -93,7 +105,7 @@ class OllamaModelProvider:
             return False, None, str(exc)
 
     async def embed(self, model: str, text: str) -> list[float]:
-        async with httpx.AsyncClient(timeout=self._timeout) as client:
+        async with httpx.AsyncClient(timeout=min(self._timeout, 10.0)) as client:
             response = await client.post(
                 f"{self._base_url}/api/embed",
                 json={"model": model, "input": text},
@@ -116,7 +128,7 @@ class OllamaModelProvider:
     def embed_many_sync(self, model: str, texts: Sequence[str]) -> list[list[float]]:
         if not texts:
             return []
-        with httpx.Client(timeout=self._timeout) as client:
+        with httpx.Client(timeout=min(self._timeout, 10.0)) as client:
             response = client.post(
                 f"{self._base_url}/api/embed",
                 json={"model": model, "input": list(texts)},

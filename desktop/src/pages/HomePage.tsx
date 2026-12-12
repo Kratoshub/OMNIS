@@ -42,10 +42,9 @@ export function HomePage() {
   return (
     <div className="omnis-home-canvas">
       <div className="omnis-home-center">
-        {/* Centerpiece: True-to-Logo Living 3D OMNIS Core with Shared-Element Morph */}
+        {/* Centerpiece: True-to-Logo Living 3D OMNIS Core */}
         <OmnisCore
           size="hero"
-          enableSharedLayout
           onClick={() => toggleCoreInspector()}
           ariaLabel="OMNIS Living Intelligence Core — click to inspect status"
         />
@@ -101,7 +100,7 @@ export function HomePage() {
           animate={{ opacity: 1, y: 0, scale: 1 }}
           transition={{ delay: 0.1, duration: 0.4, ease: spatialEase }}
         >
-          <img src="./omnis-icon.png" alt="" aria-hidden="true" className="omnis-composer-orb-mini" />
+          <OmnisCore size="mini" decorative />
           <input
             type="text"
             value={prompt}

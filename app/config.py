@@ -14,7 +14,7 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     database_path: Path = Path("data/omnis.db")
     ollama_base_url: str = "http://127.0.0.1:11434"
-    ollama_timeout_seconds: float = Field(default=5.0, gt=0.0)
+    ollama_timeout_seconds: float = Field(default=60.0, gt=0.0)
     default_general_model: str = "llama3:8b"
     default_coding_model: str = "qwen2.5-coder:7b"
     legacy_coding_model: str = "deepseek-coder:latest"

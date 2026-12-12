@@ -71,15 +71,21 @@ describe("OMNIS v2 Obsidian Glass OS", () => {
     );
 
     expect(screen.getByTestId("omnis-core-hero")).toBeInTheDocument();
+    expect(screen.getByTestId("omnis-core-dock")).toBeInTheDocument();
+    expect(screen.getByTestId("omnis-core-mini")).toBeInTheDocument();
+    expect(document.querySelectorAll('img[src*="omnis-icon.png"]').length).toBe(0);
     expect(screen.getByPlaceholderText(/What would you like to build today/i)).toBeInTheDocument();
     expect(screen.getByText(/Continue Project/i)).toBeInTheDocument();
     expect(screen.getByText(/Workflow Studio/i)).toBeInTheDocument();
 
-    // Typing in universal composer pulses Living Core
+    // Typing in universal composer pulses all Living Cores (hero, dock, composer mini)
     fireEvent.change(screen.getByLabelText("Universal command to OMNIS"), {
       target: { value: "Build a CRM" },
     });
     expect(useCoreStore.getState().coreState).toBe("USER_TYPING");
+    expect(screen.getByTestId("omnis-core-hero")).toHaveAttribute("data-state", "USER_TYPING");
+    expect(screen.getByTestId("omnis-core-dock")).toHaveAttribute("data-state", "USER_TYPING");
+    expect(screen.getByTestId("omnis-core-mini")).toHaveAttribute("data-state", "USER_TYPING");
 
     // Toggle Alabaster Light Mode
     fireEvent.click(screen.getByRole("button", { name: /Switch to Alabaster Light/i }));

@@ -25,19 +25,19 @@ test.describe("OMNIS v2 Obsidian Glass — Full Live E2E & Visual Audit", () => 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/", { waitUntil: "networkidle" });
 
-    // 1. Verify Home screen, Hero Living Core, Logo assets, and zero overflow
+    // 1. Verify Home screen, Hero + Dock + Composer Mini Living Cores, and zero static logo PNGs
     const heroCore = page.getByTestId("omnis-core-hero");
+    const dockCore = page.getByTestId("omnis-core-dock");
+    const miniCore = page.getByTestId("omnis-core-mini");
     await expect(heroCore).toBeVisible();
+    await expect(dockCore).toBeVisible();
+    await expect(miniCore).toBeVisible();
     const coreBox = await heroCore.boundingBox();
     expect(coreBox && coreBox.width >= 200 && coreBox.height >= 200).toBeTruthy();
 
-    // Verify all visible <img> elements (omnis-icon.png) loaded cleanly
-    const brokenImgs = await page.evaluate(() =>
-      Array.from(document.querySelectorAll("img"))
-        .filter((img) => !img.complete || img.naturalWidth === 0)
-        .map((img) => img.src),
-    );
-    expect(brokenImgs).toEqual([]);
+    // Confirm dock & composer use live SVG/WebGL Cores instead of static omnis-icon.png images
+    const staticIconImgs = await page.locator('img[src*="omnis-icon.png"]').count();
+    expect(staticIconImgs).toBe(0);
 
     // Verify zero horizontal overflow
     const hasOverflowHome = await page.evaluate(
@@ -45,14 +45,16 @@ test.describe("OMNIS v2 Obsidian Glass — Full Live E2E & Visual Audit", () => 
     );
     expect(hasOverflowHome).toBe(false);
 
-    // Wait briefly for entrance motion to settle, capture Home Dark screenshot
-    await page.waitForTimeout(600);
+    // Wait for entrance motion & 3D WebGL crossfade to settle, capture Home Dark screenshot
+    await page.waitForTimeout(700);
     await page.screenshot({ path: join(SHOTS_DIR, "01-home-obsidian.png") });
 
-    // 2. Test Living Core keystroke reactivity
+    // 2. Test Living Core keystroke reactivity across Hero, Dock, and Composer Mini
     const composer = page.getByLabel("Universal command to OMNIS");
     await composer.fill("Design a real-time analytics OS");
     await expect(heroCore).toHaveAttribute("data-state", "USER_TYPING");
+    await expect(dockCore).toHaveAttribute("data-state", "USER_TYPING");
+    await expect(miniCore).toHaveAttribute("data-state", "USER_TYPING");
 
     // 3. Test Core Click-to-Inspect Intelligence Status Popover
     await heroCore.click();
@@ -118,6 +120,18 @@ test.describe("OMNIS v2 Obsidian Glass — Full Live E2E & Visual Audit", () => 
 
     await page.getByRole("link", { name: "Settings" }).click();
     await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
+    await page.waitForTimeout(500);
+
+    // 8b. Verify switching 3D -> Lite 2D cleanly removes WebGL canvas (ZERO ghost double-core!)
+    const qualitySelect = page.getByLabel("Living Core graphics quality");
+    await qualitySelect.selectOption("lite");
+    await page.waitForTimeout(350);
+    const settingsCore = page.getByTestId("omnis-core-hero");
+    await expect(settingsCore.locator("canvas")).toHaveCount(0);
+    await expect(settingsCore.locator("svg")).toHaveCount(1);
+    await page.screenshot({ path: join(SHOTS_DIR, "08-settings-lite-2d.png") });
+    await qualitySelect.selectOption("auto");
+    await page.waitForTimeout(450);
 
     // 9. Test Replay Cinematic Intro video & Escape dismiss
     await page.getByRole("button", { name: /Replay Cinematic Intro Now/i }).click();

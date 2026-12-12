@@ -139,13 +139,18 @@ class RoutingPolicyService:
                 primary,
             )
             primary = replacement
+        is_embedding_task = task == TaskCategory.EMBEDDINGS
         fallback = tuple(
             model.name for model in self._registry.enabled()
-            if model.name != primary and available.get(model.name, True)
+            if model.name != primary
+            and available.get(model.name, True)
+            and (is_embedding_task or TaskCategory.EMBEDDINGS not in model.specialties)
         )
         if not fallback:
             fallback = tuple(
-                model.name for model in self._registry.enabled() if model.name != primary
+                model.name for model in self._registry.enabled()
+                if model.name != primary
+                and (is_embedding_task or TaskCategory.EMBEDDINGS not in model.specialties)
             )
         decision = RoutingDecision(task, primary, fallback, f"policy route for {task.value}", 0.9)
         logger.info("model route task=%s primary=%s fallback=%s", task.value, primary, fallback)

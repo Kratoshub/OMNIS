@@ -166,7 +166,7 @@ export function SettingsPage() {
             </div>
           </section>
 
-          <section className="glass-panel glass-panel-gold" style={{ padding: 20, display: "grid", placeItems: "center", textAlign: "center" }}>
+          <section className="glass-panel glass-panel-gold" style={{ padding: 20, display: "grid", placeItems: "center", textAlign: "center", overflow: "hidden" }}>
             <OmnisCore size="hero" ariaLabel="Live preview of OMNIS Living Core" />
             <p className="eyebrow" style={{ marginTop: 8 }}>TRUE-TO-LOGO LIVING CORE</p>
             <p className="muted" style={{ maxWidth: 320, margin: 0 }}>

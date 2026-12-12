@@ -313,35 +313,11 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           <div className="omnis-dock-wrap">
             <aside className="omnis-dock" aria-label="Primary navigation">
               <div className="omnis-dock-core-slot">
-                {isHome ? (
-                  <button
-                    type="button"
-                    className="omnis-core-btn dock"
-                    onClick={() => toggleCoreInspector()}
-                    aria-label="Inspect OMNIS Intelligence Status"
-                    title={`OMNIS Core · ${meta.label}`}
-                  >
-                    <img
-                      src="./omnis-icon.png"
-                      alt="OMNIS"
-                      style={{
-                        width: 36,
-                        height: 36,
-                        borderRadius: "50%",
-                        objectFit: "cover",
-                        border: "1px solid var(--border-gold)",
-                        boxShadow: "0 0 14px var(--cyan-glow)",
-                      }}
-                    />
-                  </button>
-                ) : (
-                  <OmnisCore
-                    size="dock"
-                    enableSharedLayout
-                    onClick={() => toggleCoreInspector()}
-                    ariaLabel={`OMNIS Living Core (${meta.label}) — open Intelligence Status`}
-                  />
-                )}
+                <OmnisCore
+                  size="dock"
+                  onClick={() => toggleCoreInspector()}
+                  ariaLabel={`OMNIS Living Core (${meta.label}) — open Intelligence Status`}
+                />
               </div>
 
               <nav className="omnis-dock-nav">

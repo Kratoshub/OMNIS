@@ -454,32 +454,45 @@ class RequestPipeline:
                     " For OMNIS identity facts, use the supplied verified identity "
                     "registry as the sole authority and never invent biography details."
                 )
-            if on_token is not None and hasattr(self._intelligence, "infer_stream"):
-                result = self._intelligence.infer_stream(
-                    prompt, direct_task, system=system, on_token=on_token,
-                    max_output_tokens=max_output_tokens,
-                    model_override=(
-                        self._general_knowledge_model
-                        if question_type == QuestionType.GENERAL_KNOWLEDGE
-                        else None
-                    ),
-                    **({"images": images} if images else {}),
-                )
-            elif (
-                question_type == QuestionType.GENERAL_KNOWLEDGE
-                and self._general_knowledge_model
-            ):
-                result = self._intelligence.infer(
-                    prompt, direct_task, system=system,
-                    model_override=self._general_knowledge_model,
-                    max_output_tokens=max_output_tokens,
-                    **({"images": images} if images else {}),
-                )
-            else:
-                result = self._intelligence.infer(
-                    prompt, direct_task, system=system,
-                    max_output_tokens=max_output_tokens,
-                    **({"images": images} if images else {}),
+            try:
+                if on_token is not None and hasattr(self._intelligence, "infer_stream"):
+                    result = self._intelligence.infer_stream(
+                        prompt, direct_task, system=system, on_token=on_token,
+                        max_output_tokens=max_output_tokens,
+                        model_override=(
+                            self._general_knowledge_model
+                            if question_type == QuestionType.GENERAL_KNOWLEDGE
+                            else None
+                        ),
+                        **({"images": images} if images else {}),
+                    )
+                elif (
+                    question_type == QuestionType.GENERAL_KNOWLEDGE
+                    and self._general_knowledge_model
+                ):
+                    result = self._intelligence.infer(
+                        prompt, direct_task, system=system,
+                        model_override=self._general_knowledge_model,
+                        max_output_tokens=max_output_tokens,
+                        **({"images": images} if images else {}),
+                    )
+                else:
+                    result = self._intelligence.infer(
+                        prompt, direct_task, system=system,
+                        max_output_tokens=max_output_tokens,
+                        **({"images": images} if images else {}),
+                    )
+            except (OSError, RuntimeError, TimeoutError):
+                return AgentResponse(
+                    request.id, request.intent, "MODEL_UNAVAILABLE",
+                    "I could not reach the local Ollama model in time. Ensure Ollama is running "
+                    f"and '{self._general_model}' is loaded, then retry.",
+                    {
+                        "question_type": question_type.value,
+                        "memories": context.memories,
+                        "project": context.project,
+                        **({"retrieval": context.retrieval} if context.retrieval else {}),
+                    },
                 )
             requested_words = requested_word_count(request.message)
             for _ in range(2):
@@ -1675,7 +1688,9 @@ class AgentCoordinator:
                 "missing_evidence": [],
             }
         result.data["reflection"] = reflection
-        if request.intent == Intent.QUESTION:
+        if request.intent == Intent.QUESTION and result.status not in {
+            "MODEL_UNAVAILABLE", "PREPARATION_FAILED", "NEEDS_CLARIFICATION",
+        }:
             verification_data = result.data.get("verification")
             result = self._truthfulness.enforce(
                 request, result, report, float(result.data["confidence"]),
@@ -1686,7 +1701,7 @@ class AgentCoordinator:
                 ) or (
                     isinstance(verification_data, dict)
                     and verification_data.get("source") in {
-                        "identity_registry", "capability_registry",
+                        "identity_registry", "identity_registry_review", "capability_registry",
                     }
                     and verification_data.get("verification_passed") is True
                 ) or (

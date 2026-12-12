@@ -196,7 +196,14 @@ class VerificationAgent:
             f"Verified identity registry:\n{json.dumps(identity, ensure_ascii=False)}"
         )
         try:
-            result = self._intelligence.infer(prompt, self.MODEL_TASK)
+            if self._general_knowledge_model:
+                result = self._intelligence.infer(
+                    prompt,
+                    self.MODEL_TASK,
+                    model_override=self._general_knowledge_model,
+                )
+            else:
+                result = self._intelligence.infer(prompt, self.MODEL_TASK)
             assessment = self._parse_review(result.text)
         except (RuntimeError, ValueError, OSError, TimeoutError) as exc:
             return {
