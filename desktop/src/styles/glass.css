@@ -1597,7 +1597,8 @@ kbd {
 }
 
 .omnis-sleep-overlay {
-  background: radial-gradient(circle at 50% 45%, rgba(8, 12, 20, 0.94), #050505 78%);
+  background: radial-gradient(circle at 50% 46%, rgba(8, 13, 22, 0.96), #050505 74%);
+  backdrop-filter: blur(18px) saturate(1.1);
 }
 
 .omnis-core-inspector h4 {
@@ -2437,15 +2438,50 @@ kbd {
   justify-content: space-between;
 }
 
-/* Micro-boot Cyan Plasma Ignition Flare */
+/* Micro-boot Cyan Plasma Ignition Flare & Cinematic Optical Layers */
 .omnis-boot-flare {
   position: absolute;
-  width: 340px;
-  height: 340px;
+  width: 460px;
+  height: 460px;
   border-radius: 50%;
   pointer-events: none;
-  background: radial-gradient(circle, rgba(56, 232, 255, 0.42) 0%, rgba(236, 210, 137, 0.16) 45%, transparent 72%);
-  filter: blur(24px);
+  background: radial-gradient(
+    circle,
+    rgba(56, 232, 255, 0.44) 0%,
+    rgba(236, 210, 137, 0.2) 38%,
+    rgba(56, 232, 255, 0.06) 62%,
+    transparent 76%
+  );
+  filter: blur(28px);
+}
+
+.omnis-boot-grid-veil {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    radial-gradient(circle at 50% 46%, rgba(56, 232, 255, 0.09), transparent 48%),
+    linear-gradient(rgba(236, 210, 137, 0.032) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(236, 210, 137, 0.032) 1px, transparent 1px);
+  background-size: 100% 100%, 48px 48px, 48px 48px;
+  mask-image: radial-gradient(circle at 50% 46%, rgba(0, 0, 0, 0.95) 0%, rgba(0, 0, 0, 0.25) 48%, transparent 78%);
+}
+
+.omnis-boot-anamorphic {
+  position: absolute;
+  width: 680px;
+  height: 2px;
+  border-radius: 999px;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(56, 232, 255, 0.22) 22%,
+    rgba(232, 253, 255, 0.95) 50%,
+    rgba(236, 210, 137, 0.35) 76%,
+    transparent 100%
+  );
+  box-shadow: 0 0 24px rgba(56, 232, 255, 0.55), 0 0 60px rgba(236, 210, 137, 0.24);
 }
 
 /* ==========================================================================

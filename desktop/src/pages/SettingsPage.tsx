@@ -153,7 +153,7 @@ export function SettingsPage() {
                 <div>
                   <strong>Core Awakening Pace</strong>
                   <p className="muted" style={{ margin: "4px 0 0" }}>
-                    Piece-by-piece 4.2s cinematic Core assembly, crisp 1.5s pulse, or instant launch.
+                    Piece-by-piece 4.8s transistive Core awakening, crisp 1.8s pulse, or instant launch.
                   </p>
                 </div>
                 <select
@@ -163,8 +163,8 @@ export function SettingsPage() {
                   value={awakeningPace}
                   onChange={(e) => setAwakeningPace(e.target.value as AwakeningPace)}
                 >
-                  <option value="cinematic">Cinematic (4.2s)</option>
-                  <option value="crisp">Crisp (1.5s)</option>
+                  <option value="cinematic">Cinematic (4.8s)</option>
+                  <option value="crisp">Crisp (1.8s)</option>
                   <option value="instant">Instant</option>
                 </select>
               </div>

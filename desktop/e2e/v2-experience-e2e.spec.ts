@@ -204,6 +204,10 @@ test.describe("OMNIS v2 Living Intelligence OS — Every-Page & Every-Button E2E
     const startupOverlay = page.getByTestId("omnis-startup-overlay");
     await expect(startupOverlay).toBeVisible();
     await expect(startupOverlay).toHaveAttribute("data-mode", "micro");
+    await page.waitForTimeout(1500);
+    await page.screenshot({ path: join(SHOTS_DIR, "10a-awakening-ignition.png") });
+    await page.waitForTimeout(2100);
+    await page.screenshot({ path: join(SHOTS_DIR, "10b-awakening-online.png") });
     await page.keyboard.press("Escape");
     await expect(startupOverlay).toBeHidden();
 
@@ -218,6 +222,8 @@ test.describe("OMNIS v2 Living Intelligence OS — Every-Page & Every-Button E2E
     await page.getByRole("button", { name: /Preview Sleep Shutdown/i }).click();
     const sleepOverlay = page.getByTestId("omnis-sleep-overlay");
     await expect(sleepOverlay).toBeVisible();
+    await page.waitForTimeout(1250);
+    await page.screenshot({ path: join(SHOTS_DIR, "11-sleep-mid.png") });
     await page.keyboard.press("Escape");
     await expect(sleepOverlay).toBeHidden();
 

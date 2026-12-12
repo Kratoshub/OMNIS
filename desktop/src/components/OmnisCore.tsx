@@ -163,38 +163,94 @@ interface SharedCoreGeometries {
 let cachedGeometries: SharedCoreGeometries | null = null;
 
 /**
- * Build the heavy extruded 3D labyrinth geometries ONCE per session and share them
- * across every mount of Home / Settings / Boot so route navigation stays locked at 60fps.
+ * Exact full 360-degree closed brushed-gold ring matching the official OMNIS outer frame.
+ */
+function buildClosedRingGeometry(
+  innerR: number,
+  outerR: number,
+  depth: number,
+  segments = 96,
+): THREE.ExtrudeGeometry {
+  const shape = new THREE.Shape();
+  shape.absarc(0, 0, outerR, 0, Math.PI * 2, false);
+  const hole = new THREE.Path();
+  hole.absarc(0, 0, innerR, 0, Math.PI * 2, true);
+  shape.holes.push(hole);
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth,
+    bevelEnabled: true,
+    bevelThickness: 0.024,
+    bevelSize: 0.02,
+    bevelSegments: 3,
+    curveSegments: segments,
+  });
+  geo.translate(0, 0, -depth / 2);
+  return geo;
+}
+
+/** Semicircular rounded pill endcap for the top middle-ring tips */
+function buildRoundCapGeometry(
+  radius: number,
+  angle: number,
+  halfW: number,
+  depth: number,
+): THREE.ExtrudeGeometry {
+  const cx = Math.cos(angle) * radius;
+  const cy = Math.sin(angle) * radius;
+  const shape = new THREE.Shape();
+  shape.absarc(cx, cy, halfW, 0, Math.PI * 2, false);
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth,
+    bevelEnabled: true,
+    bevelThickness: 0.024,
+    bevelSize: 0.018,
+    bevelSegments: 3,
+    curveSegments: 20,
+  });
+  geo.translate(0, 0, -depth / 2);
+  return geo;
+}
+
+/**
+ * Build the heavy extruded 3D labyrinth geometries ONCE per session matching the exact
+ * official OMNIS emblem:
+ *   1. Unbroken 360-degree closed outer gold ring
+ *   2. Middle ring (split at 12 o'clock with rounded tips) connected via bottom U-turns
+ *      to the continuous upper-arch inner ring cradling the electric-cyan plasma orb.
  */
 function getSharedCoreGeometries(): SharedCoreGeometries {
   if (cachedGeometries) return cachedGeometries;
 
-  const coreGeo = new THREE.SphereGeometry(0.62, 36, 36);
-  const haloGeo = new THREE.PlaneGeometry(2.45, 2.45);
+  const coreGeo = new THREE.SphereGeometry(0.55, 36, 36);
+  const haloGeo = new THREE.PlaneGeometry(2.3, 2.3);
 
-  const halfW = 0.068;
+  const halfW = 0.064;
   const depth = 0.14;
-  const gapBottom = 0.24;
-  const gapTop = 0.18;
-  const rOuter = 1.46;
+  const gapBottom = 0.384; // 22 deg — crisp bottom keyhole channel matching official brand sheet
+  const gapTop = 0.275; // ~15.8 deg — top middle-ring opening
+  const rOuter = 1.48;
   const rMid = 1.18;
-  const rInner = 0.90;
+  const rInner = 0.88;
+
+  const aBottomRight = -Math.PI / 2 + gapBottom;
+  const aBottomLeft = Math.PI * 1.5 - gapBottom;
+  const aTopRight = Math.PI / 2 - gapTop;
+  const aTopLeft = Math.PI / 2 + gapTop;
 
   const labyrinthGeos = [
-    buildArcRibbonGeometry(
-      rOuter - halfW, rOuter + halfW, -Math.PI / 2 + gapBottom, Math.PI * 1.5 - gapBottom, depth,
-    ),
-    buildArcRibbonGeometry(
-      rMid - halfW, rMid + halfW, -Math.PI / 2 + gapBottom, Math.PI / 2 - gapTop, depth,
-    ),
-    buildArcRibbonGeometry(
-      rMid - halfW, rMid + halfW, Math.PI / 2 + gapTop, Math.PI * 1.5 - gapBottom, depth,
-    ),
-    buildArcRibbonGeometry(
-      rInner - halfW, rInner + halfW, -Math.PI / 2 + gapBottom + 0.12, Math.PI * 1.5 - gapBottom - 0.12, depth,
-    ),
-    buildUTurnBridge(rMid, rOuter, -Math.PI / 2 + gapBottom, halfW, depth, -1),
-    buildUTurnBridge(rMid, rOuter, Math.PI * 1.5 - gapBottom, halfW, depth, 1),
+    // 1. Unbroken 360-degree closed outer gold frame
+    buildClosedRingGeometry(rOuter - halfW, rOuter + halfW, depth),
+    // 2. Middle ring right & left arcs (open at 12 o'clock with smooth rounded endcaps)
+    buildArcRibbonGeometry(rMid - halfW, rMid + halfW, aBottomRight, aTopRight, depth),
+    buildArcRibbonGeometry(rMid - halfW, rMid + halfW, aTopLeft, aBottomLeft, depth),
+    buildRoundCapGeometry(rMid, aTopRight, halfW, depth),
+    buildRoundCapGeometry(rMid, aTopLeft, halfW, depth),
+    // 3. Continuous inner ring arch over 12 o'clock cradling the plasma sphere
+    buildArcRibbonGeometry(rInner - halfW, rInner + halfW, aBottomRight, aBottomLeft, depth, 72),
+    // 4. Bottom U-turn bridges connecting INNER <-> MIDDLE (NOT outer!)
+    buildUTurnBridge(rInner, rMid, aBottomRight, halfW, depth, -1),
+    buildUTurnBridge(rInner, rMid, aBottomLeft, halfW, depth, 1),
   ];
 
   const orbitGeo = new THREE.TorusGeometry(1.78, 0.011, 10, 96);
@@ -636,12 +692,12 @@ export function OmnisCore({
           : Math.sin(elapsed * 0.55) * 0.018;
         celestialGroup.rotation.z -= dt * 0.14 * speed;
 
-        // Nano-Banana Kinetic Thinking Energy Arc + Outward Intelligence Wave Ripple
-        const energyActive = heavyLoad || cur === "MEMORY_RETRIEVAL";
-        const targetEnergyOpacity = energyActive ? 0.85 : cur === "AWAITING_APPROVAL" ? 0.42 : 0;
+        // Nano-Banana Kinetic Thinking Energy Arc (ONLY visible during active thinking/streaming/building!)
+        const energyActive = heavyLoad;
+        const targetEnergyOpacity = energyActive ? 0.82 : cur === "MEMORY_RETRIEVAL" ? 0.55 : 0;
         energyArcMat.opacity += (targetEnergyOpacity - energyArcMat.opacity) * 0.14;
         energyArcMat.color.lerp(
-          new THREE.Color(cur === "MEMORY_RETRIEVAL" || cur === "AWAITING_APPROVAL" ? 0xf5d67b : 0x62f0ff),
+          new THREE.Color(cur === "MEMORY_RETRIEVAL" ? 0xf5d67b : 0x62f0ff),
           0.1,
         );
         energyArcMesh.rotation.z -= dt * (heavyLoad ? 3.2 : 1.15);
@@ -806,49 +862,62 @@ export function OmnisCore({
             />
           )}
 
-          {/* True-to-Logo 3-Track Continuous Brushed-Gold OMNIS Labyrinth */}
+          {/* Exact Official OMNIS Emblem: Closed 360° Outer Ring + Continuous Middle↔Inner U-Turn Labyrinth */}
           <g className="omnis-core-labyrinth" fill="none" stroke={`url(#omnisGold-${uid})`} strokeLinecap="round" strokeLinejoin="round">
-            <path
-              d="M 84 171 A 73 73 0 1 1 116 171 C 110 162 110 156 116 153 A 57 57 0 0 0 108 44 M 92 44 A 57 57 0 0 0 84 153 C 90 156 90 162 84 171"
-              strokeWidth={showCompactDetail ? "8.2" : "6.6"}
+            {/* Unbroken 360-degree outer gold circle */}
+            <circle
+              cx="100"
+              cy="100"
+              r="76"
+              strokeWidth={showCompactDetail ? "8.2" : "6.8"}
             />
+            {/* Continuous Middle (top-gapped) <-> Inner (top-arched) U-turn path */}
             <path
-              d="M 85 139 A 42 42 0 1 1 115 139"
-              strokeWidth={showCompactDetail ? "7.8" : "6.2"}
+              d="M 83.5 42.3 A 60 60 0 0 0 77.5 155.6 A 9 9 0 0 0 84.3 138.9 A 42 42 0 1 1 115.7 138.9 A 9 9 0 0 0 122.5 155.6 A 60 60 0 0 0 116.5 42.3"
+              strokeWidth={showCompactDetail ? "8.0" : "6.6"}
             />
           </g>
 
-          {/* Living Electric-Cyan Plasma Orb with Rotating Plasma Filaments */}
+          {/* Living Electric-Cyan Plasma Orb with Ethereal Swirling Plasma Filaments */}
           <g className="omnis-core-plasma-layer" style={{ transformOrigin: "100px 100px" }}>
-            <circle cx="100" cy="100" r="36" fill={`url(#omnisPlasma-${uid})`} />
+            <circle cx="100" cy="100" r="35" fill={`url(#omnisPlasma-${uid})`} />
             <circle
               cx="100"
               cy="100"
               r="24"
               fill={`url(#omnisOrbFill-${uid})`}
               stroke={meta.accent}
-              strokeWidth="1.4"
-              strokeOpacity="0.88"
+              strokeWidth="1.35"
+              strokeOpacity="0.9"
             />
             <g className="omnis-core-plasma-arcs" style={{ transformOrigin: "100px 100px" }}>
               <path
-                d="M 83 96 C 91 84, 108 86, 116 101"
+                d="M 82 97 C 90 83, 108 82, 118 95"
                 fill="none"
-                stroke="#d6fbff"
-                strokeWidth="2"
+                stroke="#e0fdff"
+                strokeWidth="1.7"
                 strokeLinecap="round"
                 strokeOpacity="0.82"
               />
               <path
-                d="M 86 109 C 96 118, 111 112, 115 98"
+                d="M 84 108 C 94 119, 110 116, 117 103"
                 fill="none"
                 stroke={meta.accent}
-                strokeWidth="1.8"
+                strokeWidth="1.5"
                 strokeLinecap="round"
-                strokeOpacity="0.9"
+                strokeOpacity="0.86"
+              />
+              <path
+                d="M 90 90 C 98 101, 104 99, 112 111"
+                fill="none"
+                stroke="#ffffff"
+                strokeWidth="1.2"
+                strokeLinecap="round"
+                strokeOpacity="0.58"
               />
             </g>
-            <ellipse cx="93" cy="91" rx="7" ry="4" transform="rotate(-24 93 91)" fill="#ffffff" fillOpacity="0.58" />
+            <circle cx="100" cy="100" r="7.5" fill="#ffffff" fillOpacity="0.28" />
+            <ellipse cx="92" cy="90" rx="6.5" ry="3.5" transform="rotate(-26 92 90)" fill="#ffffff" fillOpacity="0.56" />
           </g>
         </svg>
       </div>

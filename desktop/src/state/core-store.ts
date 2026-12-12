@@ -340,7 +340,7 @@ export const useCoreStore = create<CoreStoreState>((set, get) => ({
       sleepDoneCallback = undefined;
       set({ sleepShuttingDown: false });
       cb?.();
-    }, 1400);
+    }, 3200);
   },
 
   cancelSleepShutdown: () => {
