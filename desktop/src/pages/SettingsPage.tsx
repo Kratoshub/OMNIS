@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { api, type Json } from "../api/client";
 import { OmnisCore } from "../components/OmnisCore";
 import {
+  type AwakeningPace,
   type GraphicsTier,
   type ThemeMode,
   type WorkspaceMode,
@@ -26,7 +27,11 @@ export function SettingsPage() {
   const setWorkspaceMode = useCoreStore((s) => s.setWorkspaceMode);
   const alwaysPlayIntro = useCoreStore((s) => s.alwaysPlayIntro);
   const setAlwaysPlayIntro = useCoreStore((s) => s.setAlwaysPlayIntro);
+  const awakeningPace = useCoreStore((s) => s.awakeningPace);
+  const setAwakeningPace = useCoreStore((s) => s.setAwakeningPace);
   const replayIntro = useCoreStore((s) => s.replayIntro);
+  const replayAwakening = useCoreStore((s) => s.replayAwakening);
+  const startSleepShutdown = useCoreStore((s) => s.startSleepShutdown);
 
   useEffect(() => {
     if (tab === "google") {
@@ -144,11 +149,30 @@ export function SettingsPage() {
             </div>
 
             <div style={{ borderTop: "1px solid var(--border)", paddingTop: 14 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 12 }}>
+                <div>
+                  <strong>Core Awakening Pace</strong>
+                  <p className="muted" style={{ margin: "4px 0 0" }}>
+                    Piece-by-piece 4.2s cinematic Core assembly, crisp 1.5s pulse, or instant launch.
+                  </p>
+                </div>
+                <select
+                  className="glass-select"
+                  style={{ width: 170 }}
+                  aria-label="Core awakening pace"
+                  value={awakeningPace}
+                  onChange={(e) => setAwakeningPace(e.target.value as AwakeningPace)}
+                >
+                  <option value="cinematic">Cinematic (4.2s)</option>
+                  <option value="crisp">Crisp (1.5s)</option>
+                  <option value="instant">Instant</option>
+                </select>
+              </div>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
                 <div>
-                  <strong>Startup Cinematic Intro</strong>
+                  <strong>First-Launch Video Intro</strong>
                   <p className="muted" style={{ margin: "4px 0 0" }}>
-                    Default: Full video on first launch, crisp 1.4s micro-boot afterwards.
+                    Plays OMNIS_INTRO.mp4 on first install; Awakening runs on subsequent launches.
                   </p>
                 </div>
                 <label style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 12 }}>
@@ -160,9 +184,17 @@ export function SettingsPage() {
                   Always play full video
                 </label>
               </div>
-              <button type="button" className="btn-glass" style={{ marginTop: 12 }} onClick={replayIntro}>
-                ▶ Replay Cinematic Intro Now
-              </button>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
+                <button type="button" className="btn-glass" onClick={replayAwakening}>
+                  ✦ Preview Core Awakening
+                </button>
+                <button type="button" className="btn-glass" onClick={replayIntro}>
+                  ▶ Replay Cinematic Intro
+                </button>
+                <button type="button" className="btn-glass" onClick={() => startSleepShutdown()}>
+                  ☾ Preview Sleep Shutdown
+                </button>
+              </div>
             </div>
           </section>
 

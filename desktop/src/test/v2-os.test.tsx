@@ -100,9 +100,12 @@ describe("OMNIS v2 Obsidian Glass OS", () => {
       expect(screen.queryByTestId("home-project-brain-mini")).not.toBeInTheDocument();
     });
 
-    // Open Core Intelligence Status Popover
+    // Open Core Intelligence Control Center Popover
     fireEvent.click(screen.getByTestId("omnis-core-hero"));
-    expect(screen.getByRole("dialog", { name: /OMNIS Intelligence Status/i })).toBeInTheDocument();
+    expect(screen.getByTestId("omnis-intelligence-control-center")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Local" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Hybrid" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Online" })).toBeInTheDocument();
 
     // Open Ctrl+K Command Palette
     fireEvent.keyDown(window, { key: "k", ctrlKey: true });
@@ -143,6 +146,15 @@ describe("OMNIS v2 Obsidian Glass OS", () => {
     fireEvent.change(select, { target: { value: "lite" } });
     expect(useCoreStore.getState().graphicsTier).toBe("lite");
     expect(document.documentElement.getAttribute("data-graphics")).toBe("lite");
+
+    const paceSelect = screen.getByLabelText("Core awakening pace");
+    fireEvent.change(paceSelect, { target: { value: "crisp" } });
+    expect(useCoreStore.getState().awakeningPace).toBe("crisp");
+
+    // Preview Sleep Shutdown wind-down cleanly
+    fireEvent.click(screen.getByRole("button", { name: /Preview Sleep Shutdown/i }));
+    expect(screen.getByTestId("omnis-sleep-overlay")).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Escape" });
 
     // Inspect Plugins tab (OmniRoute, Ponytail & OS Device Automation slots)
     fireEvent.click(screen.getByRole("tab", { name: /Plugins & Automation/i }));

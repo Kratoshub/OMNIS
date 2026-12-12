@@ -178,7 +178,16 @@ export function HomePage() {
       navigate("/workspace");
       return;
     }
-    navigate(`/workspace?ask=${encodeURIComponent(q)}&send=1`);
+    setPrompt("");
+    // Send directly through the unified conversation pipeline so the reply streams immediately without double-Enter or race resets
+    void (async () => {
+      const store = useAppStore.getState();
+      if (!store.activeConversationId && !store.busy) {
+        await store.initializeConversations();
+      }
+      await useAppStore.getState().sendMessage(q, []);
+    })();
+    navigate("/workspace");
   };
 
   return (

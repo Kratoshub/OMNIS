@@ -44,7 +44,6 @@ export function WorkspacePage() {
   const navigate = useNavigate();
   const [input, setInput] = useState("");
   const [search, setSearch] = useState("");
-  const [showThreads, setShowThreads] = useState(true);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [attachError, setAttachError] = useState("");
   const [builderGraph, setBuilderGraph] = useState<Json | null>(null);
@@ -81,6 +80,11 @@ export function WorkspacePage() {
   const toggleProjectBrain = useCoreStore((s) => s.toggleProjectBrain);
   const telemetry = useCoreStore((s) => s.telemetry);
   const workspaceMode = useCoreStore((s) => s.workspaceMode);
+  const [showThreads, setShowThreads] = useState(() => workspaceMode !== "focus");
+
+  useEffect(() => {
+    setShowThreads(workspaceMode !== "focus");
+  }, [workspaceMode]);
 
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? projects[0] ?? null;
 
@@ -191,8 +195,8 @@ export function WorkspacePage() {
 
   return (
     <div className="omnis-workspace-layout">
-      {/* Collapsible Smoked-Glass Conversation Rail */}
-      {showThreads && workspaceMode !== "focus" && (
+      {/* Collapsible Smoked-Glass Conversation Rail (respects Focus default AND always toggles via ☰) */}
+      {showThreads && (
         <aside className="glass-panel omnis-threads-pane" aria-label="Conversations">
           <div style={{ display: "flex", gap: 6 }}>
             <button
@@ -261,9 +265,20 @@ export function WorkspacePage() {
               style={{ padding: "5px 9px" }}
               onClick={() => setShowThreads((v) => !v)}
               title="Toggle session rail"
+              aria-label="Toggle session rail"
             >
               ☰
             </button>
+            {!showThreads && (
+              <button
+                type="button"
+                className="btn-glass"
+                style={{ padding: "5px 10px", fontSize: 11.5 }}
+                onClick={() => void createConversation()}
+              >
+                + New Session
+              </button>
+            )}
             <div>
               <strong style={{ fontSize: 14 }}>Universal AI Workspace</strong>
               <div className="muted" style={{ fontSize: 11 }}>
@@ -373,9 +388,37 @@ export function WorkspacePage() {
           </div>
         </div>
 
-        {/* Floating Bottom Smoked-Glass Composer */}
+        {/* Live Intelligence Context Ribbon — connects Chat directly into Project Brain, Memory, Workflow & Model */}
         <form className="omnis-chat-composer-wrap" onSubmit={(e) => void handleSend(e)}>
           <div className="omnis-chat-composer-inner">
+            <div className="omnis-chat-context-ribbon" data-testid="chat-intelligence-ribbon" aria-label="Active intelligence context">
+              <button
+                type="button"
+                className="omnis-ctx-chip"
+                onClick={() => toggleProjectBrain(true)}
+                title="Inspect active workspace in Project Brain"
+              >
+                <span className="live-dot gold" />
+                <span>Project: <strong>{activeProject ? activeProject.name : "General"}</strong></span>
+              </button>
+              <Link to="/memory" className="omnis-ctx-chip" title="Inspect Second Brain memories">
+                <span className="live-dot cyan" />
+                <span><strong>{memories.length}</strong> Memories</span>
+              </Link>
+              <Link to="/workflows" className="omnis-ctx-chip" title="Open Workflow Studio">
+                <span>⚡ {telemetry.runningWorkflows > 0 ? `${telemetry.runningWorkflows} Running` : "Studio Ready"}</span>
+              </Link>
+              <Link to="/models" className="omnis-ctx-chip mono" title="Switch Local or Hybrid AI model">
+                <span className={`live-dot ${telemetry.ollamaReachable ? "emerald" : "amber"}`} />
+                <span>{telemetry.activeModel || "Local Ollama"}</span>
+              </Link>
+              {selectedFiles.length > 0 && (
+                <span className="omnis-ctx-chip">
+                  📎 <strong>{selectedFiles.length}</strong> file(s) staged
+                </span>
+              )}
+            </div>
+
             {buildIntentDetected && (
               <div
                 style={{

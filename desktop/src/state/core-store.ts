@@ -15,6 +15,7 @@ export type ThemeMode = "obsidian" | "alabaster";
 export type GraphicsTier = "auto" | "webgl" | "lite";
 export type WorkspaceMode = "focus" | "builder" | "research";
 export type ConnectivityMode = "local" | "hybrid" | "online";
+export type AwakeningPace = "cinematic" | "crisp" | "instant";
 
 export const CORE_STATE_META: Record<
   CoreState,
@@ -109,6 +110,11 @@ const initialMode = (["focus", "builder", "research"].includes(readStorage("omni
   ? readStorage("omnis.v2.mode", "focus")
   : "focus") as WorkspaceMode;
 const initialAlwaysIntro = readStorage("omnis.v2.always_intro", "0") === "1";
+const initialAwakeningPace = (
+  ["cinematic", "crisp", "instant"].includes(readStorage("omnis.v2.awakening_pace", "cinematic"))
+    ? readStorage("omnis.v2.awakening_pace", "cinematic")
+    : "cinematic"
+) as AwakeningPace;
 
 applyVisualAttributes(initialTheme, initialGraphics, "IDLE");
 
@@ -140,7 +146,10 @@ interface CoreStoreState {
   coreInspectorOpen: boolean;
   commandPaletteOpen: boolean;
   alwaysPlayIntro: boolean;
+  awakeningPace: AwakeningPace;
   replayIntroNonce: number;
+  replayAwakeningNonce: number;
+  sleepShuttingDown: boolean;
   telemetry: RuntimeTelemetry;
   latestActivity: { title: string; timestamp: string; category: string } | null;
 
@@ -155,13 +164,19 @@ interface CoreStoreState {
   toggleCoreInspector: (open?: boolean) => void;
   toggleCommandPalette: (open?: boolean) => void;
   setAlwaysPlayIntro: (enabled: boolean) => void;
+  setAwakeningPace: (pace: AwakeningPace) => void;
   replayIntro: () => void;
+  replayAwakening: () => void;
+  startSleepShutdown: (onComplete?: () => void) => void;
+  cancelSleepShutdown: () => void;
   patchTelemetry: (patch: Partial<RuntimeTelemetry>) => void;
   setLatestActivity: (item: { title: string; timestamp: string; category: string } | null) => void;
 }
 
 let typingResetTimer: number | undefined;
 let transientResetTimer: number | undefined;
+let sleepShutdownTimer: number | undefined;
+let sleepDoneCallback: (() => void) | undefined;
 
 export const useCoreStore = create<CoreStoreState>((set, get) => ({
   coreState: "IDLE",
@@ -176,7 +191,10 @@ export const useCoreStore = create<CoreStoreState>((set, get) => ({
   coreInspectorOpen: false,
   commandPaletteOpen: false,
   alwaysPlayIntro: initialAlwaysIntro,
+  awakeningPace: initialAwakeningPace,
   replayIntroNonce: 0,
+  replayAwakeningNonce: 0,
+  sleepShuttingDown: false,
   telemetry: {
     ownerName: readStorage("omnis.owner_name", ""),
     ollamaReachable: false,
@@ -292,8 +310,43 @@ export const useCoreStore = create<CoreStoreState>((set, get) => ({
     set({ alwaysPlayIntro });
   },
 
+  setAwakeningPace: (awakeningPace) => {
+    writeStorage("omnis.v2.awakening_pace", awakeningPace);
+    set({ awakeningPace });
+  },
+
   replayIntro: () => {
     set((prev) => ({ replayIntroNonce: prev.replayIntroNonce + 1 }));
+  },
+
+  replayAwakening: () => {
+    set((prev) => ({ replayAwakeningNonce: prev.replayAwakeningNonce + 1 }));
+  },
+
+  startSleepShutdown: (onComplete) => {
+    if (get().sleepShuttingDown) {
+      // Second click closes immediately — never trap the user
+      if (sleepShutdownTimer !== undefined) window.clearTimeout(sleepShutdownTimer);
+      const cb = sleepDoneCallback ?? onComplete;
+      sleepDoneCallback = undefined;
+      set({ sleepShuttingDown: false });
+      cb?.();
+      return;
+    }
+    sleepDoneCallback = onComplete;
+    set({ sleepShuttingDown: true });
+    sleepShutdownTimer = window.setTimeout(() => {
+      const cb = sleepDoneCallback;
+      sleepDoneCallback = undefined;
+      set({ sleepShuttingDown: false });
+      cb?.();
+    }, 1400);
+  },
+
+  cancelSleepShutdown: () => {
+    if (sleepShutdownTimer !== undefined) window.clearTimeout(sleepShutdownTimer);
+    sleepDoneCallback = undefined;
+    set({ sleepShuttingDown: false });
   },
 
   patchTelemetry: (patch) => {

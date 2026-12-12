@@ -185,11 +185,14 @@ export const useAppStore = create<AppState>((set, get) => ({
       const conversations = await api.listConversations();
       set({ conversations });
       void get().refreshMemorySuggestions();
-      const savedId = storedActiveConversationId();
+      // Never interrupt or overwrite an actively streaming conversation (e.g., handed off from Home Composer)
+      if (get().busy) return;
+      const savedId = get().activeConversationId ?? storedActiveConversationId();
       const selected = conversations.find((item) => item.id === savedId)
         ?? conversations.find((item) => !item.archived)
         ?? conversations[0];
       if (selected) {
+        if (get().activeConversationId === selected.id && get().messages.length > 0) return;
         await get().selectConversation(selected.id);
         return;
       }

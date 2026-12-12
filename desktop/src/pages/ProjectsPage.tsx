@@ -1,15 +1,19 @@
 import { FormEvent, useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { api, getApiBaseUrl, type Json } from "../api/client";
+import { Link, useNavigate } from "react-router-dom";
+import { api, getApiBaseUrl, type Json, type RepairHistory } from "../api/client";
 import { ProjectConstellation } from "../components/ProjectConstellation";
 import { useAppStore } from "../state/app-store";
 import { useCoreStore } from "../state/core-store";
+
+type BrainLens = "overview" | "architecture" | "graph" | "memory" | "risks";
 
 export function ProjectsPage() {
   const navigate = useNavigate();
   const {
     projects,
     memories,
+    tasks,
+    approvals,
     activeProjectId,
     setActiveProject,
     addProjectToState,
@@ -21,10 +25,16 @@ export function ProjectsPage() {
   const selectedId = activeProjectId ?? projects[0]?.id ?? null;
   const activeProject = projects.find((p) => p.id === selectedId);
 
+  const [lens, setLens] = useState<BrainLens>("overview");
   const [newName, setNewName] = useState("");
   const [newPath, setNewPath] = useState("");
+  const [decisionNote, setDecisionNote] = useState("");
+  const [graphFilter, setGraphFilter] = useState("");
   const [arch, setArch] = useState<Json | null>(null);
   const [graph, setGraph] = useState<Json | null>(null);
+  const [summary, setSummary] = useState<Json | null>(null);
+  const [symbols, setSymbols] = useState<Json[]>([]);
+  const [repairHistory, setRepairHistory] = useState<RepairHistory | null>(null);
   const [liveStatus, setLiveStatus] = useState<Json | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -33,6 +43,9 @@ export function ProjectsPage() {
     if (!selectedId) {
       setArch(null);
       setGraph(null);
+      setSummary(null);
+      setSymbols([]);
+      setRepairHistory(null);
       setLiveStatus(null);
       return;
     }
@@ -40,11 +53,17 @@ export function ProjectsPage() {
     void Promise.allSettled([
       api.projectArchitecture?.(selectedId),
       api.projectGraph?.(selectedId),
+      api.projectSummary?.(selectedId),
+      api.projectSymbols?.(selectedId),
+      api.repairHistory?.(selectedId),
       api.liveAppStatus?.(selectedId),
-    ]).then(([a, g, l]) => {
+    ]).then(([a, g, s, sym, rep, l]) => {
       if (!active) return;
       setArch(a.status === "fulfilled" ? (a.value ?? null) : null);
       setGraph(g.status === "fulfilled" ? (g.value ?? null) : null);
+      setSummary(s.status === "fulfilled" ? (s.value ?? null) : null);
+      setSymbols(sym.status === "fulfilled" && Array.isArray(sym.value) ? sym.value.slice(0, 24) : []);
+      setRepairHistory(rep.status === "fulfilled" ? (rep.value ?? null) : null);
       setLiveStatus(l.status === "fulfilled" ? (l.value ?? null) : null);
     });
     return () => {
@@ -76,19 +95,40 @@ export function ProjectsPage() {
   const handleAnalyze = async () => {
     if (!selectedId || busy) return;
     setBusy(true);
-    setCoreState("MEMORY_RETRIEVAL", "Indexing repository AST & dependency graph...");
+    setCoreState("MEMORY_RETRIEVAL", "Indexing repository AST, dependencies & knowledge graph...");
     try {
       const res = await api.analyzeProject(selectedId);
       setArch(res);
-      const g = await api.projectGraph?.(selectedId).catch(() => null);
-      if (g) setGraph(g);
-      setNotice("Repository architecture & dependency graph updated.");
+      const [g, s, sym] = await Promise.allSettled([
+        api.projectGraph?.(selectedId),
+        api.projectSummary?.(selectedId),
+        api.projectSymbols?.(selectedId),
+      ]);
+      if (g.status === "fulfilled" && g.value) setGraph(g.value);
+      if (s.status === "fulfilled" && s.value) setSummary(s.value);
+      if (sym.status === "fulfilled" && Array.isArray(sym.value)) setSymbols(sym.value.slice(0, 24));
+      setNotice("Repository architecture, symbols & knowledge graph synchronized.");
       setCoreState("SUCCESS", "Repository indexed.");
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "Analysis failed.");
       setCoreState("ERROR", "Analysis failed.");
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleRecordDecision = async (e: FormEvent) => {
+    e.preventDefault();
+    const text = decisionNote.trim();
+    if (!text || !selectedId) return;
+    try {
+      await api.createMemory(text, selectedId);
+      setDecisionNote("");
+      setNotice("Architectural decision anchored in Project Brain memory.");
+      setCoreState("SUCCESS", "Decision recorded.");
+      await refresh();
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Could not record decision.");
     }
   };
 
@@ -124,20 +164,46 @@ export function ProjectsPage() {
     }
   };
 
-  const nodes = Array.isArray(graph?.nodes) ? (graph.nodes as Record<string, unknown>[]).slice(0, 12) : [];
+  const rawNodes = Array.isArray(graph?.nodes) ? (graph.nodes as Record<string, unknown>[]) : [];
+  const rawEdges = Array.isArray(graph?.edges) ? (graph.edges as Record<string, unknown>[]) : [];
+  const graphSummary = (graph?.summary ?? {}) as Record<string, number>;
+  const filteredNodes = rawNodes
+    .filter((n) => !graphFilter.trim() || String(n.label ?? n.path ?? n.name ?? "").toLowerCase().includes(graphFilter.toLowerCase()))
+    .slice(0, 24);
   const langs = Array.isArray(arch?.languages) ? arch.languages.map(String) : [];
   const frameworks = Array.isArray(arch?.frameworks) ? arch.frameworks.map(String) : [];
-  const deps = Array.isArray(arch?.dependencies) ? arch.dependencies.map(String).slice(0, 16) : [];
+  const entryPoints = Array.isArray(arch?.entry_points) ? arch.entry_points.map(String) : [];
+  const deps = Array.isArray(arch?.dependencies) ? arch.dependencies.map(String).slice(0, 24) : [];
   const running = Boolean(liveStatus?.running);
+  const summaryText = String(summary?.summary ?? summary?.overview ?? "");
+
+  const projectMemories = memories.filter((m) => {
+    const content = (m.content ?? "").trim();
+    if (!content) return false;
+    if (content.startsWith("INSUFFICIENT EVIDENCE:") || content.startsWith("Welcome back. Morning Briefing:")) {
+      return false;
+    }
+    return !selectedId || m.scope !== "project" || String((m as unknown as Record<string, unknown>).project_id ?? "") === selectedId || content.toLowerCase().includes((activeProject?.name ?? "").toLowerCase());
+  });
+
+  const openTasks = tasks.filter((t) => String(t.status ?? "") !== "completed");
+  const repairRatePct =
+    repairHistory && typeof repairHistory.success_rate === "number"
+      ? Math.round(repairHistory.success_rate * 100)
+      : null;
+  const repairRecords = Array.isArray(repairHistory?.records) ? repairHistory.records : [];
 
   return (
     <div className="omnis-page-container">
       <header className="omnis-page-header">
         <div>
-          <p className="eyebrow">FIRST-CLASS PROJECT INTELLIGENCE · WORKSPACES &amp; ARCHITECTURE</p>
+          <p className="eyebrow">FIRST-CLASS PROJECT INTELLIGENCE · ECOSYSTEM &amp; ARCHITECTURE</p>
           <h1>Project Brain</h1>
         </div>
-        <span className="badge badge-gold">{projects.length} Registered Workspaces</span>
+        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <span className="badge badge-gold">{projects.length} Workspaces</span>
+          <span className="badge badge-cyan">{rawNodes.length} Graph Nodes</span>
+        </div>
       </header>
 
       <div className="omnis-two-col">
@@ -191,21 +257,21 @@ export function ProjectsPage() {
           </div>
         </section>
 
-        {/* Right: Deep Project Intelligence Studio */}
+        {/* Right: Deep Project Intelligence Ecosystem */}
         <section className="glass-panel glass-panel-gold" style={{ padding: 22 }}>
           {!activeProject ? (
             <div style={{ textAlign: "center", padding: "48px 16px" }}>
               <p className="eyebrow">PROJECT BRAIN</p>
               <h3>Select or import a repository</h3>
               <p className="muted">
-                Inspect architecture layers, dependencies, interactive knowledge graph nodes, and live app previews.
+                Inspect project health, architecture, dependencies, knowledge graph relationships, decisions, risks, and timeline.
               </p>
             </div>
           ) : (
             <div style={{ display: "grid", gap: 16 }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
                 <div>
-                  <p className="eyebrow">ACTIVE WORKSPACE</p>
+                  <p className="eyebrow">ACTIVE PROJECT INTELLIGENCE</p>
                   <h2 style={{ margin: "0 0 4px", fontSize: 22 }}>{activeProject.name}</h2>
                   {activeProject.path && <span className="muted mono">{activeProject.path}</span>}
                 </div>
@@ -213,15 +279,11 @@ export function ProjectsPage() {
                   <button type="button" className="btn-gold" disabled={busy} onClick={() => void handleAnalyze()}>
                     {busy ? "Analyzing…" : "↻ Analyze Architecture"}
                   </button>
-                  <button
-                    type="button"
-                    className="btn-glass"
-                    onClick={() => void handleRunner(!running)}
-                  >
+                  <button type="button" className="btn-glass" onClick={() => void handleRunner(!running)}>
                     {running ? "■ Stop Live App" : "▶ Launch Live App"}
                   </button>
                   <button type="button" className="btn-glass" onClick={() => navigate("/workspace")}>
-                    Open in Workspace
+                    Open in Chat
                   </button>
                   <button
                     type="button"
@@ -235,78 +297,309 @@ export function ProjectsPage() {
 
               {notice && <p style={{ margin: 0, fontSize: 12, color: "var(--gold-bright)" }}>{notice}</p>}
 
-              <div className="omnis-grid-2">
-                <div className="omnis-brain-section">
-                  <header><span>Languages &amp; Frameworks</span><b>{langs.length + frameworks.length}</b></header>
-                  <div className="omnis-chip-row">
-                    {[...langs, ...frameworks].length > 0
-                      ? [...langs, ...frameworks].map((item) => <span key={item} className="badge badge-cyan">{item}</span>)
-                      : <span className="muted">Run Analyze Architecture to detect stack.</span>}
-                  </div>
-                </div>
-                <div className="omnis-brain-section">
-                  <header><span>Dependencies</span><b>{deps.length}</b></header>
-                  <div className="omnis-chip-row">
-                    {deps.length > 0
-                      ? deps.map((d) => <span key={d} className="omnis-chip mono">{d}</span>)
-                      : <span className="muted">No indexed dependencies yet.</span>}
-                  </div>
-                </div>
+              {/* Ecosystem Intelligence Lenses */}
+              <div className="omnis-tabs" style={{ marginBottom: 0 }} role="tablist" aria-label="Project Brain intelligence lenses">
+                {(
+                  [
+                    ["overview", "Health & Constellation"],
+                    ["architecture", "Architecture & Deps"],
+                    ["graph", `Knowledge Graph (${rawNodes.length})`],
+                    ["memory", `Decisions & Memory (${projectMemories.length})`],
+                    ["risks", `Risks, Debt & Timeline`],
+                  ] as Array<[BrainLens, string]>
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    role="tab"
+                    aria-selected={lens === id}
+                    className={`omnis-tab ${lens === id ? "active" : ""}`}
+                    onClick={() => setLens(id)}
+                  >
+                    {label}
+                  </button>
+                ))}
               </div>
 
-              {/* Interactive Luminous Project Brain Constellation */}
-              <div className="omnis-brain-section">
-                <header>
-                  <span>Project Brain Neural Constellation</span>
-                  <b>{nodes.length} indexed nodes</b>
-                </header>
-                <ProjectConstellation
-                  projectName={activeProject.name ?? "Workspace"}
-                  graph={graph}
-                  architecture={arch}
-                  memoryCount={memories.length}
-                />
-              </div>
+              {/* Lens 1: Project Health, Repository Understanding & Neural Constellation */}
+              {lens === "overview" && (
+                <div style={{ display: "grid", gap: 14 }}>
+                  <div className="omnis-grid-4">
+                    <div className="omnis-brain-section">
+                      <header><span>Live Runner</span><b>{running ? "ON" : "IDLE"}</b></header>
+                      <strong style={{ fontSize: 13, color: running ? "var(--emerald)" : "var(--text-secondary)" }}>
+                        {running ? "Active & Serving" : "Ready to Launch"}
+                      </strong>
+                    </div>
+                    <div className="omnis-brain-section">
+                      <header><span>Files Indexed</span><b>{graphSummary.files ?? rawNodes.length}</b></header>
+                      <strong style={{ fontSize: 13 }}>{graphSummary.symbols ?? symbols.length} symbols</strong>
+                    </div>
+                    <div className="omnis-brain-section">
+                      <header><span>Repair Health</span><b>{repairRatePct !== null ? `${repairRatePct}%` : "N/A"}</b></header>
+                      <strong style={{ fontSize: 13 }}>{repairRecords.length} repair run(s)</strong>
+                    </div>
+                    <div className="omnis-brain-section">
+                      <header><span>Risk Gates</span><b>{approvals.length}</b></header>
+                      <strong style={{ fontSize: 13, color: approvals.length > 0 ? "var(--amber)" : "var(--emerald)" }}>
+                        {approvals.length > 0 ? "Needs Review" : "All Clear"}
+                      </strong>
+                    </div>
+                  </div>
 
-              {/* Frosted Glass Workspace Gallery Wall */}
-              {projects.length > 0 && (
-                <div>
-                  <p className="eyebrow" style={{ marginBottom: 10 }}>GENERATED &amp; REGISTERED WORKSPACE GALLERY</p>
-                  <div className="omnis-gallery-grid">
-                    {projects.slice(0, 6).map((proj) => (
-                      <div key={proj.id} className="omnis-app-tile">
-                        <div className="omnis-app-tile-preview">
-                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                            <span className="live-dot cyan" />
-                            <span className="mono" style={{ fontSize: 9.5, color: "var(--gold-bright)" }}>
-                              {proj.id === selectedId ? "ACTIVE" : "LOCAL"}
-                            </span>
+                  {summaryText && (
+                    <div className="omnis-brain-section">
+                      <header><span>Repository Understanding</span><b>VERIFIED</b></header>
+                      <p className="muted" style={{ margin: 0, lineHeight: 1.55 }}>{summaryText}</p>
+                    </div>
+                  )}
+
+                  <div className="omnis-brain-section">
+                    <header>
+                      <span>Project Brain Neural Constellation</span>
+                      <b>{rawNodes.length} nodes · {rawEdges.length} relationships</b>
+                    </header>
+                    <ProjectConstellation
+                      projectName={activeProject.name ?? "Workspace"}
+                      graph={graph}
+                      architecture={arch}
+                      memoryCount={projectMemories.length}
+                    />
+                  </div>
+
+                  {projects.length > 0 && (
+                    <div>
+                      <p className="eyebrow" style={{ marginBottom: 10 }}>GENERATED &amp; REGISTERED WORKSPACE GALLERY</p>
+                      <div className="omnis-gallery-grid">
+                        {projects.slice(0, 6).map((proj) => (
+                          <div key={proj.id} className="omnis-app-tile">
+                            <div className="omnis-app-tile-preview">
+                              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                                <span className="live-dot cyan" />
+                                <span className="mono" style={{ fontSize: 9.5, color: "var(--gold-bright)" }}>
+                                  {proj.id === selectedId ? "ACTIVE" : "LOCAL"}
+                                </span>
+                              </div>
+                              <strong style={{ fontSize: 13 }}>{proj.name}</strong>
+                            </div>
+                            <div style={{ display: "flex", gap: 6 }}>
+                              <button
+                                type="button"
+                                className="btn-glass"
+                                style={{ flex: 1, padding: "5px 8px", fontSize: 11 }}
+                                onClick={() => setActiveProject(proj.id)}
+                              >
+                                Inspect
+                              </button>
+                              <button
+                                type="button"
+                                className="btn-gold"
+                                style={{ flex: 1, padding: "5px 8px", fontSize: 11 }}
+                                onClick={() => {
+                                  setActiveProject(proj.id);
+                                  navigate("/workspace");
+                                }}
+                              >
+                                Open
+                              </button>
+                            </div>
                           </div>
-                          <strong style={{ fontSize: 13 }}>{proj.name}</strong>
-                        </div>
-                        <div style={{ display: "flex", gap: 6 }}>
-                          <button
-                            type="button"
-                            className="btn-glass"
-                            style={{ flex: 1, padding: "5px 8px", fontSize: 11 }}
-                            onClick={() => setActiveProject(proj.id)}
-                          >
-                            Inspect
-                          </button>
-                          <button
-                            type="button"
-                            className="btn-gold"
-                            style={{ flex: 1, padding: "5px 8px", fontSize: 11 }}
-                            onClick={() => {
-                              setActiveProject(proj.id);
-                              navigate("/workspace");
-                            }}
-                          >
-                            Open
-                          </button>
-                        </div>
+                        ))}
                       </div>
-                    ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Lens 2: Architecture, Dependencies, Entry Points & Key Symbols */}
+              {lens === "architecture" && (
+                <div style={{ display: "grid", gap: 14 }}>
+                  <div className="omnis-grid-2">
+                    <div className="omnis-brain-section">
+                      <header><span>Languages &amp; Frameworks</span><b>{langs.length + frameworks.length}</b></header>
+                      <div className="omnis-chip-row">
+                        {[...langs, ...frameworks].length > 0
+                          ? [...langs, ...frameworks].map((item) => <span key={item} className="badge badge-cyan">{item}</span>)
+                          : <span className="muted">Click Analyze Architecture to detect stack.</span>}
+                      </div>
+                    </div>
+                    <div className="omnis-brain-section">
+                      <header><span>Entry Points</span><b>{entryPoints.length}</b></header>
+                      <div className="omnis-chip-row">
+                        {entryPoints.length > 0
+                          ? entryPoints.map((ep) => <span key={ep} className="omnis-chip mono">{ep}</span>)
+                          : <span className="muted">No entry points detected yet.</span>}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="omnis-brain-section">
+                    <header><span>Dependencies</span><b>{deps.length}</b></header>
+                    <div className="omnis-chip-row">
+                      {deps.length > 0
+                        ? deps.map((d) => <span key={d} className="omnis-chip mono">{d}</span>)
+                        : <span className="muted">No external dependencies indexed yet.</span>}
+                    </div>
+                  </div>
+
+                  <div className="omnis-brain-section">
+                    <header><span>Indexed AST Symbols</span><b>{symbols.length}</b></header>
+                    {symbols.length > 0 ? (
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 8 }}>
+                        {symbols.map((sym, idx) => (
+                          <div key={String(sym.id ?? idx)} className="omnis-chip mono" style={{ display: "flex", justifyContent: "space-between", borderRadius: 8, padding: "6px 10px" }}>
+                            <span>{String(sym.name ?? sym.symbol ?? "symbol")}</span>
+                            <span style={{ color: "var(--cyan)" }}>{String(sym.kind ?? "def")}</span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="muted" style={{ margin: 0 }}>Run Analyze Architecture to extract classes, routes, and functions.</p>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Lens 3: Knowledge Graph & Relationships */}
+              {lens === "graph" && (
+                <div style={{ display: "grid", gap: 14 }}>
+                  <input
+                    className="glass-input"
+                    placeholder="Filter graph nodes, modules, or files…"
+                    value={graphFilter}
+                    onChange={(e) => setGraphFilter(e.target.value)}
+                  />
+                  <div className="omnis-grid-2">
+                    <div className="omnis-brain-section">
+                      <header><span>Knowledge Nodes</span><b>{filteredNodes.length}</b></header>
+                      {filteredNodes.length > 0 ? (
+                        <div style={{ display: "grid", gap: 6, maxHeight: 280, overflowY: "auto" }}>
+                          {filteredNodes.map((n, i) => (
+                            <div key={String(n.id ?? i)} style={{ display: "flex", justifyContent: "space-between", fontSize: 12, padding: "5px 0", borderBottom: "1px solid var(--border)" }}>
+                              <span className="mono">{String(n.label ?? n.path ?? n.name ?? "node")}</span>
+                              <span className="badge">{String(n.type ?? n.kind ?? "module")}</span>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="muted" style={{ margin: 0 }}>Run Analyze Architecture to populate knowledge graph nodes.</p>
+                      )}
+                    </div>
+                    <div className="omnis-brain-section">
+                      <header><span>Relationships &amp; Edges</span><b>{rawEdges.length}</b></header>
+                      {rawEdges.length > 0 ? (
+                        <div style={{ display: "grid", gap: 6, maxHeight: 280, overflowY: "auto" }}>
+                          {rawEdges.slice(0, 24).map((edge, i) => (
+                            <div key={i} className="muted mono" style={{ fontSize: 11, padding: "4px 0", borderBottom: "1px solid var(--border)" }}>
+                              {String(edge.source ?? "?")} <span style={{ color: "var(--gold-bright)" }}>→ {String(edge.relation ?? edge.type ?? "links")} →</span> {String(edge.target ?? "?")}
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="muted" style={{ margin: 0 }}>No cross-file dependency relationships indexed yet.</p>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Lens 4: Decisions & Connected Memory Network */}
+              {lens === "memory" && (
+                <div style={{ display: "grid", gap: 14 }}>
+                  <form onSubmit={(e) => void handleRecordDecision(e)} style={{ display: "flex", gap: 8 }}>
+                    <input
+                      className="glass-input"
+                      placeholder={`Record an architectural decision for ${activeProject.name}…`}
+                      value={decisionNote}
+                      onChange={(e) => setDecisionNote(e.target.value)}
+                    />
+                    <button type="submit" className="btn-gold" disabled={!decisionNote.trim()}>
+                      Anchor Decision
+                    </button>
+                  </form>
+
+                  <div className="omnis-brain-section">
+                    <header>
+                      <span>Project Memory Network &amp; Decisions</span>
+                      <b>{projectMemories.length} connected</b>
+                    </header>
+                    {projectMemories.length > 0 ? (
+                      <div style={{ display: "grid", gap: 8 }}>
+                        {projectMemories.slice(0, 12).map((m) => (
+                          <div key={m.id} style={{ padding: "8px 10px", borderRadius: 10, border: "1px solid var(--border)", background: "rgba(255,255,255,0.02)" }}>
+                            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10.5, marginBottom: 4 }}>
+                              <span className="badge badge-gold">{(m.scope ?? "project").toUpperCase()} · {m.source}</span>
+                              <span className="muted mono">Confidence {Math.round((m.confidence ?? 0.85) * 100)}%</span>
+                            </div>
+                            <p style={{ margin: 0, fontSize: 12.5, lineHeight: 1.5 }}>{m.content}</p>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="muted" style={{ margin: 0 }}>
+                        No decisions anchored yet. Record a decision above or inspect your full{" "}
+                        <Link to="/memory" style={{ color: "var(--gold-bright)" }}>Second Brain →</Link>
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Lens 5: Risks, Technical Debt, Active Tasks & Workspace Timeline */}
+              {lens === "risks" && (
+                <div style={{ display: "grid", gap: 14 }}>
+                  <div className="omnis-grid-2">
+                    <div className="omnis-brain-section">
+                      <header><span>Risks &amp; Governance Gates</span><b>{approvals.length}</b></header>
+                      {approvals.length > 0 ? (
+                        <p className="muted" style={{ margin: 0 }}>
+                          {approvals.length} privileged gate(s) awaiting review.{" "}
+                          <Link to="/activity" style={{ color: "var(--gold-bright)" }}>Open Governance Queue →</Link>
+                        </p>
+                      ) : (
+                        <p className="muted" style={{ margin: 0 }}>Zero unresolved governance blockers or policy violations.</p>
+                      )}
+                    </div>
+                    <div className="omnis-brain-section">
+                      <header><span>Technical Debt &amp; Repair Signals</span><b>{repairRecords.length}</b></header>
+                      <p className="muted" style={{ margin: 0 }}>
+                        {repairRatePct !== null
+                          ? `Historical self-repair success rate: ${repairRatePct}% across ${repairRecords.length} attempt(s).`
+                          : "No automated repair regressions recorded for this workspace."}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="omnis-brain-section">
+                    <header><span>Active Tasks &amp; Timeline</span><b>{openTasks.length} open</b></header>
+                    {openTasks.length > 0 || repairRecords.length > 0 ? (
+                      <div className="omnis-timeline-list">
+                        {openTasks.slice(0, 6).map((t, i) => (
+                          <div key={String(t.id ?? i)} className="omnis-timeline-item">
+                            <span className="live-dot cyan" />
+                            <div>
+                              <strong style={{ fontSize: 12.5 }}>{String(t.title ?? "Active task")}</strong>
+                              <span className="muted" style={{ display: "block", fontSize: 11 }}>
+                                Status: {String(t.status ?? "open")}
+                              </span>
+                            </div>
+                          </div>
+                        ))}
+                        {repairRecords.slice(0, 5).map((r) => (
+                          <div key={r.id} className="omnis-timeline-item">
+                            <span className={`live-dot ${r.outcome === "succeeded" ? "emerald" : "amber"}`} />
+                            <div>
+                              <strong style={{ fontSize: 12.5 }}>Self-Repair ({r.category}): {r.repair || r.outcome}</strong>
+                              <span className="muted mono" style={{ display: "block", fontSize: 10.5 }}>
+                                {r.created_at}
+                              </span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="muted" style={{ margin: 0 }}>Timeline is clear — no open debt items or failed repair attempts.</p>
+                    )}
                   </div>
                 </div>
               )}

@@ -109,7 +109,7 @@ export function ModelManagerPage() {
     if (!redactSample.trim()) return;
     try {
       const res = await api.previewHybridRedaction(redactSample);
-      setRedactPreview(String(res.redacted_prompt ?? JSON.stringify(res)));
+      setRedactPreview(String(res.sanitized_text ?? res.redacted_prompt ?? JSON.stringify(res)));
     } catch {
       setRedactPreview("Redaction preview unavailable.");
     }

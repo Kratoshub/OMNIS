@@ -28,10 +28,10 @@
   --border-cyan: rgba(56, 232, 255, 0.36);
   --specular-top: linear-gradient(90deg, transparent 4%, rgba(236, 210, 137, 0.42) 32%, rgba(255, 255, 255, 0.24) 55%, rgba(56, 232, 255, 0.25) 75%, transparent 96%);
 
-  /* Typography */
-  --text-primary: #f4f7fc;
-  --text-secondary: #a1aebf;
-  --text-muted: #67758b;
+  /* Typography — Refined Low-Fatigue Luxury Contrast */
+  --text-primary: #e8edf4;
+  --text-secondary: #a8b4c7;
+  --text-muted: #7a8596;
   --text-inverse: #050505;
 
   /* Brand Signature Accents */

@@ -116,7 +116,7 @@ kbd {
   background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
-/* Living Ambient Intelligence Field Canvas (breathes on Home, dims on reading/coding pages) */
+/* Living Ambient Intelligence Field Canvas — unified across ALL pages so every screen feels alive */
 .omnis-ambient-field {
   position: fixed;
   inset: 0;
@@ -129,7 +129,7 @@ kbd {
 }
 
 .omnis-ambient-field.dimmed {
-  opacity: 0.24;
+  opacity: 0.56;
 }
 
 [data-theme="alabaster"] .omnis-grain-overlay {
@@ -1481,14 +1481,123 @@ kbd {
   color: var(--text-secondary);
 }
 
-/* Core Click-to-Inspect Intelligence Status Popover */
+/* Core Click-to-Inspect Intelligence Control Center Popover */
 .omnis-core-inspector {
   position: fixed;
   top: 56px;
   left: 96px;
-  width: 316px;
+  width: 332px;
   padding: 16px 18px;
   z-index: 80;
+}
+
+.omnis-icc-mode-wrap {
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.omnis-icc-row-link {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  text-decoration: none;
+  padding: 4px 6px;
+  margin: 0 -6px;
+  border-radius: 7px;
+  transition: background 150ms var(--ease-spatial), color 150ms var(--ease-spatial);
+}
+
+.omnis-icc-row-link:hover {
+  background: rgba(236, 210, 137, 0.08);
+  color: var(--gold-bright);
+}
+
+.omnis-chat-context-ribbon {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.omnis-ctx-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.028);
+  color: var(--text-secondary);
+  font-size: 11px;
+  text-decoration: none;
+  transition: border-color 160ms var(--ease-spatial), color 160ms var(--ease-spatial), background 160ms var(--ease-spatial);
+}
+
+.omnis-ctx-chip:hover {
+  border-color: var(--border-gold);
+  background: rgba(216, 184, 99, 0.09);
+  color: var(--text-primary);
+}
+
+/* Second Brain Memory Clusters, Confidence Bars & Timelines */
+.omnis-cluster-card {
+  padding: 16px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: transform 180ms var(--ease-spatial), border-color 180ms var(--ease-spatial);
+}
+
+.omnis-cluster-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--border-gold);
+}
+
+.omnis-confidence-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.omnis-confidence-track {
+  width: 44px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.09);
+  overflow: hidden;
+  display: inline-block;
+}
+
+.omnis-confidence-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--gold), var(--cyan));
+}
+
+.omnis-timeline-list {
+  display: grid;
+  gap: 10px;
+}
+
+.omnis-timeline-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.omnis-sleep-overlay {
+  background: radial-gradient(circle at 50% 45%, rgba(8, 12, 20, 0.94), #050505 78%);
 }
 
 .omnis-core-inspector h4 {

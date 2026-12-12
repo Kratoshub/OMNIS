@@ -4,7 +4,7 @@ import { AnimatePresence, LayoutGroup, motion } from "framer-motion";
 import { api, health } from "../api/client";
 import { spatialEase } from "../motion";
 import { useAppStore } from "../state/app-store";
-import { CORE_STATE_META, type WorkspaceMode, useCoreStore } from "../state/core-store";
+import { CORE_STATE_META, type ConnectivityMode, type WorkspaceMode, useCoreStore } from "../state/core-store";
 import { OmnisCore } from "./OmnisCore";
 import { AmbientIntelligenceField } from "./AmbientIntelligenceField";
 import { ProjectBrainDrawer } from "./ProjectBrainDrawer";
@@ -103,6 +103,8 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   const approvals = useAppStore((s) => s.approvals);
   const memories = useAppStore((s) => s.memories);
   const projects = useAppStore((s) => s.projects);
+  const tasks = useAppStore((s) => s.tasks);
+  const activeProjectId = useAppStore((s) => s.activeProjectId);
 
   const coreState = useCoreStore((s) => s.coreState);
   const coreDetail = useCoreStore((s) => s.coreDetail);
@@ -118,13 +120,40 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   const coreInspectorOpen = useCoreStore((s) => s.coreInspectorOpen);
   const toggleCoreInspector = useCoreStore((s) => s.toggleCoreInspector);
   const toggleCommandPalette = useCoreStore((s) => s.toggleCommandPalette);
-  const replayIntro = useCoreStore((s) => s.replayIntro);
+  const replayAwakening = useCoreStore((s) => s.replayAwakening);
+  const startSleepShutdown = useCoreStore((s) => s.startSleepShutdown);
   const telemetry = useCoreStore((s) => s.telemetry);
   const patchTelemetry = useCoreStore((s) => s.patchTelemetry);
   const latestActivity = useCoreStore((s) => s.latestActivity);
   const setLatestActivity = useCoreStore((s) => s.setLatestActivity);
 
   const [unreadCount, setUnreadCount] = useState(0);
+  const [modeNotice, setModeNotice] = useState("");
+
+  const activeProject = projects.find((p) => p.id === activeProjectId) ?? projects[0] ?? null;
+  const openTasksCount = tasks.filter((t) => String(t.status ?? "") !== "completed").length;
+
+  const switchConnectivityMode = async (nextMode: ConnectivityMode) => {
+    setModeNotice("");
+    const enableOnline = nextMode !== "local";
+    try {
+      await api.configureHybrid?.({ online_enabled: enableOnline });
+      patchTelemetry({ connectivityMode: nextMode });
+      setCoreState("SUCCESS", `Switched intelligence routing to ${nextMode.toUpperCase()} mode.`);
+      setModeNotice(
+        enableOnline
+          ? `${nextMode.toUpperCase()} routing enabled (configure provider key in Model Manager if needed).`
+          : "100% Local-First Ollama mode active.",
+      );
+    } catch {
+      patchTelemetry({ connectivityMode: nextMode });
+      setModeNotice(
+        enableOnline
+          ? `Selected ${nextMode.toUpperCase()} — add API provider credentials in Model Manager.`
+          : "Local-First mode selected.",
+      );
+    }
+  };
 
   // Trigger signature Gold-Cyan horizon sweep on route change
   useEffect(() => {
@@ -377,7 +406,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                   type="button"
                   className="omnis-win-btn close"
                   aria-label="Close window"
-                  onClick={() => void window.omnisDesktop?.windowControl?.("close")}
+                  onClick={() => startSleepShutdown(() => void window.omnisDesktop?.windowControl?.("close"))}
                 >
                   ×
                 </button>
@@ -480,20 +509,21 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           <ProjectBrainDrawer />
         </div>
 
-        {/* Click-to-Inspect Intelligence Status Popover */}
+        {/* Interactive Intelligence Control Center Popover (gateway into V2 capabilities) */}
         <AnimatePresence>
           {coreInspectorOpen && (
             <motion.div
               className="glass-panel glass-panel-gold omnis-core-inspector"
               role="dialog"
               aria-label="OMNIS Intelligence Status"
+              data-testid="omnis-intelligence-control-center"
               initial={{ opacity: 0, x: -12, scale: 0.96 }}
               animate={{ opacity: 1, x: 0, scale: 1 }}
               exit={{ opacity: 0, x: -8, scale: 0.97 }}
               transition={{ duration: 0.22, ease: spatialEase }}
             >
               <h4>
-                <span>Core · {meta.label}</span>
+                <span>Intelligence Control Center</span>
                 <button
                   type="button"
                   className="btn-glass"
@@ -504,51 +534,93 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                   ×
                 </button>
               </h4>
-              <p className="muted" style={{ margin: 0, lineHeight: 1.5 }}>{coreDetail}</p>
+              <p className="muted" style={{ margin: "0 0 10px", lineHeight: 1.45, fontSize: 12 }}>
+                <strong style={{ color: "var(--cyan)" }}>{meta.label}</strong> · {coreDetail}
+              </p>
+
+              {/* Live Local / Hybrid / Online Execution Mode Switcher */}
+              <div className="omnis-icc-mode-wrap">
+                <span className="eyebrow" style={{ marginBottom: 6, display: "block" }}>EXECUTION MODE</span>
+                <div className="omnis-mode-group" style={{ width: "100%", display: "grid", gridTemplateColumns: "repeat(3, 1fr)" }} role="group" aria-label="Execution mode">
+                  {(["local", "hybrid", "online"] as ConnectivityMode[]).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      className={`omnis-mode-btn ${telemetry.connectivityMode === m ? "active" : ""}`}
+                      aria-pressed={telemetry.connectivityMode === m}
+                      onClick={() => void switchConnectivityMode(m)}
+                    >
+                      {m.charAt(0).toUpperCase() + m.slice(1)}
+                    </button>
+                  ))}
+                </div>
+                {modeNotice && (
+                  <p className="muted" style={{ margin: "6px 0 0", fontSize: 11, color: "var(--gold-bright)" }}>
+                    {modeNotice}
+                  </p>
+                )}
+              </div>
+
               <div className="omnis-inspector-rows">
-                <div>
-                  <span>Engine Mode</span>
-                  <strong className="mono" style={{ textTransform: "uppercase" }}>{telemetry.connectivityMode}</strong>
-                </div>
-                <div>
-                  <span>Running Model</span>
-                  <strong className="mono">{telemetry.activeModel || (telemetry.ollamaReachable ? "Ready" : "Offline")}</strong>
-                </div>
-                <div>
-                  <span>Memory Bank</span>
-                  <strong>{memories.length} records</strong>
-                </div>
-                <div>
+                <Link to="/brain" className="omnis-icc-row-link" onClick={() => toggleCoreInspector(false)}>
                   <span>Project Intelligence</span>
-                  <strong>{projects.length} workspace(s)</strong>
-                </div>
+                  <strong>{activeProject ? activeProject.name : `${projects.length} workspace(s)`} ↗</strong>
+                </Link>
+                <Link to="/memory" className="omnis-icc-row-link" onClick={() => toggleCoreInspector(false)}>
+                  <span>Second Brain Memory</span>
+                  <strong>{memories.length} nodes ↗</strong>
+                </Link>
+                <Link to="/workflows" className="omnis-icc-row-link" onClick={() => toggleCoreInspector(false)}>
+                  <span>Workflow Studio</span>
+                  <strong>{telemetry.runningWorkflows > 0 ? `${telemetry.runningWorkflows} running` : "Ready"} ↗</strong>
+                </Link>
+                <Link to="/models" className="omnis-icc-row-link" onClick={() => toggleCoreInspector(false)}>
+                  <span>Active Model</span>
+                  <strong className="mono">{telemetry.activeModel || (telemetry.ollamaReachable ? "Ready" : "Offline")} ↗</strong>
+                </Link>
+                <Link to="/activity" className="omnis-icc-row-link" onClick={() => toggleCoreInspector(false)}>
+                  <span>Tasks &amp; Approval Gates</span>
+                  <strong>{openTasksCount} tasks · {approvals.length} gates ↗</strong>
+                </Link>
                 <div>
-                  <span>Approval Gates</span>
-                  <strong>{approvals.length} pending</strong>
-                </div>
-                <div>
-                  <span>System Health</span>
+                  <span>Runtime Health</span>
                   <strong style={{ color: connected ? "var(--emerald)" : "var(--crimson)" }}>
-                    {connected ? "Online & Verified" : "Backend Offline"}
+                    {connected ? `Verified${telemetry.latencyMs !== null ? ` · ${telemetry.latencyMs}ms` : ""}` : "Offline"}
                   </strong>
                 </div>
               </div>
-              <div style={{ display: "flex", gap: 8 }}>
+
+              <div style={{ display: "flex", gap: 6 }}>
                 <button
                   type="button"
                   className="btn-glass"
-                  style={{ flex: 1 }}
+                  style={{ flex: 1, padding: "6px 8px", fontSize: 11 }}
                   onClick={() => {
                     toggleCoreInspector(false);
-                    replayIntro();
+                    replayAwakening();
                   }}
                 >
-                  ▶ Replay Intro
+                  ✦ Awakening
+                </button>
+                <button
+                  type="button"
+                  className="btn-glass"
+                  style={{ flex: 1, padding: "6px 8px", fontSize: 11 }}
+                  onClick={() => {
+                    toggleCoreInspector(false);
+                    startSleepShutdown(() => {
+                      if (window.omnisDesktop?.windowControl) {
+                        void window.omnisDesktop.windowControl("close");
+                      }
+                    });
+                  }}
+                >
+                  ☾ Sleep
                 </button>
                 <Link
                   to="/settings"
                   className="btn-gold"
-                  style={{ flex: 1 }}
+                  style={{ flex: 1, padding: "6px 8px", fontSize: 11 }}
                   onClick={() => toggleCoreInspector(false)}
                 >
                   Settings
