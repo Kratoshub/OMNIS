@@ -1378,34 +1378,35 @@ kbd {
   display: grid;
   grid-template-columns: repeat(9, minmax(0, 1fr));
   align-items: start;
-  padding: 4px 0 2px;
+  padding: 4px 0 4px;
 }
 
-/* Base razor-thin horizontal gold rail */
+/* Base razor-thin horizontal gold rail — dead-center through the 12px stage nodes:
+   4px top pad + 18px label + 10px gap + 6px half-node = 38px */
 .omnis-gold-beam-rail {
   position: absolute;
-  top: 29px;
-  left: 5.5%;
-  right: 5.5%;
+  top: 37.5px;
+  left: 5.55%;
+  right: 5.55%;
   height: 1.5px;
   background: linear-gradient(
     90deg,
-    rgba(216, 184, 99, 0.16),
-    rgba(236, 210, 137, 0.34),
-    rgba(216, 184, 99, 0.16)
+    rgba(216, 184, 99, 0.18),
+    rgba(236, 210, 137, 0.36),
+    rgba(216, 184, 99, 0.18)
   );
   pointer-events: none;
 }
 
-/* Active molten-gold illuminated beam fill */
+/* Active molten-gold illuminated beam fill — exact center alignment */
 .omnis-gold-beam-fill {
   position: absolute;
-  top: 28.5px;
-  left: 5.5%;
+  top: 37px;
+  left: 5.55%;
   height: 2.5px;
   border-radius: 999px;
-  background: linear-gradient(90deg, rgba(216, 184, 99, 0.55), #f7e4a3 72%, #ffffff 100%);
-  box-shadow: 0 0 16px rgba(236, 210, 137, 0.75), 0 0 32px rgba(216, 184, 99, 0.45);
+  background: linear-gradient(90deg, rgba(216, 184, 99, 0.6), #f7e4a3 72%, #ffffff 100%);
+  box-shadow: 0 0 16px rgba(236, 210, 137, 0.78), 0 0 32px rgba(216, 184, 99, 0.45);
   transition: width 500ms var(--ease-spatial);
   pointer-events: none;
 }
@@ -1421,6 +1422,8 @@ kbd {
 }
 
 .omnis-beam-label {
+  height: 18px;
+  line-height: 18px;
   font-size: 11px;
   font-weight: 500;
   letter-spacing: 0.02em;
@@ -1430,10 +1433,10 @@ kbd {
 
 .omnis-beam-node {
   position: relative;
-  width: 11px;
-  height: 11px;
+  width: 12px;
+  height: 12px;
   border-radius: 50%;
-  border: 1.5px solid rgba(216, 184, 99, 0.45);
+  border: 1.5px solid rgba(216, 184, 99, 0.5);
   background: var(--void);
   transition: all 280ms var(--ease-spatial);
 }
@@ -1445,7 +1448,7 @@ kbd {
 .omnis-beam-stage.completed .omnis-beam-node {
   border-color: var(--gold-bright);
   background: var(--gold-bright);
-  box-shadow: 0 0 10px rgba(236, 210, 137, 0.65);
+  box-shadow: 0 0 10px rgba(236, 210, 137, 0.7);
 }
 
 .omnis-beam-stage.running .omnis-beam-label {
@@ -1454,15 +1457,14 @@ kbd {
 }
 
 .omnis-beam-stage.running .omnis-beam-node {
-  width: 14px;
-  height: 14px;
-  margin-top: -1.5px;
+  width: 12px;
+  height: 12px;
   border-color: #ffffff;
   background: #fff8de;
   box-shadow:
-    0 0 12px #ffffff,
-    0 0 24px rgba(236, 210, 137, 0.95),
-    0 0 42px rgba(56, 232, 255, 0.45);
+    0 0 10px #ffffff,
+    0 0 22px rgba(236, 210, 137, 0.95),
+    0 0 40px rgba(56, 232, 255, 0.48);
   animation: omnis-flare-pulse 1.8s ease-in-out infinite;
 }
 

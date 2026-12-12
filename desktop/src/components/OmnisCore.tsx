@@ -153,10 +153,13 @@ function buildDiamondStar(size: number): THREE.ShapeGeometry {
 const PLASMA_VERTEX_SHADER = `
   varying vec3 vNormal;
   varying vec3 vPosition;
+  varying vec3 vViewDir;
   void main() {
+    vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
     vNormal = normalize(normalMatrix * normal);
     vPosition = position;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    vViewDir = normalize(-mvPos.xyz);
+    gl_Position = projectionMatrix * mvPos;
   }
 `;
 
@@ -167,25 +170,93 @@ const PLASMA_FRAGMENT_SHADER = `
   uniform vec3 uGlowColor;
   varying vec3 vNormal;
   varying vec3 vPosition;
+  varying vec3 vViewDir;
 
-  float wave(vec3 p, float t) {
-    return sin(p.x * 5.2 + t * 1.9) * cos(p.y * 5.6 - t * 1.5)
-         + sin((p.y + p.z) * 6.4 + t * 2.2) * 0.55
-         + cos((p.x - p.z) * 7.8 - t * 1.8) * 0.35;
+  float hash(vec3 p) {
+    p = fract(p * 0.3183099 + vec3(0.1, 0.2, 0.3));
+    p *= 17.0;
+    return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+  }
+
+  float noise(vec3 x) {
+    vec3 i = floor(x);
+    vec3 f = fract(x);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(
+      mix(mix(hash(i + vec3(0,0,0)), hash(i + vec3(1,0,0)), f.x),
+          mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
+      mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x),
+          mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y),
+      f.z
+    );
+  }
+
+  // Ridged multi-octave turbulence -> razor-sharp electric lightning filaments!
+  float ridgedPlasma(vec3 p) {
+    float sum = 0.0;
+    float amp = 0.56;
+    for (int i = 0; i < 4; i++) {
+      float n = noise(p);
+      float ridge = 1.0 - abs(n * 2.0 - 1.0);
+      sum += pow(ridge, 3.2) * amp;
+      p = p * 2.08 + vec3(1.7, -1.3, 0.9);
+      amp *= 0.52;
+    }
+    return sum;
   }
 
   void main() {
     vec3 n = normalize(vNormal);
-    float fresnel = pow(1.0 - max(dot(n, vec3(0.0, 0.0, 1.0)), 0.0), 2.1);
-    float f1 = wave(vPosition * 1.35, uTime * uEnergy);
-    float f2 = wave(vPosition * 2.25 + vec3(f1 * 0.32), uTime * uEnergy * 1.3);
-    float filament = smoothstep(0.55, 1.45, abs(f1 + f2 * 0.65));
+    vec3 v = normalize(vViewDir);
+    float ndotv = max(dot(n, v), 0.0);
+    float fresnel = pow(1.0 - ndotv, 2.35);
 
-    vec3 deep = uCoreColor * 0.34;
-    vec3 col = mix(deep, uCoreColor, 0.45 + 0.55 * filament);
-    col = mix(col, vec3(0.95, 0.99, 1.0), pow(filament, 2.4) * 0.72);
-    col += uGlowColor * fresnel * 0.92;
-    gl_FragColor = vec4(col, 0.96);
+    float t = uTime * (0.42 + 0.38 * uEnergy);
+    vec3 p = normalize(vPosition) * 3.1;
+
+    // Domain-warped electric arcs swirling inside translucent glass orb
+    vec3 warp = vec3(
+      noise(p + vec3(t, -t * 0.6, t * 0.4)),
+      noise(p + vec3(-t * 0.5, t * 0.9, -t * 0.3)),
+      noise(p + vec3(t * 0.3, t * 0.4, -t * 0.8))
+    );
+    float arcsA = ridgedPlasma(p + warp * 1.45 + vec3(0.0, t * 0.5, 0.0));
+    float arcsB = ridgedPlasma(p * 1.65 - warp * 1.15 - vec3(t * 0.4, 0.0, t * 0.5));
+
+    float bolt = smoothstep(0.42, 0.92, arcsA) + smoothstep(0.54, 0.96, arcsB) * 0.85;
+    float coreCenter = pow(ndotv, 1.8) * 0.38;
+
+    // Deep translucent abyssal core -> vibrant cyan plasma -> blazing white-cyan lightning veins
+    vec3 abyss = vec3(0.015, 0.09, 0.16) + uCoreColor * coreCenter;
+    vec3 col = mix(abyss, uCoreColor * 1.15, clamp(bolt * 0.78, 0.0, 1.0));
+    col += vec3(0.88, 0.98, 1.0) * pow(clamp(bolt, 0.0, 1.35), 2.8) * 0.95;
+
+    // Crisp luminous cyan Fresnel glass rim + subtle top-left glass specular highlight
+    col += uGlowColor * fresnel * 1.35;
+    float spec = pow(max(dot(reflect(-normalize(vec3(-0.45, 0.65, 0.9)), n), v), 0.0), 32.0);
+    col += vec3(0.95, 1.0, 1.0) * spec * 0.42;
+
+    float alpha = clamp(0.76 + fresnel * 0.24 + bolt * 0.18, 0.76, 1.0);
+    gl_FragColor = vec4(col, alpha);
+  }
+`;
+
+const HALO_VERTEX_SHADER = `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const HALO_FRAGMENT_SHADER = `
+  uniform vec3 uGlowColor;
+  uniform float uPulse;
+  varying vec2 vUv;
+  void main() {
+    float d = length(vUv - vec2(0.5)) * 2.0;
+    float glow = exp(-d * d * 3.8) * (0.62 + uPulse * 0.28);
+    gl_FragColor = vec4(uGlowColor, glow);
   }
 `;
 
@@ -296,16 +367,22 @@ export function OmnisCore({
     const coreMesh = new THREE.Mesh(coreGeo, coreMat);
     root.add(coreMesh);
 
-    // Soft cyan atmospheric halo behind plasma orb
-    const haloGeo = new THREE.RingGeometry(0.58, 0.94, 48);
-    const haloMat = new THREE.MeshBasicMaterial({
-      color: 0x38e8ff,
+    // Soft additive volumetric cyan aura behind plasma orb
+    const haloUniforms = {
+      uGlowColor: { value: new THREE.Color(0x38e8ff) },
+      uPulse: { value: 0.0 },
+    };
+    const haloGeo = new THREE.PlaneGeometry(2.45, 2.45);
+    const haloMat = new THREE.ShaderMaterial({
+      vertexShader: HALO_VERTEX_SHADER,
+      fragmentShader: HALO_FRAGMENT_SHADER,
+      uniforms: haloUniforms,
       transparent: true,
-      opacity: 0.2,
-      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
     });
     const haloMesh = new THREE.Mesh(haloGeo, haloMat);
-    haloMesh.position.z = -0.1;
+    haloMesh.position.z = -0.18;
     root.add(haloMesh);
 
     // 2. Exact Brushed-Gold 3-Track OMNIS Labyrinth Emblem (Extruded 3D — 18k Champagne Gold)
@@ -442,7 +519,8 @@ export function OmnisCore({
       plasmaUniforms.uGlowColor.value.lerp(new THREE.Color(pal.glow), 0.08);
       goldMat.color.lerp(new THREE.Color(pal.gold), 0.08);
       coreLight.color.lerp(new THREE.Color(pal.core), 0.08);
-      haloMat.color.lerp(new THREE.Color(pal.core), 0.08);
+      haloUniforms.uGlowColor.value.lerp(new THREE.Color(pal.core), 0.08);
+      haloUniforms.uPulse.value = 0.5 + Math.sin(elapsed * 2.2) * 0.35 + pulseBoost * 1.2;
 
       // Sweeping metallic specular glint around the brushed-gold labyrinth
       const sweepSpeed = heavyLoad || cur === "MEMORY_RETRIEVAL" ? 1.85 : 0.45;
