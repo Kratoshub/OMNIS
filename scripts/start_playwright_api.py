@@ -15,6 +15,9 @@ def main() -> None:
     os.environ.setdefault("OMNIS_GOOGLE_OAUTH_BASE", base_url)
     os.environ.setdefault("OMNIS_GOOGLE_API_BASE", base_url)
     os.environ.setdefault("OMNIS_GOOGLE_DOCS_BASE", base_url)
+    os.environ.setdefault("OMNIS_GOOGLE_SHEETS_BASE", base_url)
+    os.environ.setdefault("OMNIS_GOOGLE_FORMS_BASE", base_url)
+    os.environ.setdefault("OMNIS_GOOGLE_PEOPLE_BASE", base_url)
     os.environ.setdefault("OMNIS_GOOGLE_MAPS_BASE", base_url)
     os.environ.setdefault("OMNIS_GOOGLE_PLACES_BASE", base_url)
     try:

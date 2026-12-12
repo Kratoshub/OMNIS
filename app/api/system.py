@@ -825,6 +825,57 @@ def get_google_workspace_security(request: Request, user_id: str = "desktop-user
     return request.app.state.google_suite.security_summary(user_id)
 
 
+@router.post("/google/gmail/smart-reply")
+@_handle_google_errors
+def generate_google_smart_reply(request: Request, payload: dict) -> dict:
+    user_id = str(payload.get("user_id", "desktop-user"))
+    email_id = str(payload.get("email_id") or "").strip()
+    if not email_id:
+        raise ValueError("email_id is required")
+    return request.app.state.google_suite.generate_smart_reply(
+        user_id,
+        email_id=email_id,
+        tone=str(payload.get("tone") or "professional"),
+        custom_instruction=str(payload.get("custom_instruction") or ""),
+        use_llm=bool(payload.get("use_llm", True)),
+    )
+
+
+@router.post("/google/memory-candidates/approve")
+@_handle_google_errors
+def approve_google_memory_candidate(request: Request, payload: dict) -> dict:
+    user_id = str(payload.get("user_id", "desktop-user"))
+    return request.app.state.google_suite.approve_memory_candidate(
+        user_id,
+        candidate_id=str(payload.get("candidate_id") or ""),
+        content=str(payload.get("content") or ""),
+        source_service=str(payload.get("source_service") or "google"),
+        source_id=str(payload.get("source_id") or ""),
+        project_id=payload.get("project_id"),
+    )
+
+
+@router.post("/google/memory-candidates/dismiss")
+def dismiss_google_memory_candidate(request: Request, payload: dict) -> dict:
+    user_id = str(payload.get("user_id", "desktop-user"))
+    return request.app.state.google_suite.dismiss_memory_candidate(
+        user_id, str(payload.get("candidate_id") or ""),
+    )
+
+
+@router.post("/google/actions/propose")
+@_handle_google_errors
+def propose_google_external_action(request: Request, payload: dict) -> dict:
+    user_id = str(payload.get("user_id", "desktop-user"))
+    return request.app.state.google_suite.propose_action(
+        user_id,
+        service=str(payload.get("service") or "google"),
+        action_type=str(payload.get("action_type") or ""),
+        title=str(payload.get("title") or "Google Workspace External Action"),
+        payload=dict(payload.get("payload") or {}),
+    )
+
+
 # --- Unified Conversation Brain (Phases 1–6) ---
 @router.get("/conversation/state")
 def get_omnis_state_model(

@@ -66,6 +66,8 @@ class SQLiteDatabase:
         if str(path) != ":memory:":
             self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = RLock()
+        self._google_config_cache: dict[str, dict] = {}
+        self._google_items_cache: dict[tuple[str, str | None], list[dict]] = {}
         self._connection = self._open_verified_connection()
 
     def _open_verified_connection(self) -> sqlite3.Connection:
@@ -4251,6 +4253,9 @@ class SQLiteDatabase:
         }
 
     def get_google_config(self, user_id: str) -> dict:
+        cached = self._google_config_cache.get(user_id)
+        if cached is not None:
+            return dict(cached)
         row = self._db().execute(
             """SELECT user_id, oauth_client_id, oauth_client_secret, oauth_access_token,
                       oauth_refresh_token, token_expires_at, account_email, account_name,
@@ -4263,7 +4268,7 @@ class SQLiteDatabase:
             (user_id,),
         ).fetchone()
         if row is None:
-            return {
+            result = {
                 "user_id": user_id,
                 "oauth_client_id": "",
                 "oauth_client_secret": "",
@@ -4299,16 +4304,18 @@ class SQLiteDatabase:
                 "last_synced_at": None,
                 "updated_at": None,
             }
-        return {
+            self._google_config_cache[user_id] = dict(result)
+            return result
+        result = {
             "user_id": str(row["user_id"]),
             "oauth_client_id": str(row["oauth_client_id"] or ""),
             "oauth_client_secret": decrypt_secret(row["oauth_client_secret"]),
             "oauth_access_token": decrypt_secret(row["oauth_access_token"]),
             "oauth_refresh_token": decrypt_secret(row["oauth_refresh_token"]),
             "token_expires_at": row["token_expires_at"],
-            "account_email": str(row["account_email"] or ""),
-            "account_name": str(row["account_name"] or ""),
-            "account_picture": str(row["account_picture"] or ""),
+            "account_email": decrypt_secret(row["account_email"]),
+            "account_name": decrypt_secret(row["account_name"]),
+            "account_picture": decrypt_secret(row["account_picture"]),
             "maps_api_key": decrypt_secret(row["maps_api_key"]),
             "home_address": str(row["home_address"] or ""),
             "work_address": str(row["work_address"] or ""),
@@ -4325,6 +4332,8 @@ class SQLiteDatabase:
             "last_synced_at": row["last_synced_at"],
             "updated_at": row["updated_at"],
         }
+        self._google_config_cache[user_id] = dict(result)
+        return result
 
     def upsert_google_config(self, user_id: str, **patch: object) -> dict:
         current = self.get_google_config(user_id)
@@ -4395,9 +4404,9 @@ class SQLiteDatabase:
                     encrypt_secret(str(current["oauth_access_token"] or "")),
                     encrypt_secret(str(current["oauth_refresh_token"] or "")),
                     current["token_expires_at"],
-                    str(current["account_email"] or ""),
-                    str(current["account_name"] or ""),
-                    str(current["account_picture"] or ""),
+                    encrypt_secret(str(current["account_email"] or "")),
+                    encrypt_secret(str(current["account_name"] or "")),
+                    encrypt_secret(str(current["account_picture"] or "")),
                     encrypt_secret(str(current["maps_api_key"] or "")),
                     str(current["home_address"] or ""),
                     str(current["work_address"] or ""),
@@ -4414,6 +4423,7 @@ class SQLiteDatabase:
                     now_iso,
                 ),
             )
+        self._google_config_cache.pop(user_id, None)
         return self.get_google_config(user_id)
 
     def upsert_google_account(
@@ -4598,9 +4608,15 @@ class SQLiteDatabase:
             for r in rows
         ]
 
+    def _invalidate_google_items_cache(self, user_id: str) -> None:
+        for key in list(self._google_items_cache.keys()):
+            if key[0] == user_id:
+                self._google_items_cache.pop(key, None)
+
     def purge_google_items(self, user_id: str) -> int:
         with self._lock, self._db():
             cur = self._db().execute("DELETE FROM google_suite_items WHERE user_id=?", (user_id,))
+        self._invalidate_google_items_cache(user_id)
         return int(cur.rowcount or 0)
 
     def delete_google_item(self, user_id: str, service: str, item_id: str) -> bool:
@@ -4609,6 +4625,7 @@ class SQLiteDatabase:
                 "DELETE FROM google_suite_items WHERE user_id=? AND service=? AND id=?",
                 (user_id, service, item_id),
             )
+        self._invalidate_google_items_cache(user_id)
         return cur.rowcount == 1
 
     def clear_google_service_items(self, user_id: str, service: str) -> None:
@@ -4617,11 +4634,14 @@ class SQLiteDatabase:
                 "DELETE FROM google_suite_items WHERE user_id=? AND service=?",
                 (user_id, service),
             )
+        self._invalidate_google_items_cache(user_id)
 
     def clear_google_session(self, user_id: str) -> dict:
         with self._lock, self._db():
             self._db().execute("DELETE FROM google_suite_items WHERE user_id=?", (user_id,))
             self._db().execute("DELETE FROM google_pending_actions WHERE user_id=?", (user_id,))
+        self._invalidate_google_items_cache(user_id)
+        self._google_config_cache.pop(user_id, None)
         return self.upsert_google_config(
             user_id,
             oauth_access_token="",
@@ -4731,10 +4751,21 @@ class SQLiteDatabase:
                     metadata=excluded.metadata,
                     updated_at=excluded.updated_at""",
                 (
-                    item_id, user_id, service, title, subtitle, summary,
-                    status, priority, scheduled_at, location, meta_json, now_iso,
+                    item_id,
+                    user_id,
+                    service,
+                    encrypt_secret(title),
+                    encrypt_secret(subtitle),
+                    encrypt_secret(summary),
+                    status,
+                    priority,
+                    scheduled_at,
+                    encrypt_secret(location),
+                    encrypt_secret(meta_json),
+                    now_iso,
                 ),
             )
+        self._invalidate_google_items_cache(user_id)
         return {
             "id": item_id,
             "user_id": user_id,
@@ -4751,6 +4782,10 @@ class SQLiteDatabase:
         }
 
     def list_google_items(self, user_id: str, service: str | None = None) -> list[dict]:
+        cache_key = (user_id, service)
+        cached = self._google_items_cache.get(cache_key)
+        if cached is not None:
+            return [dict(item) for item in cached]
         if service:
             rows = self._db().execute(
                 """SELECT * FROM google_suite_items
@@ -4765,13 +4800,29 @@ class SQLiteDatabase:
                    ORDER BY updated_at DESC, rowid DESC""",
                 (user_id,),
             ).fetchall()
-        return [
-            {
-                **dict(row),
-                "metadata": json.loads(row["metadata"] or "{}"),
-            }
-            for row in rows
-        ]
+        out: list[dict] = []
+        for row in rows:
+            raw_meta = decrypt_secret(row["metadata"]) or "{}"
+            try:
+                parsed_meta = json.loads(raw_meta)
+            except json.JSONDecodeError:
+                parsed_meta = {}
+            out.append({
+                "id": str(row["id"]),
+                "user_id": str(row["user_id"]),
+                "service": str(row["service"]),
+                "title": decrypt_secret(row["title"]),
+                "subtitle": decrypt_secret(row["subtitle"]),
+                "summary": decrypt_secret(row["summary"]),
+                "status": str(row["status"] or ""),
+                "priority": str(row["priority"] or "normal"),
+                "scheduled_at": row["scheduled_at"],
+                "location": decrypt_secret(row["location"]),
+                "metadata": parsed_meta,
+                "updated_at": row["updated_at"],
+            })
+        self._google_items_cache[cache_key] = out
+        return [dict(item) for item in out]
 
     def upsert_google_automation_rule(
         self,

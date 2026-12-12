@@ -2811,11 +2811,145 @@ html[data-theme="alabaster"] .omnis-list-row {
   border-color: rgba(15, 23, 36, 0.09);
 }
 
+/* Symmetric Left-Flank Google Workspace Intelligence Card on Home */
+.omnis-home-gws-mini {
+  position: absolute;
+  left: 26px;
+  top: 50%;
+  transform: translateY(-28%);
+  width: 248px;
+  padding: 15px 16px;
+  z-index: 6;
+}
+
+/* Spatial Workspace Intelligence Constellation inside /google */
+.omnis-gws-constellation-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.omnis-gws-constellation {
+  position: relative;
+  height: 224px;
+  width: 100%;
+  border-radius: 14px;
+  background: radial-gradient(circle at 50% 50%, rgba(56, 232, 255, 0.08), rgba(5, 5, 5, 0.35) 68%);
+  border: 1px solid rgba(216, 184, 99, 0.14);
+  overflow: hidden;
+}
+
+.omnis-gws-constellation-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.omnis-gws-constellation-core {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 2;
+}
+
+.omnis-const-node {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 6px 10px;
+  border-radius: 11px;
+  border: 1px solid rgba(216, 184, 99, 0.28);
+  background: rgba(8, 11, 17, 0.84);
+  backdrop-filter: blur(12px);
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: border-color 180ms ease, transform 180ms ease, box-shadow 180ms ease;
+}
+
+.omnis-const-node strong {
+  font-size: 11px;
+  color: var(--gold-bright);
+  letter-spacing: 0.03em;
+}
+
+.omnis-const-node span {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.omnis-const-node:hover {
+  border-color: var(--cyan);
+  transform: translateY(-2px);
+  box-shadow: 0 0 16px rgba(56, 232, 255, 0.22);
+}
+
+.omnis-const-node.pos-tl { left: 14px; top: 14px; }
+.omnis-const-node.pos-tr { right: 14px; top: 14px; align-items: flex-end; }
+.omnis-const-node.pos-ml { left: 10px; top: 50%; transform: translateY(-50%); }
+.omnis-const-node.pos-mr { right: 10px; top: 50%; transform: translateY(-50%); align-items: flex-end; }
+.omnis-const-node.pos-bl { left: 18px; bottom: 14px; }
+.omnis-const-node.pos-br { right: 18px; bottom: 14px; align-items: flex-end; }
+
+.omnis-const-node.pos-ml:hover,
+.omnis-const-node.pos-mr:hover {
+  transform: translateY(calc(-50% - 2px));
+}
+
+.omnis-briefing-bullets {
+  display: grid;
+  gap: 9px;
+}
+
+.omnis-briefing-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.omnis-health-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+  margin-top: 8px;
+}
+
+.omnis-health-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--gold), var(--gold-bright));
+  transition: width 360ms ease;
+}
+
+.omnis-health-bar.cyan span {
+  background: linear-gradient(90deg, #0ea5e9, var(--cyan));
+}
+
+html[data-theme="alabaster"] .omnis-const-node {
+  background: rgba(255, 253, 248, 0.9);
+  border-color: rgba(156, 117, 30, 0.26);
+}
+
+@media (max-width: 1339px) {
+  .omnis-home-gws-mini {
+    display: none;
+  }
+}
+
 /* ==========================================================================
    RESPONSIVE ADJUSTMENTS
    ========================================================================== */
 @container (max-width: 1200px) {
-  .omnis-core-brain-synapse {
+  .omnis-core-brain-synapse,
+  .omnis-home-gws-mini {
     display: none;
   }
   .omnis-home-brain-mini {

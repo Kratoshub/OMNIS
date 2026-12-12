@@ -75,6 +75,7 @@ export function HomePage() {
 
   const gwsStatus = (googleSnap?.status ?? {}) as Record<string, unknown>;
   const gwsBriefing = (googleSnap?.briefing ?? {}) as Record<string, unknown>;
+  const gwsHealth = (googleSnap?.workspace_health ?? {}) as Record<string, unknown>;
   const gwsSignedIn = Boolean(gwsStatus.signed_in);
   const gwsEmail = String(gwsStatus.account_email ?? "");
   const gwsUnread = Number(gwsBriefing.unread_emails_count ?? 0);
@@ -82,6 +83,7 @@ export function HomePage() {
   const gwsMeetings = Number(gwsBriefing.upcoming_meetings_count ?? 0);
   const gwsDocs = Number(gwsBriefing.recent_documents_count ?? 0);
   const gwsForms = Number(gwsBriefing.active_forms_count ?? 0);
+  const gwsHealthScore = Number(gwsHealth.overall_score ?? gwsBriefing.workspace_health_score ?? 0);
   const gwsWaiting = Number(gwsBriefing.workflows_waiting_approval ?? approvals.length);
   const gwsLastSync = gwsStatus.last_synced_at
     ? String(gwsStatus.last_synced_at).replace("T", " ").slice(0, 16)
@@ -361,8 +363,87 @@ export function HomePage() {
               strokeWidth="1.2"
               strokeDasharray="3 6"
             />
+            <path
+              d="M 445 210 C 340 210, 290 296, 185 296"
+              fill="none"
+              stroke="url(#omnisSynapseGrad)"
+              strokeWidth="1.15"
+              strokeDasharray="3 6"
+              opacity={gwsSignedIn ? 0.85 : 0.4}
+            />
             <circle ref={outerDotRef} cx="555" cy="210" r="2.8" fill="#ecd289" opacity="0" />
           </motion.svg>
+        )}
+      </AnimatePresence>
+
+      {/* Symmetric Left-Flank Google Workspace Intelligence Card (visible alongside Project Brain on widescreen) */}
+      <AnimatePresence>
+        {!projectBrainOpen && (
+          <motion.aside
+            key="home-gws-left"
+            className="glass-panel glass-panel-gold omnis-home-gws-mini omnis-specular-surface"
+            aria-label="Google Workspace Intelligence summary"
+            data-testid="home-google-left-card"
+            onMouseMove={handleSpecularMove}
+            variants={glassCardVariants}
+            initial="initial"
+            animate="animate"
+            exit={{ opacity: 0, x: -24, scale: 0.96, transition: { duration: 0.2, ease: spatialEase } }}
+          >
+            <div className="omnis-home-brain-mini-head">
+              <span style={{ color: "var(--gold-bright)", whiteSpace: "nowrap" }}>✦ WORKSPACE</span>
+              <button
+                type="button"
+                className="omnis-topbar-action-btn"
+                style={{ padding: "2px 6px", whiteSpace: "nowrap" }}
+                onClick={() => navigate("/google")}
+                title="Open Google Workspace Intelligence Center"
+              >
+                Open ↗
+              </button>
+            </div>
+            <div className="omnis-brain-mini-kv">
+              <div>
+                Status:{" "}
+                <strong style={{ color: gwsSignedIn ? "var(--emerald)" : "var(--gold-bright)" }}>
+                  {gwsSignedIn ? "Connected" : "Ready to Connect"}
+                </strong>
+              </div>
+              {gwsSignedIn ? (
+                <>
+                  <div>
+                    Unread Mail: <strong style={{ color: gwsPriority > 0 ? "var(--amber)" : "var(--cyan)" }}>{gwsUnread} ({gwsPriority} priority)</strong>
+                  </div>
+                  <div>
+                    Meetings: <strong>{gwsMeetings} upcoming</strong>
+                  </div>
+                  <div>
+                    Docs &amp; Forms: <strong>{gwsDocs} docs · {gwsForms} forms</strong>
+                  </div>
+                  <div>
+                    Health: <strong style={{ color: "var(--gold-bright)" }}>{gwsHealthScore}%</strong>
+                  </div>
+                  <div>
+                    Last Sync: <span className="muted">{gwsLastSync}</span>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p className="muted" style={{ margin: "4px 0 8px", fontSize: 11.5, lineHeight: 1.45 }}>
+                    Gmail, Calendar, Drive, Docs, Sheets &amp; Forms unified with Project Brain &amp; Second Brain.
+                  </p>
+                  <button
+                    type="button"
+                    className="btn-gold"
+                    style={{ width: "100%", padding: "6px 10px", fontSize: 11.5 }}
+                    onClick={() => navigate("/google")}
+                  >
+                    ✦ Connect Google
+                  </button>
+                </>
+              )}
+            </div>
+          </motion.aside>
         )}
       </AnimatePresence>
 

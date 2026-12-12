@@ -136,23 +136,31 @@ def test_google_workspace_v2_encryption_one_click_forms_sheets_brief_and_audit(
             assert cb.status_code == 200
             assert "Connected to OMNIS" in cb.text
 
-            # 4. Verify raw SQLite columns are ENCRYPTED AT REST (zero plaintext token leakage!)
+            # 4. Verify raw SQLite columns (tokens + identity + cached items) are ENCRYPTED AT REST!
             raw_conn = sqlite3.connect(db_path)
             raw_row = raw_conn.execute(
-                "SELECT oauth_access_token, oauth_refresh_token FROM google_suite_config WHERE user_id=?",
+                "SELECT oauth_access_token, oauth_refresh_token, account_email FROM google_suite_config WHERE user_id=?",
                 (uid,),
             ).fetchone()
             raw_acct = raw_conn.execute(
                 "SELECT oauth_access_token, oauth_refresh_token FROM google_suite_accounts WHERE user_id=?",
                 (uid,),
             ).fetchone()
+            raw_item = raw_conn.execute(
+                "SELECT title, summary FROM google_suite_items WHERE user_id=? AND service='gmail' LIMIT 1",
+                (uid,),
+            ).fetchone()
             raw_conn.close()
             assert raw_row is not None and is_encrypted_secret(raw_row[0]) and is_encrypted_secret(raw_row[1])
+            assert is_encrypted_secret(raw_row[2])
+            assert "founder@omnis-live.io" not in raw_row[2]
             assert "ya29.live_oauth_token_12345" not in raw_row[0]
             assert "1//0glive_refresh_token_67890" not in raw_row[1]
             assert raw_acct is not None and is_encrypted_secret(raw_acct[0])
+            assert raw_item is not None and is_encrypted_secret(raw_item[0]) and is_encrypted_secret(raw_item[1])
+            assert "Rollout" not in raw_item[0]
 
-            # 5. Verify Dashboard includes Sheets, Forms (4 questions · 2 responses), Contacts, Meet, Conflicts, Morning Briefing
+            # 5. Verify Intelligence Engine: Email Intel, Doc/Forms Intel, Calendar Intel, Unified Tasks, Memory Candidates, Workspace Health
             dash = client.get("/system/google", params={"user_id": uid}).json()
             assert len(dash["sheets"]) == 1
             assert len(dash["forms"]) == 1
@@ -165,6 +173,63 @@ def test_google_workspace_v2_encryption_one_click_forms_sheets_brief_and_audit(
             assert dash["briefing"]["connected"] is True
             assert dash["briefing"]["upcoming_meetings_count"] == 2
             assert dash["briefing"]["active_forms_count"] == 1
+            assert len(dash["email_intelligence"]) == 2
+            assert dash["email_intelligence"][0]["intent"]
+            assert dash["email_intelligence"][0]["confidence"] >= 0.7
+            assert len(dash["document_intelligence"]) >= 3
+            assert any(d["kind"] == "Google Form" for d in dash["document_intelligence"])
+            assert len(dash["calendar_intelligence"]) == 2
+            assert len(dash["unified_tasks"]) >= 2
+            assert len(dash["memory_candidates"]) >= 1
+            assert dash["workspace_health"]["overall_score"] > 0
+            assert dash["analysis_ms"] < 250
+
+            # 5b. 'Reply with OMNIS' 5-tone Smart Reply (grounded, never auto-sends, shows Context Used & Reasoning)
+            for tone in ("professional", "friendly", "executive", "technical", "custom"):
+                sr = client.post(
+                    "/system/google/gmail/smart-reply",
+                    json={
+                        "user_id": uid,
+                        "email_id": "msg-live-1",
+                        "tone": tone,
+                        "custom_instruction": "Confirm Friday 2pm works.",
+                        "use_llm": False,
+                    },
+                ).json()
+                assert sr["requires_approval"] is True
+                assert sr["tone"] == tone
+                assert len(sr["context_used"]) >= 2
+                assert sr["reasoning_summary"]
+                assert sr["draft_body"]
+
+            # 5c. Approval-Gated Memory Candidate (never saved until explicitly approved!)
+            cand = dash["memory_candidates"][0]
+            app_mem = client.post(
+                "/system/google/memory-candidates/approve",
+                json={
+                    "user_id": uid,
+                    "candidate_id": cand["id"],
+                    "content": cand["content"],
+                    "source_service": cand["source_service"],
+                    "source_id": cand["source_id"],
+                },
+            ).json()
+            assert app_mem["approved"] is True and app_mem["memory_id"]
+
+            # 5d. Universal External Action Approval Gate (never mutates Gmail until approved!)
+            prop = client.post(
+                "/system/google/actions/propose",
+                json={
+                    "user_id": uid,
+                    "service": "gmail",
+                    "action_type": "gmail.mark_read",
+                    "title": "Mark Rollout Signoff email as read",
+                    "payload": {"message_id": "msg-live-1"},
+                },
+            ).json()
+            assert prop["state"] == "AWAITING_APPROVAL"
+            approved = client.post(f"/system/google/actions/{prop['id']}/approve", json={"user_id": uid}).json()
+            assert approved["state"] == "EXECUTED"
 
             # 6. Pre-Meeting Living Brief cross-references attendees + emails + Drive/Forms
             brief = client.get("/system/google/calendar/events/ev-live-1/brief", params={"user_id": uid}).json()

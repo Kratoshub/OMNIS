@@ -173,15 +173,50 @@ test.describe("OMNIS v2 Living Intelligence OS — Every-Page & Every-Button E2E
     await page.waitForTimeout(450);
     await page.screenshot({ path: join(SHOTS_DIR, "07-model-manager.png") });
 
-    // 10b. GOOGLE WORKSPACE INTELLIGENCE LAYER (directly below Models in Dock): Onboarding, 9-service checklist (incl. Forms), Trust Screen
+    // 10b. GOOGLE WORKSPACE INTELLIGENCE LAYER (directly below Models in Dock):
+    // Verify pre-connection onboarding + complete mock loopback OAuth -> verify Constellation, Email Intel, Reply with OMNIS, Memory Candidates & Health!
     await page.getByRole("link", { name: "Google", exact: true }).click();
     await expect(page.getByTestId("google-workspace-page")).toBeVisible();
     await expect(page.getByTestId("google-workspace-onboarding")).toBeVisible();
     await expect(page.getByTestId("google-permission-checklist")).toContainText("Google Forms");
     await expect(page.getByTestId("google-trust-screen")).toBeVisible();
     await expect(page.getByTestId("google-one-click-connect")).toBeVisible();
-    await page.waitForTimeout(450);
+    await page.waitForTimeout(400);
     await page.screenshot({ path: join(SHOTS_DIR, "12-google-workspace-onboarding.png") });
+
+    // Complete loopback OAuth against the Playwright mock Google server to audit ALL 7 connected intelligence lenses
+    const apiBase = "http://127.0.0.1:8001";
+    await page.request.put(`${apiBase}/system/google/config`, {
+      data: { user_id: "desktop-user", oauth_client_id: "73172932535-pw.apps.googleusercontent.com", oauth_client_secret: "GOCSPX-pw" },
+    });
+    const oauthStart = await (await page.request.post(`${apiBase}/system/google/oauth/start`, {
+      data: { user_id: "desktop-user" },
+    })).json();
+    await page.request.get(`${apiBase}/system/google/oauth/callback?code=pw-live-code&state=${encodeURIComponent(oauthStart.state)}`);
+    await page.reload({ waitUntil: "networkidle" });
+    await page.getByRole("link", { name: "Google", exact: true }).click();
+    await expect(page.getByTestId("google-executive-briefing")).toBeVisible({ timeout: 8000 });
+    await expect(page.getByTestId("google-memory-candidates")).toBeVisible();
+    await page.waitForTimeout(450);
+    await page.screenshot({ path: join(SHOTS_DIR, "13-google-workspace-constellation.png") });
+
+    // Audit Email Intelligence + 'Reply with OMNIS' 5-tone studio (with Mandatory Approval Gate)
+    await page.getByRole("tab", { name: "Email Intelligence" }).click();
+    await expect(page.getByTestId("email-intelligence-card").first()).toBeVisible();
+    await page.getByRole("button", { name: /Reply with OMNIS/i }).first().click();
+    await expect(page.getByTestId("reply-with-omnis-studio")).toBeVisible();
+    await expect(page.getByRole("button", { name: /Queue Mandatory Approval to Send/i })).toBeVisible({ timeout: 15_000 });
+    await page.waitForTimeout(350);
+    await page.screenshot({ path: join(SHOTS_DIR, "14-google-email-smart-reply.png") });
+
+    // Audit Calendar Intelligence, Document Intelligence, Task Intelligence, Workspace Health & Security tabs
+    await page.getByRole("tab", { name: "Calendar Intelligence" }).click();
+    await page.getByRole("tab", { name: "Document Intelligence" }).click();
+    await expect(page.getByTestId("document-intelligence-card").first()).toBeVisible();
+    await page.getByRole("tab", { name: "Task Intelligence" }).click();
+    await page.getByRole("tab", { name: "Workspace Health" }).click();
+    await expect(page.getByTestId("workspace-health-panel")).toBeVisible();
+    await page.getByRole("tab", { name: "Permissions & Security" }).click();
 
     // 11. ACTIVITY & APPROVALS: Click all 4 tabs
     await page.getByRole("link", { name: "Activity", exact: true }).click();
