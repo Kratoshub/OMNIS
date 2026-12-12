@@ -443,7 +443,16 @@ def start_google_oauth_flow(request: Request, payload: dict | None = None) -> di
     user_id = str(body.get("user_id", "desktop-user"))
     default_cb = f"{str(request.base_url).rstrip('/')}/system/google/oauth/callback"
     redirect_uri = str(body.get("redirect_uri") or default_cb)
-    return request.app.state.google_suite.start_oauth_login(user_id, redirect_uri=redirect_uri)
+    enabled_services = body.get("enabled_services")
+    service_access_modes = body.get("service_access_modes")
+    select_account = bool(body.get("select_account", False))
+    return request.app.state.google_suite.start_oauth_login(
+        user_id,
+        redirect_uri=redirect_uri,
+        enabled_services=enabled_services if isinstance(enabled_services, list) else None,
+        service_access_modes=service_access_modes if isinstance(service_access_modes, dict) else None,
+        select_account=select_account,
+    )
 
 
 @router.get("/google/oauth/callback")
@@ -460,8 +469,10 @@ def google_oauth_callback(
     if error or not code:
         msg = html_mod.escape(error or "Authorization code was not provided by Google.")
         return HTMLResponse(
-            f"<html><body style='background:#08111f;color:#eef4ff;font-family:system-ui;padding:48px;text-align:center'>"
-            f"<h2>Google Sign-In Canceled</h2><p>{msg}</p><p>You may close this tab and return to OMNIS.</p></body></html>",
+            f"<html><body style='background:#050505;color:#E8EDF4;font-family:system-ui;padding:56px;text-align:center'>"
+            f"<h2 style='color:#D8B863;letter-spacing:0.14em'>OMNIS · GOOGLE WORKSPACE</h2>"
+            f"<p style='color:#A8B4C7'>Sign-in was canceled: {msg}</p>"
+            f"<p style='color:#7A8596'>You may close this browser tab and return to OMNIS.</p></body></html>",
             status_code=400,
         )
     try:
@@ -473,25 +484,30 @@ def google_oauth_callback(
         )
         acct = html_mod.escape(str(status.get("account_email") or "your Google account"))
         return HTMLResponse(
-            f"<html><body style='background:#08111f;color:#eef4ff;font-family:system-ui;padding:48px;text-align:center'>"
-            f"<h2 style='color:#5be3d3'>Connected to OMNIS</h2>"
-            f"<p>Signed in as <strong>{acct}</strong>. Real-time Calendar, Gmail, Drive, Docs, Tasks & Maps are now active.</p>"
-            f"<p>You can close this browser tab and return to OMNIS.</p></body></html>",
+            f"<html><body style='background:#050505;color:#E8EDF4;font-family:system-ui;padding:56px;text-align:center'>"
+            f"<div style='max-width:460px;margin:0 auto;padding:32px;border-radius:18px;background:#0B0F14;border:1px solid rgba(216,184,99,0.38)'>"
+            f"<h2 style='color:#ECD289;margin:0 0 10px;letter-spacing:0.08em'>Connected to OMNIS</h2>"
+            f"<p style='color:#E8EDF4;margin:0 0 12px'>Signed in as <strong style='color:#38E8FF'>{acct}</strong></p>"
+            f"<p style='color:#A8B4C7;font-size:14px'>Encrypted tokens stored locally. Your approved Google Workspace services are synchronizing now.</p>"
+            f"<p style='color:#7A8596;font-size:13px;margin-top:18px'>You can safely close this tab and return to OMNIS.</p></div></body></html>",
             status_code=200,
         )
     except Exception as exc:  # noqa: BLE001
         err_text = html_mod.escape(str(exc))
         return HTMLResponse(
-            f"<html><body style='background:#08111f;color:#eef4ff;font-family:system-ui;padding:48px;text-align:center'>"
-            f"<h2 style='color:#ff9b9b'>Google Sign-In Failed</h2><p>{err_text}</p></body></html>",
+            f"<html><body style='background:#050505;color:#E8EDF4;font-family:system-ui;padding:56px;text-align:center'>"
+            f"<h2 style='color:#EF4444'>Google Sign-In Failed</h2><p style='color:#A8B4C7'>{err_text}</p></body></html>",
             status_code=400,
         )
 
 
 @router.post("/google/logout")
 def logout_google_suite(request: Request, payload: dict | None = None) -> dict:
-    user_id = str((payload or {}).get("user_id", "desktop-user"))
-    return request.app.state.google_suite.logout(user_id)
+    body = payload or {}
+    user_id = str(body.get("user_id", "desktop-user"))
+    revoke = bool(body.get("revoke", True))
+    remove_account = bool(body.get("remove_account", True))
+    return request.app.state.google_suite.logout(user_id, revoke=revoke, remove_account=remove_account)
 
 
 @router.post("/google/sync")
@@ -746,6 +762,67 @@ def run_google_automation_now(
 ) -> dict:
     user_id = str((payload or {}).get("user_id", "desktop-user"))
     return request.app.state.google_suite.run_automation_rule(user_id, rule_id)
+
+
+# --- V2 Google Workspace Intelligence Endpoints ---
+@router.post("/google/gmail/drafts")
+@_handle_google_errors
+def create_live_gmail_draft(request: Request, payload: dict) -> dict:
+    user_id = str(payload.get("user_id", "desktop-user"))
+    return request.app.state.google_suite.create_gmail_draft(
+        user_id,
+        to=str(payload.get("to") or ""),
+        subject=str(payload.get("subject") or ""),
+        body=str(payload.get("body") or ""),
+        thread_id=payload.get("thread_id"),
+    )
+
+
+@router.get("/google/calendar/events/{event_id}/brief")
+@_handle_google_errors
+def get_google_meeting_brief(
+    request: Request, event_id: str, user_id: str = "desktop-user",
+) -> dict:
+    return request.app.state.google_suite.build_meeting_brief(user_id, event_id)
+
+
+@router.post("/google/attach")
+@_handle_google_errors
+def attach_google_item_to_omnis(request: Request, payload: dict) -> dict:
+    user_id = str(payload.get("user_id", "desktop-user"))
+    return request.app.state.google_suite.attach_item_to_omnis(
+        user_id,
+        service=str(payload.get("service") or ""),
+        item_id=str(payload.get("item_id") or ""),
+        target=str(payload.get("target") or "memory"),
+        project_id=payload.get("project_id"),
+    )
+
+
+@router.get("/google/morning-briefing")
+def get_google_morning_briefing(request: Request, user_id: str = "desktop-user") -> dict:
+    return request.app.state.google_suite.morning_briefing(user_id)
+
+
+@router.post("/google/accounts/switch")
+@_handle_google_errors
+def switch_google_workspace_account(request: Request, payload: dict) -> dict:
+    user_id = str(payload.get("user_id", "desktop-user"))
+    account_email = str(payload.get("account_email") or "").strip()
+    if not account_email:
+        raise ValueError("account_email is required")
+    return request.app.state.google_suite.switch_account(user_id, account_email)
+
+
+@router.post("/google/cache/purge")
+def purge_google_workspace_cache(request: Request, payload: dict | None = None) -> dict:
+    user_id = str((payload or {}).get("user_id", "desktop-user"))
+    return request.app.state.google_suite.purge_local_cache(user_id)
+
+
+@router.get("/google/security")
+def get_google_workspace_security(request: Request, user_id: str = "desktop-user") -> dict:
+    return request.app.state.google_suite.security_summary(user_id)
 
 
 # --- Unified Conversation Brain (Phases 1–6) ---

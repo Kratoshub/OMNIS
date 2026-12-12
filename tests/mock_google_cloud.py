@@ -64,6 +64,17 @@ class MockGoogleCloudState:
                 "status": "needsAction",
             }
         }
+        self.sheets_meta: dict[str, dict[str, Any]] = {}
+        self.forms_meta: dict[str, dict[str, Any]] = {}
+        self.forms_responses: dict[str, list[dict[str, Any]]] = {}
+        self.contacts: list[dict[str, Any]] = []
+        self.drafts: list[dict[str, Any]] = []
+        self.revoked_tokens: list[str] = []
+        self.active_userinfo: dict[str, str] = {
+            "email": "founder@omnis-live.io",
+            "name": "OMNIS Founder",
+            "picture": "https://lh3.googleusercontent.com/a/default-user",
+        }
         self._seq = 10
 
     def next_id(self, prefix: str) -> str:
@@ -103,11 +114,31 @@ def start_mock_google_server() -> tuple[ThreadingHTTPServer, str, MockGoogleClou
                 self._json(405, {"error": "method_not_allowed"})
                 return
             if path == "/oauth2/v2/userinfo":
-                self._json(200, {
-                    "email": "founder@omnis-live.io",
-                    "name": "OMNIS Founder",
-                    "picture": "https://lh3.googleusercontent.com/a/default-user",
-                })
+                self._json(200, state.active_userinfo)
+                return
+            if path.startswith("/v4/spreadsheets/"):
+                sid = urllib.parse.unquote(path.rsplit("/", 1)[-1])
+                meta = state.sheets_meta.get(sid) or {
+                    "properties": {"title": "Sheet"},
+                    "sheets": [{"properties": {"title": "KPIs", "gridProperties": {"rowCount": 120, "columnCount": 8}}}],
+                }
+                self._json(200, meta)
+                return
+            if path.startswith("/v1/forms/") and path.endswith("/responses"):
+                fid = urllib.parse.unquote(path.split("/v1/forms/")[1].split("/responses")[0])
+                self._json(200, {"responses": state.forms_responses.get(fid, [])})
+                return
+            if path.startswith("/v1/forms/"):
+                fid = urllib.parse.unquote(path.rsplit("/", 1)[-1])
+                meta = state.forms_meta.get(fid) or {
+                    "formId": fid,
+                    "info": {"title": "Feedback Form", "description": "Collect user feedback"},
+                    "items": [{"itemId": "q1"}, {"itemId": "q2"}, {"itemId": "q3"}],
+                }
+                self._json(200, meta)
+                return
+            if path == "/v1/people/me/connections":
+                self._json(200, {"connections": state.contacts})
                 return
             if path == "/calendar/v3/calendars/primary/events":
                 self._json(200, {"items": list(state.events.values())})
@@ -176,7 +207,18 @@ def start_mock_google_server() -> tuple[ThreadingHTTPServer, str, MockGoogleClou
                     })
                 return
             if path == "/revoke":
+                qs = urllib.parse.parse_qs(parsed.query)
+                tok = qs.get("token", [""])[0]
+                if tok:
+                    state.revoked_tokens.append(tok)
                 self._json(200, {"revoked": True})
+                return
+            if path == "/gmail/v1/users/me/drafts":
+                body = self._body_json()
+                did = state.next_id("draft-live")
+                entry = {"id": did, "message": body.get("message", {})}
+                state.drafts.append(entry)
+                self._json(200, entry)
                 return
             if path == "/calendar/v3/calendars/primary/events":
                 body = self._body_json()

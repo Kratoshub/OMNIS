@@ -69,8 +69,11 @@ test.describe("OMNIS v2 Living Intelligence OS — Every-Page & Every-Button E2E
     await page.getByRole("button", { name: /Close Intelligence Status/i }).click();
     await expect(controlCenter).toBeHidden();
 
-    // 3. HOME PROJECT BRAIN DRAWER: Opening drawer collapses mini card so composer is never overlapped
+    // 3. HOME PROJECT BRAIN & WORKSPACE MINI-DOCK: Tab switcher + Drawer hides mini card so composer is never overlapped
     await expect(page.getByTestId("home-project-brain-mini")).toBeVisible();
+    await page.getByRole("tab", { name: /WORKSPACE/i }).click();
+    await expect(page.getByTestId("home-google-workspace-card")).toBeVisible();
+    await page.getByRole("tab", { name: /BRAIN/i }).click();
     await page.getByRole("button", { name: "◈ Project Brain", exact: true }).click();
     await expect(page.getByTestId("project-brain-drawer")).toBeVisible();
     await expect(page.getByTestId("home-project-brain-mini")).toBeHidden();
@@ -169,6 +172,16 @@ test.describe("OMNIS v2 Living Intelligence OS — Every-Page & Every-Button E2E
     await page.getByRole("button", { name: "Preview Redaction" }).click();
     await page.waitForTimeout(450);
     await page.screenshot({ path: join(SHOTS_DIR, "07-model-manager.png") });
+
+    // 10b. GOOGLE WORKSPACE INTELLIGENCE LAYER (directly below Models in Dock): Onboarding, 9-service checklist (incl. Forms), Trust Screen
+    await page.getByRole("link", { name: "Google", exact: true }).click();
+    await expect(page.getByTestId("google-workspace-page")).toBeVisible();
+    await expect(page.getByTestId("google-workspace-onboarding")).toBeVisible();
+    await expect(page.getByTestId("google-permission-checklist")).toContainText("Google Forms");
+    await expect(page.getByTestId("google-trust-screen")).toBeVisible();
+    await expect(page.getByTestId("google-one-click-connect")).toBeVisible();
+    await page.waitForTimeout(450);
+    await page.screenshot({ path: join(SHOTS_DIR, "12-google-workspace-onboarding.png") });
 
     // 11. ACTIVITY & APPROVALS: Click all 4 tabs
     await page.getByRole("link", { name: "Activity", exact: true }).click();

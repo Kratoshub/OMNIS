@@ -61,6 +61,7 @@ export function CommandPalette() {
       { id: "projects", label: "Project Intelligence Center", group: "Navigate", hint: "/projects", run: go("/projects") },
       { id: "memory", label: "Memory Bank — Second Brain", group: "Navigate", hint: "/memory", run: go("/memory") },
       { id: "models", label: "Model Manager — Local & Online AI", group: "Navigate", hint: "/models", run: go("/models") },
+      { id: "google", label: "Google Workspace Intelligence Center", group: "Navigate", hint: "/google", run: go("/google") },
       { id: "activity", label: "Activity, Approvals & Executions", group: "Navigate", hint: "/activity", run: go("/activity") },
       { id: "settings", label: "Settings — Appearance, Plugins & Google", group: "Navigate", hint: "/settings", run: go("/settings") },
       {

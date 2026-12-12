@@ -46,7 +46,7 @@ export function SettingsPage() {
   const startGoogleSignIn = async () => {
     try {
       const res = await api.startGoogleOAuth();
-      const url = String(res.auth_url ?? res.url ?? "");
+      const url = String(res.authorize_url ?? res.auth_url ?? res.url ?? "");
       if (url) window.open(url, "_blank", "noopener,noreferrer");
       setNotice("Opened Google OAuth Sign-In flow.");
     } catch (err) {
@@ -241,8 +241,11 @@ export function SettingsPage() {
             Connect Gmail, Drive, Docs, Sheets, and Calendar with approval-gated actions.
           </p>
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-            <button type="button" className="btn-gold" onClick={() => void startGoogleSignIn()}>
-              Sign in with Google
+            <Link to="/google" className="btn-gold">
+              ✦ Open Google Workspace Center ↗
+            </Link>
+            <button type="button" className="btn-glass" onClick={() => void startGoogleSignIn()}>
+              Quick Sign in with Google
             </button>
             <button
               type="button"
@@ -254,12 +257,12 @@ export function SettingsPage() {
             <button
               type="button"
               className="btn-glass btn-danger"
-              onClick={() => void api.logoutGoogleSuite?.().then(() => setNotice("Disconnected Google account."))}
+              onClick={() => void api.logoutGoogleSuite?.({ revoke: true }).then(() => setNotice("Revoked & disconnected Google account."))}
             >
-              Sign Out
+              Revoke &amp; Sign Out
             </button>
             <span className="badge">
-              Status: {Boolean(googleDash?.connected) ? "Connected" : "Not signed in"}
+              Status: {Boolean((googleDash?.status as Record<string, unknown> | undefined)?.signed_in) ? "Connected" : "Not signed in"}
             </span>
           </div>
         </section>

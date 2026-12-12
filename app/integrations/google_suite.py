@@ -44,8 +44,117 @@ GOOGLE_OAUTH_SCOPES = (
     "https://www.googleapis.com/auth/gmail.modify",
     "https://www.googleapis.com/auth/drive",
     "https://www.googleapis.com/auth/documents",
+    "https://www.googleapis.com/auth/spreadsheets",
+    "https://www.googleapis.com/auth/forms.body.readonly",
+    "https://www.googleapis.com/auth/forms.responses.readonly",
     "https://www.googleapis.com/auth/tasks",
+    "https://www.googleapis.com/auth/contacts.readonly",
 )
+
+SERVICE_SCOPE_CATALOG: dict[str, dict[str, Any]] = {
+    "gmail": {
+        "id": "gmail",
+        "label": "Gmail",
+        "description": "Search inbox, summarize threads, extract commitments, and prepare approval-gated drafts.",
+        "read_scopes": ["https://www.googleapis.com/auth/gmail.readonly"],
+        "write_scopes": ["https://www.googleapis.com/auth/gmail.modify"],
+        "supports_write": True,
+        "default_mode": "read",
+    },
+    "calendar": {
+        "id": "calendar",
+        "label": "Google Calendar",
+        "description": "Daily & weekly agendas, conflict detection, meeting briefs, and scheduling.",
+        "read_scopes": ["https://www.googleapis.com/auth/calendar.readonly"],
+        "write_scopes": ["https://www.googleapis.com/auth/calendar"],
+        "supports_write": True,
+        "default_mode": "read",
+    },
+    "drive": {
+        "id": "drive",
+        "label": "Google Drive",
+        "description": "Search recent files, surface workspace relationships, and link folders to Project Brain.",
+        "read_scopes": ["https://www.googleapis.com/auth/drive.readonly"],
+        "write_scopes": ["https://www.googleapis.com/auth/drive"],
+        "supports_write": True,
+        "default_mode": "read",
+    },
+    "docs": {
+        "id": "docs",
+        "label": "Google Docs",
+        "description": "Read and summarize project docs, extract specifications, and draft structured documents.",
+        "read_scopes": ["https://www.googleapis.com/auth/documents.readonly", "https://www.googleapis.com/auth/drive.readonly"],
+        "write_scopes": ["https://www.googleapis.com/auth/documents", "https://www.googleapis.com/auth/drive"],
+        "supports_write": True,
+        "default_mode": "read",
+    },
+    "sheets": {
+        "id": "sheets",
+        "label": "Google Sheets",
+        "description": "Inspect spreadsheet structure, tabs, and live KPI metrics for Project Brain & Memory.",
+        "read_scopes": ["https://www.googleapis.com/auth/spreadsheets.readonly", "https://www.googleapis.com/auth/drive.readonly"],
+        "write_scopes": ["https://www.googleapis.com/auth/spreadsheets"],
+        "supports_write": True,
+        "default_mode": "read",
+    },
+    "forms": {
+        "id": "forms",
+        "label": "Google Forms",
+        "description": "Inspect active forms, question schemas, and real-time survey/intake responses.",
+        "read_scopes": [
+            "https://www.googleapis.com/auth/forms.body.readonly",
+            "https://www.googleapis.com/auth/forms.responses.readonly",
+            "https://www.googleapis.com/auth/drive.readonly",
+        ],
+        "write_scopes": [],
+        "supports_write": False,
+        "default_mode": "read",
+    },
+    "tasks": {
+        "id": "tasks",
+        "label": "Google Tasks",
+        "description": "Sync personal action items bidirectionally with OMNIS Tasks & Morning Briefing.",
+        "read_scopes": ["https://www.googleapis.com/auth/tasks.readonly"],
+        "write_scopes": ["https://www.googleapis.com/auth/tasks"],
+        "supports_write": True,
+        "default_mode": "read",
+    },
+    "contacts": {
+        "id": "contacts",
+        "label": "Google Contacts",
+        "description": "Resolve meeting attendees and collaborators for smarter Pre-Meeting Briefs.",
+        "read_scopes": ["https://www.googleapis.com/auth/contacts.readonly"],
+        "write_scopes": [],
+        "supports_write": False,
+        "default_mode": "read",
+    },
+    "meet": {
+        "id": "meet",
+        "label": "Google Meet",
+        "description": "Surface upcoming Meet links, attendee rosters, and 1-click meeting prep cards.",
+        "read_scopes": ["https://www.googleapis.com/auth/calendar.readonly"],
+        "write_scopes": [],
+        "supports_write": False,
+        "default_mode": "read",
+        "note": "Meet links and attendee prep work on all accounts via Calendar; live Meet transcripts require a paid Workspace plan.",
+    },
+}
+
+_PROMPT_INJECTION_PATTERNS = (
+    re.compile(r"(?i)ignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions?"),
+    re.compile(r"(?i)(?:system\s*prompt|developer\s*instructions?|execute\s+tool|run\s+command)\s*:"),
+    re.compile(r"(?i)<\s*/?\s*(?:system|assistant|tool_call|function_call)[^>]*>"),
+)
+
+
+def sanitize_untrusted_google_text(raw: str, *, max_len: int = 1200) -> str:
+    """Neutralize prompt-injection directives in external Google emails/docs/forms before ingestion."""
+    text = (raw or "").strip()
+    if not text:
+        return ""
+    for pat in _PROMPT_INJECTION_PATTERNS:
+        text = pat.sub("[FILTERED_EXTERNAL_DIRECTIVE]", text)
+    return text[:max_len]
 
 
 class GoogleOnlineRequiredError(RuntimeError):
@@ -77,9 +186,9 @@ def _pkce_pair() -> tuple[str, str]:
 
 
 class GoogleWorkspaceIntelligenceService:
-    """Real-time online Google Workspace & Maps connector with OAuth 2.0 PKCE and full CRUD."""
+    """Real-time online Google Workspace & Maps connector with OAuth 2.0 PKCE, DPAPI encryption, and scoped access."""
 
-    SERVICES = ("calendar", "maps", "gmail", "drive", "tasks")
+    SERVICES = ("gmail", "calendar", "drive", "docs", "sheets", "forms", "tasks", "contacts", "meet", "maps")
 
     def __init__(
         self,
@@ -119,6 +228,18 @@ class GoogleWorkspaceIntelligenceService:
     @staticmethod
     def _docs_base() -> str:
         return os.environ.get("OMNIS_GOOGLE_DOCS_BASE", "https://docs.googleapis.com").rstrip("/")
+
+    @staticmethod
+    def _sheets_base() -> str:
+        return os.environ.get("OMNIS_GOOGLE_SHEETS_BASE", "https://sheets.googleapis.com").rstrip("/")
+
+    @staticmethod
+    def _forms_base() -> str:
+        return os.environ.get("OMNIS_GOOGLE_FORMS_BASE", "https://forms.googleapis.com").rstrip("/")
+
+    @staticmethod
+    def _people_base() -> str:
+        return os.environ.get("OMNIS_GOOGLE_PEOPLE_BASE", "https://people.googleapis.com").rstrip("/")
 
     @staticmethod
     def _maps_base() -> str:
@@ -202,26 +323,83 @@ class GoogleWorkspaceIntelligenceService:
         )
         return self.get_status(user_id)
 
+    def _resolve_oauth_client(self, user_id: str) -> tuple[str, str, str]:
+        """Resolve Desktop OAuth Client ID/Secret cleanly from custom config or bundled OMNIS env defaults."""
+        cfg = self._database.get_google_config(user_id)
+        db_id = cfg["oauth_client_id"].strip()
+        db_secret = cfg["oauth_client_secret"].strip()
+        if db_id:
+            return db_id, db_secret, "custom"
+        env_id = os.environ.get("OMNIS_GOOGLE_CLIENT_ID", "").strip()
+        env_secret = os.environ.get("OMNIS_GOOGLE_CLIENT_SECRET", "").strip()
+        if env_id:
+            return env_id, env_secret, "bundled"
+        return "", "", "unconfigured"
+
+    def build_scopes_for_selection(
+        self,
+        enabled_services: list[str] | None = None,
+        service_access_modes: dict[str, str] | None = None,
+    ) -> list[str]:
+        """Construct the minimal Google OAuth scope list matching ONLY the user's approved services & modes."""
+        if not enabled_services:
+            return list(GOOGLE_OAUTH_SCOPES)
+        modes = service_access_modes or {}
+        scopes: list[str] = ["openid", "email", "profile"]
+        seen = set(scopes)
+        for svc in enabled_services:
+            meta = SERVICE_SCOPE_CATALOG.get(str(svc).lower())
+            if not meta:
+                continue
+            mode = str(modes.get(meta["id"], meta.get("default_mode", "read"))).lower()
+            chosen = meta["write_scopes"] if (mode == "write" and meta["write_scopes"]) else meta["read_scopes"]
+            for sc in chosen:
+                if sc not in seen:
+                    seen.add(sc)
+                    scopes.append(sc)
+        return scopes
+
     def start_oauth_login(
         self,
         user_id: str,
         *,
         redirect_uri: str = "http://127.0.0.1:8000/system/google/oauth/callback",
+        enabled_services: list[str] | None = None,
+        service_access_modes: dict[str, str] | None = None,
+        select_account: bool = False,
     ) -> dict[str, Any]:
-        """Generate a real Google OAuth 2.0 PKCE authorization URL for browser sign-in."""
+        """Generate a real Google OAuth 2.0 PKCE authorization URL for browser loopback sign-in."""
         self._require_online()
-        cfg = self._database.get_google_config(user_id)
-        client_id = cfg["oauth_client_id"].strip()
+        client_id, _client_secret, source = self._resolve_oauth_client(user_id)
         if not client_id:
             raise ValueError(
-                "Enter your Google OAuth 2.0 Client ID (or paste your Google Cloud client_secret.json) before signing in.",
+                "One-click Google OAuth Client ID is not configured on this build yet. "
+                "Set OMNIS_GOOGLE_CLIENT_ID or open Advanced → Custom Google Cloud Credentials.",
             )
+        cfg = self._database.get_google_config(user_id)
+        if enabled_services is not None or service_access_modes is not None:
+            patch: dict[str, Any] = {}
+            if enabled_services is not None:
+                patch["enabled_services"] = [str(s).lower() for s in enabled_services if str(s).strip()]
+            if service_access_modes is not None:
+                patch["service_access_modes"] = {
+                    str(k).lower(): ("write" if str(v).lower() == "write" else "read")
+                    for k, v in service_access_modes.items()
+                }
+            cfg = self._database.upsert_google_config(user_id, **patch)
+            scopes = self.build_scopes_for_selection(cfg["enabled_services"], cfg["service_access_modes"])
+        elif cfg.get("service_access_modes"):
+            scopes = self.build_scopes_for_selection(cfg.get("enabled_services"), cfg.get("service_access_modes"))
+        else:
+            scopes = list(GOOGLE_OAUTH_SCOPES)
+
         verifier, challenge = _pkce_pair()
         state = secrets.token_urlsafe(24)
         self._oauth_states[state] = {
             "user_id": user_id,
             "code_verifier": verifier,
             "redirect_uri": redirect_uri,
+            "requested_scopes": " ".join(scopes),
             "created_at": datetime.now(UTC).isoformat(),
         }
         params = {
@@ -229,17 +407,29 @@ class GoogleWorkspaceIntelligenceService:
             "redirect_uri": redirect_uri,
             "response_type": "code",
             "access_type": "offline",
-            "prompt": "consent",
-            "scope": " ".join(GOOGLE_OAUTH_SCOPES),
+            "prompt": "select_account consent" if select_account else "consent",
+            "include_granted_scopes": "true",
+            "scope": " ".join(scopes),
             "state": state,
             "code_challenge": challenge,
             "code_challenge_method": "S256",
         }
         authorize_url = f"{self._auth_url_base()}?{urllib.parse.urlencode(params)}"
+        self._database.record_google_audit(
+            user_id,
+            service="oauth",
+            action="oauth_start",
+            account_email=cfg.get("account_email", ""),
+            scope_used=" ".join(scopes),
+            status="ok",
+            detail=f"Initiated PKCE loopback sign-in ({source} client, {len(scopes)} scopes)",
+        )
         return {
             "authorize_url": authorize_url,
             "state": state,
             "redirect_uri": redirect_uri,
+            "requested_scopes": scopes,
+            "oauth_source": source,
         }
 
     def complete_oauth_callback(
@@ -250,16 +440,16 @@ class GoogleWorkspaceIntelligenceService:
         fallback_user_id: str = "desktop-user",
         fallback_redirect_uri: str = "http://127.0.0.1:8000/system/google/oauth/callback",
     ) -> dict[str, Any]:
-        """Exchange OAuth authorization code for real Google tokens, fetch user profile, and sync live data."""
+        """Exchange OAuth authorization code for real Google tokens, encrypt & persist them, and sync live data."""
         self._require_online()
         session = self._oauth_states.pop(state, None)
         user_id = session["user_id"] if session else fallback_user_id
         redirect_uri = session["redirect_uri"] if session else fallback_redirect_uri
         code_verifier = session["code_verifier"] if session else ""
+        requested_scopes = (session or {}).get("requested_scopes", "").split()
 
         cfg = self._database.get_google_config(user_id)
-        client_id = cfg["oauth_client_id"].strip()
-        client_secret = cfg["oauth_client_secret"].strip()
+        client_id, client_secret, _source = self._resolve_oauth_client(user_id)
         if not client_id:
             raise ValueError("Missing Google OAuth Client ID for token exchange.")
 
@@ -276,7 +466,14 @@ class GoogleWorkspaceIntelligenceService:
 
         resp = httpx.post(f"{self._oauth_base()}/token", data=token_payload, timeout=10.0)
         if resp.status_code != 200:
-            detail = resp.text[:400]
+            detail = resp.text[:300]
+            self._database.record_google_audit(
+                user_id,
+                service="oauth",
+                action="token_exchange",
+                status="error",
+                detail=f"Google token exchange returned HTTP {resp.status_code}",
+            )
             raise GoogleApiError(f"Google OAuth token exchange failed ({resp.status_code}): {detail}")
 
         tdata = resp.json()
@@ -284,26 +481,55 @@ class GoogleWorkspaceIntelligenceService:
         refresh_token = str(tdata.get("refresh_token") or cfg["oauth_refresh_token"] or "")
         expires_in = int(tdata.get("expires_in") or 3600)
         expires_at = (datetime.now(UTC) + timedelta(seconds=expires_in)).isoformat(timespec="seconds")
+        granted_scopes = str(tdata.get("scope") or "").split() or requested_scopes or list(GOOGLE_OAUTH_SCOPES)
 
         # Fetch signed-in Google account profile
         profile = self._fetch_google_userinfo(access_token)
+        acct_email = str(profile.get("email") or "")
+        acct_name = str(profile.get("name") or acct_email or "Google User")
+        acct_pic = str(profile.get("picture") or "")
+
         self._database.upsert_google_config(
             user_id,
             oauth_access_token=access_token,
             oauth_refresh_token=refresh_token,
             token_expires_at=expires_at,
-            account_email=str(profile.get("email") or ""),
-            account_name=str(profile.get("name") or profile.get("email") or "Google User"),
-            account_picture=str(profile.get("picture") or ""),
+            account_email=acct_email,
+            account_name=acct_name,
+            account_picture=acct_pic,
+            granted_scopes=granted_scopes,
+            sync_paused=False,
+        )
+        if acct_email:
+            self._database.upsert_google_account(
+                user_id,
+                account_email=acct_email,
+                account_name=acct_name,
+                account_picture=acct_pic,
+                oauth_access_token=access_token,
+                oauth_refresh_token=refresh_token,
+                token_expires_at=expires_at,
+                granted_scopes=granted_scopes,
+                is_active=True,
+            )
+
+        self._database.record_google_audit(
+            user_id,
+            service="oauth",
+            action="connected",
+            account_email=acct_email,
+            scope_used=" ".join(granted_scopes),
+            status="ok",
+            detail=f"Encrypted tokens stored ({cfg['encryption_backend']}); {len(granted_scopes)} scopes granted",
         )
 
-        # Immediately pull real-time Calendar, Gmail, Drive, and Tasks
+        # Immediately pull real-time enabled Workspace services
         try:
             self.sync_all(user_id)
         except Exception:
             logger.warning("Initial Google sync after login encountered partial warning", exc_info=True)
 
-        self._publish("google.auth_changed", {"user_id": user_id, "signed_in": True, "email": profile.get("email")})
+        self._publish("google.auth_changed", {"user_id": user_id, "signed_in": True, "email": acct_email})
         return self.get_status(user_id)
 
     def _fetch_google_userinfo(self, access_token: str) -> dict[str, Any]:
@@ -340,17 +566,26 @@ class GoogleWorkspaceIntelligenceService:
                 pass
 
         if needs_refresh and refresh_token:
+            client_id, client_secret, _source = self._resolve_oauth_client(user_id)
             payload: dict[str, str] = {
-                "client_id": cfg["oauth_client_id"].strip(),
+                "client_id": client_id,
                 "refresh_token": refresh_token,
                 "grant_type": "refresh_token",
             }
-            if cfg["oauth_client_secret"].strip():
-                payload["client_secret"] = cfg["oauth_client_secret"].strip()
+            if client_secret:
+                payload["client_secret"] = client_secret
             resp = httpx.post(f"{self._oauth_base()}/token", data=payload, timeout=8.0)
             if resp.status_code != 200:
+                self._database.record_google_audit(
+                    user_id,
+                    service="oauth",
+                    action="token_refresh",
+                    account_email=cfg.get("account_email", ""),
+                    status="error",
+                    detail=f"Refresh failed (HTTP {resp.status_code})",
+                )
                 raise GoogleAuthRequiredError(
-                    "Your Google session expired and could not be refreshed. Please sign in again in Google Suite (/google).",
+                    "Your Google session expired and could not be refreshed. Please sign in again in Google Workspace (/google).",
                 )
             tdata = resp.json()
             access_token = str(tdata["access_token"])
@@ -361,17 +596,57 @@ class GoogleWorkspaceIntelligenceService:
                 oauth_access_token=access_token,
                 token_expires_at=expires_at,
             )
+            if cfg.get("account_email"):
+                self._database.upsert_google_account(
+                    user_id,
+                    account_email=cfg["account_email"],
+                    account_name=cfg.get("account_name", ""),
+                    account_picture=cfg.get("account_picture", ""),
+                    oauth_access_token=access_token,
+                    oauth_refresh_token=refresh_token,
+                    token_expires_at=expires_at,
+                    granted_scopes=cfg.get("granted_scopes", []),
+                    is_active=True,
+                )
+            self._database.record_google_audit(
+                user_id,
+                service="oauth",
+                action="token_refresh",
+                account_email=cfg.get("account_email", ""),
+                status="ok",
+                detail="Access token silently refreshed and re-encrypted",
+            )
         return access_token
 
-    def logout(self, user_id: str) -> dict[str, Any]:
+    def logout(self, user_id: str, *, revoke: bool = True, remove_account: bool = True) -> dict[str, Any]:
         cfg = self._database.get_google_config(user_id)
-        tok = cfg["oauth_access_token"].strip()
-        if tok and self.check_online():
-            try:
-                httpx.post(f"{self._oauth_base()}/revoke", params={"token": tok}, timeout=4.0)
-            except Exception:  # noqa: BLE001, S110
-                pass
+        acct_email = cfg.get("account_email", "")
+        revoked_remote = False
+        if revoke and self.check_online():
+            for tok in (cfg["oauth_refresh_token"].strip(), cfg["oauth_access_token"].strip()):
+                if not tok:
+                    continue
+                try:
+                    resp = httpx.post(f"{self._oauth_base()}/revoke", params={"token": tok}, timeout=4.0)
+                    if resp.status_code < 400:
+                        revoked_remote = True
+                except Exception:  # noqa: BLE001, S110
+                    pass
+        if remove_account and acct_email:
+            self._database.delete_google_account(user_id, acct_email)
         self._database.clear_google_session(user_id)
+        self._database.record_google_audit(
+            user_id,
+            service="oauth",
+            action="revoke_and_disconnect" if revoke else "disconnect",
+            account_email=acct_email,
+            status="ok",
+            detail=(
+                "Remote Google token revoked and local encrypted tokens & cache purged"
+                if revoked_remote
+                else "Local encrypted tokens & cache cleared"
+            ),
+        )
         self._publish("google.auth_changed", {"user_id": user_id, "signed_in": False})
         return self.get_status(user_id)
 
@@ -412,6 +687,9 @@ class GoogleWorkspaceIntelligenceService:
         else:
             mode = "live_authenticated"
 
+        client_id, client_secret, oauth_source = self._resolve_oauth_client(user_id)
+        accounts = self._database.list_google_accounts(user_id)
+
         return {
             "user_id": user_id,
             "online": online,
@@ -420,16 +698,28 @@ class GoogleWorkspaceIntelligenceService:
             "account_email": cfg["account_email"],
             "account_name": cfg["account_name"],
             "account_picture": cfg["account_picture"],
-            "oauth_client_id": cfg["oauth_client_id"],
-            "has_client_secret": bool(cfg["oauth_client_secret"].strip()),
+            "oauth_client_id": client_id,
+            "oauth_source": oauth_source,
+            "one_click_ready": bool(client_id),
+            "has_client_secret": bool(client_secret),
             "masked_oauth_token": _mask_secret(cfg["oauth_access_token"]),
+            "encryption_backend": cfg.get("encryption_backend", "Encrypted Local Vault"),
+            "tokens_encrypted": True,
+            "prompt_injection_firewall": True,
             "maps_live_key_configured": maps_key_set,
             "masked_maps_api_key": _mask_secret(cfg["maps_api_key"]),
             "home_address": cfg["home_address"],
             "work_address": cfg["work_address"],
             "auto_sync_enabled": cfg["auto_sync_enabled"],
             "sync_interval_minutes": cfg["sync_interval_minutes"],
+            "sync_window_days": cfg.get("sync_window_days", 30),
+            "ignore_promotions": cfg.get("ignore_promotions", True),
+            "briefing_enabled": cfg.get("briefing_enabled", True),
+            "sync_paused": cfg.get("sync_paused", False),
             "enabled_services": cfg["enabled_services"],
+            "service_access_modes": cfg.get("service_access_modes", {}),
+            "granted_scopes": cfg.get("granted_scopes", []),
+            "accounts_count": len(accounts),
             "last_synced_at": cfg["last_synced_at"],
             "counts": counts,
             "automation_rules_count": len(rules),
@@ -451,11 +741,25 @@ class GoogleWorkspaceIntelligenceService:
             "auto_sync_enabled",
             "sync_interval_minutes",
             "enabled_services",
+            "service_access_modes",
+            "sync_window_days",
+            "ignore_promotions",
+            "briefing_enabled",
+            "sync_paused",
         ):
             if key in payload and payload[key] is not None:
                 patch[key] = payload[key]
         if patch:
             self._database.upsert_google_config(user_id, **patch)
+            changed_keys = [k for k in patch if "secret" not in k and "token" not in k and "key" not in k]
+            if changed_keys:
+                self._database.record_google_audit(
+                    user_id,
+                    service="permissions",
+                    action="config_updated",
+                    status="ok",
+                    detail=f"Updated settings: {', '.join(changed_keys)}",
+                )
         return self.get_status(user_id)
 
     def _ensure_default_rules(self, user_id: str) -> list[dict[str, Any]]:
@@ -506,6 +810,9 @@ class GoogleWorkspaceIntelligenceService:
 
     def dashboard(self, user_id: str) -> dict[str, Any]:
         status = self.get_status(user_id)
+        accounts = self._database.list_google_accounts(user_id)
+        audit = self._database.list_google_audit(user_id, limit=40)
+        catalog = list(SERVICE_SCOPE_CATALOG.values())
         if not status["online"] or not status["signed_in"]:
             # Strictly return empty collections when offline or signed out — never fake data
             return {
@@ -514,18 +821,52 @@ class GoogleWorkspaceIntelligenceService:
                 "maps": [],
                 "gmail": [],
                 "drive": [],
+                "docs": [],
+                "sheets": [],
+                "forms": [],
                 "tasks": [],
+                "contacts": [],
+                "meet": [],
+                "conflicts": [],
+                "insights": {"unread_count": 0, "high_priority_count": 0, "commitments": []},
+                "briefing": self.morning_briefing(user_id),
+                "accounts": accounts,
+                "audit": audit,
+                "service_catalog": catalog,
                 "automation_rules": self._ensure_default_rules(user_id),
                 "pending_actions": [],
                 "proactive_alerts": [],
             }
+        drive_items = self._database.list_google_items(user_id, "drive")
+        docs_items = [
+            d for d in drive_items
+            if "document" in str((d.get("metadata") or {}).get("mime_type", "")).lower()
+        ]
+        sheets_items = self._database.list_google_items(user_id, "sheets") or [
+            d for d in drive_items
+            if "spreadsheet" in str((d.get("metadata") or {}).get("mime_type", "")).lower()
+        ]
+        forms_items = self._database.list_google_items(user_id, "forms")
+        contacts_items = self._database.list_google_items(user_id, "contacts")
+        meet_items = self._database.list_google_items(user_id, "meet")
         return {
             "status": status,
             "calendar": self._database.list_google_items(user_id, "calendar"),
             "maps": self._database.list_google_items(user_id, "maps"),
             "gmail": self._database.list_google_items(user_id, "gmail"),
-            "drive": self._database.list_google_items(user_id, "drive"),
+            "drive": drive_items,
+            "docs": docs_items,
+            "sheets": sheets_items,
+            "forms": forms_items,
             "tasks": self._database.list_google_items(user_id, "tasks"),
+            "contacts": contacts_items,
+            "meet": meet_items,
+            "conflicts": self.detect_calendar_conflicts(user_id),
+            "insights": self.extract_gmail_insights(user_id),
+            "briefing": self.morning_briefing(user_id),
+            "accounts": accounts,
+            "audit": audit,
+            "service_catalog": catalog,
             "automation_rules": self._ensure_default_rules(user_id),
             "pending_actions": self._database.list_google_pending_actions(user_id),
             "proactive_alerts": self.proactive_alerts(user_id),
@@ -538,169 +879,355 @@ class GoogleWorkspaceIntelligenceService:
         token = self._ensure_valid_token(user_id)
         headers = {"Authorization": f"Bearer {token}"}
         cfg = self._database.get_google_config(user_id)
+        if cfg.get("sync_paused"):
+            return {
+                "synced_at": cfg.get("last_synced_at"),
+                "synced_live_services": [],
+                "paused": True,
+                "errors": [],
+                "dashboard": self.dashboard(user_id),
+            }
+        enabled = {str(s).lower() for s in (cfg.get("enabled_services") or [])}
+        if not enabled:
+            enabled = {"calendar", "gmail", "drive", "docs", "sheets", "forms", "tasks", "contacts", "meet", "maps"}
+        sync_days = max(1, int(cfg.get("sync_window_days") or 30))
+        acct_email = cfg.get("account_email", "")
         synced_live: list[str] = []
         errors: list[str] = []
 
-        # 1. Google Calendar v3
-        cal_resp = httpx.get(
-            f"{self._api_base()}/calendar/v3/calendars/primary/events",
-            headers=headers,
-            params={
-                "timeMin": (datetime.now(UTC) - timedelta(hours=2)).isoformat(),
-                "maxResults": 25,
-                "singleEvents": "true",
-                "orderBy": "startTime",
-            },
-            timeout=8.0,
-        )
-        if cal_resp.status_code == 200:
-            self._database.clear_google_service_items(user_id, "calendar")
-            for ev in cal_resp.json().get("items", []):
-                if ev.get("status") == "cancelled":
-                    continue
-                start_iso = ev.get("start", {}).get("dateTime") or ev.get("start", {}).get("date")
-                end_iso = ev.get("end", {}).get("dateTime") or ev.get("end", {}).get("date")
-                loc = str(ev.get("location") or "")
-                self._database.upsert_google_item(
-                    user_id=user_id,
-                    service="calendar",
-                    item_id=str(ev["id"]),
-                    title=str(ev.get("summary") or "(No title)"),
-                    subtitle=loc or "Google Calendar",
-                    summary=str(ev.get("description") or ""),
-                    status="upcoming",
-                    priority="high" if loc else "normal",
-                    scheduled_at=start_iso,
-                    location=loc,
-                    metadata={
-                        "end_at": end_iso,
-                        "html_link": ev.get("htmlLink", ""),
-                        "hangout_link": ev.get("hangoutLink", ""),
-                        "attendees": [a.get("email") for a in ev.get("attendees", []) if a.get("email")],
-                    },
-                )
-            synced_live.append("calendar")
-        else:
-            errors.append(f"Calendar API ({cal_resp.status_code}): {cal_resp.text[:160]}")
+        # 1. Google Calendar v3 (+ Google Meet extraction)
+        if "calendar" in enabled or "meet" in enabled:
+            cal_resp = httpx.get(
+                f"{self._api_base()}/calendar/v3/calendars/primary/events",
+                headers=headers,
+                params={
+                    "timeMin": (datetime.now(UTC) - timedelta(hours=2)).isoformat(),
+                    "timeMax": (datetime.now(UTC) + timedelta(days=sync_days)).isoformat(),
+                    "maxResults": 30,
+                    "singleEvents": "true",
+                    "orderBy": "startTime",
+                },
+                timeout=8.0,
+            )
+            if cal_resp.status_code == 200:
+                self._database.clear_google_service_items(user_id, "calendar")
+                self._database.clear_google_service_items(user_id, "meet")
+                for ev in cal_resp.json().get("items", []):
+                    if ev.get("status") == "cancelled":
+                        continue
+                    start_iso = ev.get("start", {}).get("dateTime") or ev.get("start", {}).get("date")
+                    end_iso = ev.get("end", {}).get("dateTime") or ev.get("end", {}).get("date")
+                    loc = str(ev.get("location") or "")
+                    meet_link = str(ev.get("hangoutLink") or "")
+                    if not meet_link:
+                        for ep in (ev.get("conferenceData") or {}).get("entryPoints", []):
+                            if ep.get("entryPointType") == "video" and ep.get("uri"):
+                                meet_link = str(ep["uri"])
+                                break
+                    attendees = [a.get("email") for a in ev.get("attendees", []) if a.get("email")]
+                    if "calendar" in enabled:
+                        self._database.upsert_google_item(
+                            user_id=user_id,
+                            service="calendar",
+                            item_id=str(ev["id"]),
+                            title=str(ev.get("summary") or "(No title)"),
+                            subtitle=loc or ("Google Meet" if meet_link else "Google Calendar"),
+                            summary=sanitize_untrusted_google_text(str(ev.get("description") or "")),
+                            status="upcoming",
+                            priority="high" if (loc or meet_link) else "normal",
+                            scheduled_at=start_iso,
+                            location=loc,
+                            metadata={
+                                "end_at": end_iso,
+                                "html_link": ev.get("htmlLink", ""),
+                                "hangout_link": meet_link,
+                                "attendees": attendees,
+                            },
+                        )
+                    if "meet" in enabled and meet_link:
+                        self._database.upsert_google_item(
+                            user_id=user_id,
+                            service="meet",
+                            item_id=f"meet-{ev['id']}",
+                            title=str(ev.get("summary") or "Google Meet Session"),
+                            subtitle=f"{len(attendees)} attendee(s) · {meet_link}",
+                            summary=sanitize_untrusted_google_text(str(ev.get("description") or "")),
+                            status="upcoming",
+                            priority="high",
+                            scheduled_at=start_iso,
+                            location=meet_link,
+                            metadata={
+                                "event_id": str(ev["id"]),
+                                "end_at": end_iso,
+                                "hangout_link": meet_link,
+                                "attendees": attendees,
+                            },
+                        )
+                if "calendar" in enabled:
+                    synced_live.append("calendar")
+                if "meet" in enabled:
+                    synced_live.append("meet")
+            else:
+                errors.append(f"Calendar API ({cal_resp.status_code}): {cal_resp.text[:160]}")
 
-        # 2. Gmail v1
-        gm_resp = httpx.get(
-            f"{self._api_base()}/gmail/v1/users/me/messages",
-            headers=headers,
-            params={"maxResults": 12, "q": "in:inbox"},
-            timeout=8.0,
-        )
-        if gm_resp.status_code == 200:
-            self._database.clear_google_service_items(user_id, "gmail")
-            for msg_ref in gm_resp.json().get("messages", [])[:12]:
-                mid = str(msg_ref["id"])
-                detail = httpx.get(
-                    f"{self._api_base()}/gmail/v1/users/me/messages/{mid}",
-                    headers=headers,
-                    params={"format": "metadata", "metadataHeaders": ["Subject", "From", "Date"]},
-                    timeout=6.0,
-                )
-                if detail.status_code == 200:
-                    djson = detail.json()
-                    hdrs = {
-                        h["name"].lower(): h["value"]
-                        for h in djson.get("payload", {}).get("headers", [])
-                    }
-                    subj = hdrs.get("subject", "(No subject)")
-                    sender = hdrs.get("from", "Unknown sender")
-                    labels = djson.get("labelIds", [])
-                    unread = "UNREAD" in labels
-                    urgent = "IMPORTANT" in labels or any(
-                        w in subj.lower() for w in ("urgent", "action", "approve", "deadline", "asap", "invoice")
+        # 2. Gmail v1 (respects sync_window_days & ignore_promotions)
+        if "gmail" in enabled:
+            q_parts = ["in:inbox", f"newer_than:{sync_days}d"]
+            if cfg.get("ignore_promotions", True):
+                q_parts.append("-category:promotions -category:social")
+            gm_resp = httpx.get(
+                f"{self._api_base()}/gmail/v1/users/me/messages",
+                headers=headers,
+                params={"maxResults": 16, "q": " ".join(q_parts)},
+                timeout=8.0,
+            )
+            if gm_resp.status_code == 200:
+                self._database.clear_google_service_items(user_id, "gmail")
+                for msg_ref in gm_resp.json().get("messages", [])[:16]:
+                    mid = str(msg_ref["id"])
+                    detail = httpx.get(
+                        f"{self._api_base()}/gmail/v1/users/me/messages/{mid}",
+                        headers=headers,
+                        params={"format": "metadata", "metadataHeaders": ["Subject", "From", "Date"]},
+                        timeout=6.0,
                     )
-                    self._database.upsert_google_item(
-                        user_id=user_id,
-                        service="gmail",
-                        item_id=mid,
-                        title=subj,
-                        subtitle=f"From: {sender}",
-                        summary=str(djson.get("snippet") or ""),
-                        status="action_required" if (urgent and unread) else "unread" if unread else "read",
-                        priority="critical" if (urgent and unread) else "normal",
-                        scheduled_at=hdrs.get("date"),
-                        metadata={
-                            "sender": sender,
-                            "thread_id": djson.get("threadId", ""),
-                            "labels": labels,
-                            "unread": unread,
-                        },
-                    )
-            synced_live.append("gmail")
-        else:
-            errors.append(f"Gmail API ({gm_resp.status_code}): {gm_resp.text[:160]}")
+                    if detail.status_code == 200:
+                        djson = detail.json()
+                        hdrs = {
+                            h["name"].lower(): h["value"]
+                            for h in djson.get("payload", {}).get("headers", [])
+                        }
+                        subj = sanitize_untrusted_google_text(hdrs.get("subject", "(No subject)"), max_len=240)
+                        sender = hdrs.get("from", "Unknown sender")
+                        labels = djson.get("labelIds", [])
+                        unread = "UNREAD" in labels
+                        urgent = "IMPORTANT" in labels or any(
+                            w in subj.lower() for w in ("urgent", "action", "approve", "deadline", "asap", "invoice", "review")
+                        )
+                        self._database.upsert_google_item(
+                            user_id=user_id,
+                            service="gmail",
+                            item_id=mid,
+                            title=subj,
+                            subtitle=f"From: {sender}",
+                            summary=sanitize_untrusted_google_text(str(djson.get("snippet") or "")),
+                            status="action_required" if (urgent and unread) else "unread" if unread else "read",
+                            priority="critical" if (urgent and unread) else "normal",
+                            scheduled_at=hdrs.get("date"),
+                            metadata={
+                                "sender": sender,
+                                "thread_id": djson.get("threadId", ""),
+                                "labels": labels,
+                                "unread": unread,
+                            },
+                        )
+                synced_live.append("gmail")
+            else:
+                errors.append(f"Gmail API ({gm_resp.status_code}): {gm_resp.text[:160]}")
 
-        # 3. Google Drive v3
-        dr_resp = httpx.get(
-            f"{self._api_base()}/drive/v3/files",
-            headers=headers,
-            params={
-                "pageSize": 15,
-                "q": "trashed = false",
-                "orderBy": "modifiedTime desc",
-                "fields": "files(id,name,mimeType,webViewLink,modifiedTime)",
-            },
-            timeout=8.0,
-        )
-        if dr_resp.status_code == 200:
-            self._database.clear_google_service_items(user_id, "drive")
-            for f in dr_resp.json().get("files", []):
-                mime = str(f.get("mimeType") or "application/octet-stream")
-                kind_label = (
-                    "Google Doc" if "document" in mime
-                    else "Google Sheet" if "spreadsheet" in mime
-                    else "Google Slides" if "presentation" in mime
-                    else mime.split("/")[-1]
-                )
-                self._database.upsert_google_item(
-                    user_id=user_id,
-                    service="drive",
-                    item_id=str(f["id"]),
-                    title=str(f.get("name", "Untitled")),
-                    subtitle=f"{kind_label} · Modified {str(f.get('modifiedTime', ''))[:16]}",
-                    summary=str(f.get("webViewLink") or ""),
-                    status="indexed",
-                    metadata={
-                        "mime_type": mime,
-                        "web_link": f.get("webViewLink", ""),
-                        "modified_time": f.get("modifiedTime", ""),
-                    },
-                )
-            synced_live.append("drive")
-        else:
-            errors.append(f"Drive API ({dr_resp.status_code}): {dr_resp.text[:160]}")
+        # 3. Google Drive v3 + Docs + Sheets + Forms discovery
+        if any(s in enabled for s in ("drive", "docs", "sheets", "forms")):
+            dr_resp = httpx.get(
+                f"{self._api_base()}/drive/v3/files",
+                headers=headers,
+                params={
+                    "pageSize": 25,
+                    "q": "trashed = false",
+                    "orderBy": "modifiedTime desc",
+                    "fields": "files(id,name,mimeType,webViewLink,modifiedTime)",
+                },
+                timeout=8.0,
+            )
+            if dr_resp.status_code == 200:
+                self._database.clear_google_service_items(user_id, "drive")
+                if "sheets" in enabled:
+                    self._database.clear_google_service_items(user_id, "sheets")
+                if "forms" in enabled:
+                    self._database.clear_google_service_items(user_id, "forms")
+                for f in dr_resp.json().get("files", []):
+                    mime = str(f.get("mimeType") or "application/octet-stream")
+                    fid = str(f["id"])
+                    fname = sanitize_untrusted_google_text(str(f.get("name", "Untitled")), max_len=200)
+                    mod_time = str(f.get("modifiedTime", ""))
+                    web_link = str(f.get("webViewLink") or "")
+                    kind_label = (
+                        "Google Doc" if "document" in mime
+                        else "Google Sheet" if "spreadsheet" in mime
+                        else "Google Form" if "vnd.google-apps.form" in mime
+                        else "Google Slides" if "presentation" in mime
+                        else mime.split("/")[-1]
+                    )
+                    if "drive" in enabled or "docs" in enabled:
+                        self._database.upsert_google_item(
+                            user_id=user_id,
+                            service="drive",
+                            item_id=fid,
+                            title=fname,
+                            subtitle=f"{kind_label} · Modified {mod_time[:16]}",
+                            summary=web_link,
+                            status="indexed",
+                            metadata={
+                                "mime_type": mime,
+                                "kind": kind_label,
+                                "web_link": web_link,
+                                "modified_time": mod_time,
+                            },
+                        )
+                    # Enrich Google Sheets metadata via Sheets v4
+                    if "sheets" in enabled and "spreadsheet" in mime:
+                        sheet_tabs: list[str] = []
+                        try:
+                            sh_resp = httpx.get(
+                                f"{self._sheets_base()}/v4/spreadsheets/{fid}",
+                                headers=headers,
+                                params={"fields": "properties.title,sheets.properties(title,gridProperties)"},
+                                timeout=5.0,
+                            )
+                            if sh_resp.status_code == 200:
+                                for sh in sh_resp.json().get("sheets", []):
+                                    props = sh.get("properties") or {}
+                                    gp = props.get("gridProperties") or {}
+                                    sheet_tabs.append(
+                                        f"{props.get('title', 'Sheet')} ({gp.get('rowCount', 0)}×{gp.get('columnCount', 0)})"
+                                    )
+                        except Exception:  # noqa: BLE001, S110
+                            pass
+                        self._database.upsert_google_item(
+                            user_id=user_id,
+                            service="sheets",
+                            item_id=fid,
+                            title=fname,
+                            subtitle=f"{len(sheet_tabs) or 1} tab(s) · Modified {mod_time[:16]}",
+                            summary=", ".join(sheet_tabs) if sheet_tabs else web_link,
+                            status="indexed",
+                            metadata={
+                                "mime_type": mime,
+                                "tabs": sheet_tabs,
+                                "web_link": web_link,
+                                "modified_time": mod_time,
+                            },
+                        )
+                    # Enrich Google Forms schema & live responses via Forms v1
+                    if "forms" in enabled and "vnd.google-apps.form" in mime:
+                        q_count = 0
+                        resp_count = 0
+                        latest_resp_at = ""
+                        form_desc = ""
+                        try:
+                            fm_resp = httpx.get(
+                                f"{self._forms_base()}/v1/forms/{fid}",
+                                headers=headers,
+                                timeout=5.0,
+                            )
+                            if fm_resp.status_code == 200:
+                                fjson = fm_resp.json()
+                                q_count = len(fjson.get("items") or [])
+                                form_desc = sanitize_untrusted_google_text(
+                                    str((fjson.get("info") or {}).get("description") or ""),
+                                    max_len=240,
+                                )
+                            rs_resp = httpx.get(
+                                f"{self._forms_base()}/v1/forms/{fid}/responses",
+                                headers=headers,
+                                timeout=5.0,
+                            )
+                            if rs_resp.status_code == 200:
+                                responses = rs_resp.json().get("responses") or []
+                                resp_count = len(responses)
+                                if responses:
+                                    latest_resp_at = str(responses[0].get("lastSubmittedTime") or "")
+                        except Exception:  # noqa: BLE001, S110
+                            pass
+                        self._database.upsert_google_item(
+                            user_id=user_id,
+                            service="forms",
+                            item_id=fid,
+                            title=fname,
+                            subtitle=f"{q_count} question(s) · {resp_count} response(s)",
+                            summary=form_desc or web_link,
+                            status="active" if resp_count > 0 else "indexed",
+                            priority="high" if resp_count > 0 else "normal",
+                            metadata={
+                                "mime_type": mime,
+                                "question_count": q_count,
+                                "response_count": resp_count,
+                                "latest_response_at": latest_resp_at,
+                                "web_link": web_link,
+                                "modified_time": mod_time,
+                            },
+                        )
+                if "drive" in enabled:
+                    synced_live.append("drive")
+                if "docs" in enabled:
+                    synced_live.append("docs")
+                if "sheets" in enabled:
+                    synced_live.append("sheets")
+                if "forms" in enabled:
+                    synced_live.append("forms")
+            else:
+                errors.append(f"Drive API ({dr_resp.status_code}): {dr_resp.text[:160]}")
 
         # 4. Google Tasks v1
-        tk_resp = httpx.get(
-            f"{self._api_base()}/tasks/v1/lists/@default/tasks",
-            headers=headers,
-            params={"maxResults": 25, "showCompleted": "true"},
-            timeout=8.0,
-        )
-        if tk_resp.status_code == 200:
-            self._database.clear_google_service_items(user_id, "tasks")
-            for t in tk_resp.json().get("items", []):
-                st = "completed" if t.get("status") == "completed" else "open"
-                self._database.upsert_google_item(
-                    user_id=user_id,
-                    service="tasks",
-                    item_id=str(t["id"]),
-                    title=str(t.get("title") or "Untitled task"),
-                    subtitle="Completed" if st == "completed" else (f"Due {str(t['due'])[:10]}" if t.get("due") else "Google Tasks"),
-                    summary=str(t.get("notes") or ""),
-                    status=st,
-                    scheduled_at=t.get("due"),
-                    metadata={"raw_status": t.get("status", "needsAction")},
-                )
-            synced_live.append("tasks")
-        else:
-            errors.append(f"Tasks API ({tk_resp.status_code}): {tk_resp.text[:160]}")
+        if "tasks" in enabled:
+            tk_resp = httpx.get(
+                f"{self._api_base()}/tasks/v1/lists/@default/tasks",
+                headers=headers,
+                params={"maxResults": 25, "showCompleted": "true"},
+                timeout=8.0,
+            )
+            if tk_resp.status_code == 200:
+                self._database.clear_google_service_items(user_id, "tasks")
+                for t in tk_resp.json().get("items", []):
+                    st = "completed" if t.get("status") == "completed" else "open"
+                    self._database.upsert_google_item(
+                        user_id=user_id,
+                        service="tasks",
+                        item_id=str(t["id"]),
+                        title=str(t.get("title") or "Untitled task"),
+                        subtitle="Completed" if st == "completed" else (f"Due {str(t['due'])[:10]}" if t.get("due") else "Google Tasks"),
+                        summary=sanitize_untrusted_google_text(str(t.get("notes") or "")),
+                        status=st,
+                        scheduled_at=t.get("due"),
+                        metadata={"raw_status": t.get("status", "needsAction")},
+                    )
+                synced_live.append("tasks")
+            else:
+                errors.append(f"Tasks API ({tk_resp.status_code}): {tk_resp.text[:160]}")
 
-        # 5. Live Calendar x Maps Commute Calculation (only if Maps API key is configured & Home address set)
+        # 5. Google Contacts (People API v1)
+        if "contacts" in enabled:
+            try:
+                ct_resp = httpx.get(
+                    f"{self._people_base()}/v1/people/me/connections",
+                    headers=headers,
+                    params={"pageSize": 25, "personFields": "names,emailAddresses,organizations"},
+                    timeout=6.0,
+                )
+                if ct_resp.status_code == 200:
+                    self._database.clear_google_service_items(user_id, "contacts")
+                    for idx, person in enumerate(ct_resp.json().get("connections", [])):
+                        names = person.get("names") or []
+                        emails = person.get("emailAddresses") or []
+                        orgs = person.get("organizations") or []
+                        display = str((names[0].get("displayName") if names else "") or (emails[0].get("value") if emails else "Contact"))
+                        email_val = str(emails[0].get("value") if emails else "")
+                        org_val = str(orgs[0].get("name") if orgs else "")
+                        self._database.upsert_google_item(
+                            user_id=user_id,
+                            service="contacts",
+                            item_id=str(person.get("resourceName") or f"contact-{idx}"),
+                            title=display,
+                            subtitle=email_val or "Google Contact",
+                            summary=org_val,
+                            status="indexed",
+                            metadata={"email": email_val, "organization": org_val},
+                        )
+                    synced_live.append("contacts")
+            except Exception:  # noqa: BLE001, S110
+                # People API may not be enabled on older mock servers; treat softly
+                pass
+
+        # 6. Live Calendar x Maps Commute Calculation (only if Maps API key is configured & Home address set)
         if cfg["maps_api_key"].strip() and cfg["home_address"].strip():
             for ev in self._database.list_google_items(user_id, "calendar"):
                 loc = str(ev.get("location") or "").strip()
@@ -718,6 +1245,15 @@ class GoogleWorkspaceIntelligenceService:
 
         now_iso = datetime.now(UTC).isoformat(timespec="seconds")
         self._database.upsert_google_config(user_id, last_synced_at=now_iso)
+        self._database.record_google_audit(
+            user_id,
+            service="sync",
+            action="sync_all",
+            account_email=acct_email,
+            scope_used=",".join(synced_live),
+            status="ok" if not errors else "partial",
+            detail=f"Synced {', '.join(synced_live) or 'none'} ({len(errors)} warning(s))",
+        )
         self._publish("google.synced", {"user_id": user_id, "synced_live": synced_live, "at": now_iso})
         return {
             "synced_at": now_iso,
@@ -1830,6 +2366,349 @@ class GoogleWorkspaceIntelligenceService:
 
         except (GoogleOnlineRequiredError, GoogleAuthRequiredError, GoogleApiError, ValueError) as exc:
             return {"status": "ANSWERED", "message": f"**Google Suite Notice:** {exc}"}
+
+    # -------------------------------------------------------------------------
+    # V2 WORKSPACE INTELLIGENCE: DRAFTS, CONFLICTS, MEETING BRIEF, ATTACH, BRIEFING, ACCOUNTS, AUDIT
+    # -------------------------------------------------------------------------
+    def create_gmail_draft(
+        self,
+        user_id: str,
+        *,
+        to: str,
+        subject: str,
+        body: str,
+        thread_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Save a real Gmail draft without sending (safe Draft-First workflow)."""
+        token = self._ensure_valid_token(user_id)
+        msg = EmailMessage()
+        msg["To"] = to.strip()
+        msg["Subject"] = subject.strip() or "(No subject)"
+        msg.set_content(body.strip())
+        raw = base64.urlsafe_b64encode(msg.as_bytes()).decode("ascii")
+        payload: dict[str, Any] = {"message": {"raw": raw}}
+        if thread_id:
+            payload["message"]["threadId"] = thread_id
+        resp = httpx.post(
+            f"{self._api_base()}/gmail/v1/users/me/drafts",
+            headers={"Authorization": f"Bearer {token}"},
+            json=payload,
+            timeout=8.0,
+        )
+        if resp.status_code not in {200, 201}:
+            raise GoogleApiError(f"Gmail draft creation failed ({resp.status_code}): {resp.text[:240]}")
+        data = resp.json()
+        self._database.record_google_audit(
+            user_id,
+            service="gmail",
+            action="create_draft",
+            scope_used="gmail.modify",
+            status="ok",
+            detail=f"Saved draft for {to.strip()} (never sent automatically)",
+        )
+        return {"draft_id": str(data.get("id") or ""), "to": to.strip(), "subject": subject.strip(), "status": "draft_saved"}
+
+    def detect_calendar_conflicts(self, user_id: str) -> list[dict[str, Any]]:
+        """Detect overlapping Google Calendar meetings cleanly."""
+        events = self._database.list_google_items(user_id, "calendar")
+        parsed: list[tuple[datetime, datetime, dict[str, Any]]] = []
+        for ev in events:
+            start_raw = ev.get("scheduled_at")
+            if not start_raw:
+                continue
+            try:
+                s_dt = datetime.fromisoformat(str(start_raw).replace("Z", "+00:00"))
+                if s_dt.tzinfo is None:
+                    s_dt = s_dt.replace(tzinfo=UTC)
+                end_raw = (ev.get("metadata") or {}).get("end_at")
+                if end_raw:
+                    e_dt = datetime.fromisoformat(str(end_raw).replace("Z", "+00:00"))
+                    if e_dt.tzinfo is None:
+                        e_dt = e_dt.replace(tzinfo=UTC)
+                else:
+                    e_dt = s_dt + timedelta(minutes=45)
+                parsed.append((s_dt, e_dt, ev))
+            except ValueError:
+                continue
+        parsed.sort(key=lambda pair: pair[0])
+        conflicts: list[dict[str, Any]] = []
+        for i in range(len(parsed) - 1):
+            s1, e1, ev1 = parsed[i]
+            s2, e2, ev2 = parsed[i + 1]
+            if e1 > s2:
+                overlap_mins = max(1, int((min(e1, e2) - s2).total_seconds() // 60))
+                conflicts.append({
+                    "event_a_id": ev1["id"],
+                    "event_a_title": ev1["title"],
+                    "event_b_id": ev2["id"],
+                    "event_b_title": ev2["title"],
+                    "overlap_minutes": overlap_mins,
+                    "starts_at": s2.isoformat(),
+                })
+        return conflicts
+
+    def extract_gmail_insights(self, user_id: str) -> dict[str, Any]:
+        """Surface unread counts, priority alerts, and commitments extracted from synced Gmail."""
+        messages = self._database.list_google_items(user_id, "gmail")
+        unread = [m for m in messages if (m.get("metadata") or {}).get("unread") or m.get("status") in {"unread", "action_required"}]
+        high_priority = [m for m in messages if m.get("priority") == "critical" or m.get("status") == "action_required"]
+        commitments: list[dict[str, Any]] = []
+        keywords = ("please", "approve", "deadline", "review", "confirm", "send", "follow up", "action", "schedule", "invoice")
+        for m in messages:
+            text = f"{m.get('title', '')} {m.get('summary', '')}".lower()
+            if any(k in text for k in keywords):
+                commitments.append({
+                    "message_id": m["id"],
+                    "subject": m["title"],
+                    "sender": (m.get("metadata") or {}).get("sender", m.get("subtitle", "")),
+                    "snippet": m.get("summary", "")[:180],
+                    "priority": m.get("priority", "normal"),
+                })
+        return {
+            "total_synced": len(messages),
+            "unread_count": len(unread),
+            "high_priority_count": len(high_priority),
+            "commitments": commitments[:8],
+        }
+
+    def build_meeting_brief(self, user_id: str, event_id: str) -> dict[str, Any]:
+        """Pre-Meeting Living Brief correlating attendees & topic across Gmail, Drive/Docs/Sheets/Forms, Projects & Memory."""
+        events = self._database.list_google_items(user_id, "calendar")
+        target = next((e for e in events if str(e["id"]) == str(event_id)), None)
+        if target is None:
+            raise ValueError(f"Calendar event '{event_id}' not found in synced schedule.")
+        meta = target.get("metadata") or {}
+        attendees = [str(a).lower() for a in (meta.get("attendees") or [])]
+        title_tokens = {w.lower() for w in re.findall(r"[A-Za-z0-9]{4,}", str(target.get("title") or ""))}
+
+        def _matches(text: str) -> bool:
+            low = text.lower()
+            return any(a in low for a in attendees) or any(tok in low for tok in title_tokens)
+
+        related_emails = [
+            {"id": m["id"], "title": m["title"], "subtitle": m["subtitle"], "summary": m["summary"]}
+            for m in self._database.list_google_items(user_id, "gmail")
+            if _matches(f"{m['title']} {m['subtitle']} {m['summary']}")
+        ][:5]
+        related_files = [
+            {"id": d["id"], "title": d["title"], "subtitle": d["subtitle"], "service": d["service"]}
+            for d in (
+                self._database.list_google_items(user_id, "drive")
+                + self._database.list_google_items(user_id, "sheets")
+                + self._database.list_google_items(user_id, "forms")
+            )
+            if _matches(f"{d['title']} {d['summary']}")
+        ][:5]
+        related_memories: list[dict[str, Any]] = []
+        try:
+            for mem in self._memory._repository.list_for_search(user_id, scope="user"):
+                content = str(getattr(mem, "content", "") or "")
+                if _matches(content):
+                    related_memories.append({"id": str(getattr(mem, "id", "")), "content": content[:180]})
+                    if len(related_memories) >= 5:
+                        break
+        except Exception:  # noqa: BLE001, S110
+            pass
+
+        conflicts = [
+            c for c in self.detect_calendar_conflicts(user_id)
+            if c["event_a_id"] == target["id"] or c["event_b_id"] == target["id"]
+        ]
+        self._database.record_google_audit(
+            user_id,
+            service="calendar",
+            action="meeting_brief",
+            status="ok",
+            detail=f"Prepared Pre-Meeting Brief for '{target['title'][:60]}'",
+        )
+        return {
+            "event": target,
+            "attendees": attendees,
+            "meet_link": meta.get("hangout_link", ""),
+            "related_emails": related_emails,
+            "related_files": related_files,
+            "related_memories": related_memories,
+            "conflicts": conflicts,
+            "talking_points": [
+                f"Confirm goal & next milestones for {target['title']}.",
+                f"Review {len(related_emails)} related email thread(s) and {len(related_files)} workspace document(s).",
+                *(
+                    [f"Resolve {conflicts[0]['overlap_minutes']}m scheduling overlap with '{conflicts[0]['event_b_title']}'."]
+                    if conflicts else []
+                ),
+            ],
+        }
+
+    def attach_item_to_omnis(
+        self,
+        user_id: str,
+        *,
+        service: str,
+        item_id: str,
+        target: str = "memory",
+        project_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Sanitize and attach a Google Gmail/Drive/Doc/Sheet/Form/Task item directly into Project Brain, Memory, or Workflow Studio."""
+        items = self._database.list_google_items(user_id, service)
+        item = next((i for i in items if str(i["id"]) == str(item_id)), None)
+        if item is None:
+            raise ValueError(f"Item '{item_id}' not found under Google service '{service}'.")
+
+        safe_title = sanitize_untrusted_google_text(str(item.get("title") or ""), max_len=180)
+        safe_summary = sanitize_untrusted_google_text(str(item.get("summary") or ""), max_len=800)
+        safe_sub = sanitize_untrusted_google_text(str(item.get("subtitle") or ""), max_len=180)
+        wrapped = (
+            f"[Google {service.title()} · Untrusted External Context] {safe_title} ({safe_sub})"
+            + (f" — {safe_summary}" if safe_summary else "")
+        )
+
+        target_clean = target.strip().lower()
+        created_memory_id: str | None = None
+        if target_clean in {"memory", "project_brain"}:
+            mem = self._memory.store(
+                content=wrapped,
+                user_id=user_id,
+                type="long_term",
+                source=f"google_{service}",
+                confidence=0.92,
+                importance=0.84 if target_clean == "project_brain" else 0.72,
+                scope="project" if (target_clean == "project_brain" and project_id) else "user",
+                provenance={
+                    "google_service": service,
+                    "google_item_id": item_id,
+                    "sanitized": True,
+                    "untrusted_external": True,
+                },
+                project_id=project_id,
+            )
+            created_memory_id = str(getattr(mem, "id", "") or "")
+        self._database.record_google_audit(
+            user_id,
+            service=service,
+            action=f"attach_to_{target_clean}",
+            status="ok",
+            detail=f"Sanitized and attached '{safe_title[:60]}' to {target_clean}",
+        )
+        return {
+            "attached": True,
+            "target": target_clean,
+            "project_id": project_id,
+            "memory_id": created_memory_id,
+            "prompt_context": wrapped,
+            "item": item,
+        }
+
+    def morning_briefing(self, user_id: str) -> dict[str, Any]:
+        """Real-time Morning Briefing unifying Google Workspace + OMNIS Projects, Workflows, and Approvals."""
+        cfg = self._database.get_google_config(user_id)
+        signed_in = bool(cfg["oauth_access_token"].strip() or cfg["oauth_refresh_token"].strip())
+        online = self.check_online()
+        meetings = self._database.list_google_items(user_id, "calendar") if (online and signed_in) else []
+        conflicts = self.detect_calendar_conflicts(user_id) if (online and signed_in) else []
+        gmail_insights = self.extract_gmail_insights(user_id) if (online and signed_in) else {
+            "unread_count": 0, "high_priority_count": 0, "commitments": [],
+        }
+        drive_items = self._database.list_google_items(user_id, "drive") if (online and signed_in) else []
+        forms_items = self._database.list_google_items(user_id, "forms") if (online and signed_in) else []
+        tasks_items = [
+            t for t in (self._database.list_google_items(user_id, "tasks") if (online and signed_in) else [])
+            if t.get("status") != "completed"
+        ]
+        pending_approvals = []
+        try:
+            pending_approvals = self._database.list_pending_approvals(user_id)
+        except Exception:  # noqa: BLE001, S110
+            pass
+        google_pending = self._database.list_google_pending_actions(user_id, state="AWAITING_APPROVAL") if signed_in else []
+
+        return {
+            "enabled": bool(cfg.get("briefing_enabled", True)),
+            "connected": bool(online and signed_in),
+            "account_email": cfg.get("account_email", ""),
+            "upcoming_meetings_count": len(meetings),
+            "next_meeting": meetings[0] if meetings else None,
+            "conflicts_count": len(conflicts),
+            "unread_emails_count": gmail_insights.get("unread_count", 0),
+            "high_priority_emails_count": gmail_insights.get("high_priority_count", 0),
+            "recent_documents_count": len(drive_items),
+            "active_forms_count": len(forms_items),
+            "open_google_tasks_count": len(tasks_items),
+            "workflows_waiting_approval": len(pending_approvals) + len(google_pending),
+            "last_synced_at": cfg.get("last_synced_at"),
+        }
+
+    def switch_account(self, user_id: str, account_email: str) -> dict[str, Any]:
+        """Switch active Google account using encrypted stored credentials."""
+        acct = self._database.get_google_account(user_id, account_email)
+        if acct is None:
+            raise ValueError(f"Connected account '{account_email}' not found.")
+        self._database.upsert_google_account(
+            user_id,
+            account_email=acct["account_email"],
+            account_name=acct["account_name"],
+            account_picture=acct["account_picture"],
+            oauth_access_token=acct["oauth_access_token"],
+            oauth_refresh_token=acct["oauth_refresh_token"],
+            token_expires_at=acct["token_expires_at"],
+            granted_scopes=acct["granted_scopes"],
+            is_active=True,
+        )
+        self._database.purge_google_items(user_id)
+        self._database.upsert_google_config(
+            user_id,
+            oauth_access_token=acct["oauth_access_token"],
+            oauth_refresh_token=acct["oauth_refresh_token"],
+            token_expires_at=acct["token_expires_at"],
+            account_email=acct["account_email"],
+            account_name=acct["account_name"],
+            account_picture=acct["account_picture"],
+            granted_scopes=acct["granted_scopes"],
+            last_synced_at=None,
+        )
+        self._database.record_google_audit(
+            user_id,
+            service="oauth",
+            action="switch_account",
+            account_email=acct["account_email"],
+            status="ok",
+            detail=f"Switched active Workspace session to {acct['account_email']}",
+        )
+        if self.check_online():
+            try:
+                self.sync_all(user_id)
+            except Exception:  # noqa: BLE001, S110
+                pass
+        return self.dashboard(user_id)
+
+    def purge_local_cache(self, user_id: str) -> dict[str, Any]:
+        """Immediately purge all locally cached Google items without signing out."""
+        removed = self._database.purge_google_items(user_id)
+        self._database.upsert_google_config(user_id, last_synced_at=None)
+        self._database.record_google_audit(
+            user_id,
+            service="security",
+            action="purge_cache",
+            status="ok",
+            detail=f"Purged {removed} cached Google item(s) from local SQLite storage",
+        )
+        return {"purged_items": removed, "dashboard": self.dashboard(user_id)}
+
+    def security_summary(self, user_id: str) -> dict[str, Any]:
+        """Full security posture & permission audit report for the Google Workspace Security tab."""
+        status = self.get_status(user_id)
+        return {
+            "encryption_backend": status["encryption_backend"],
+            "tokens_encrypted": True,
+            "pkce_s256": True,
+            "loopback_only_oauth": True,
+            "prompt_injection_firewall": True,
+            "approval_gated_writes": True,
+            "granted_scopes": status["granted_scopes"],
+            "enabled_services": status["enabled_services"],
+            "service_access_modes": status["service_access_modes"],
+            "accounts": self._database.list_google_accounts(user_id),
+            "audit_log": self._database.list_google_audit(user_id, limit=60),
+        }
 
     def _publish(self, event_type: str, data: dict[str, Any]) -> None:
         if self._events is not None:

@@ -40,6 +40,7 @@ from app.projects.models import (
 )
 from app.repair.models import ErrorCategory, RepairRecord
 from app.runtime.models import RuntimeEvent, RuntimeSession, RuntimeState
+from app.security.token_vault import decrypt_secret, encrypt_secret, encryption_backend_label
 from app.terminal.models import ExecutionState, TerminalExecution
 
 
@@ -756,6 +757,12 @@ class SQLiteDatabase:
                 ("account_email", "TEXT NOT NULL DEFAULT ''"),
                 ("account_name", "TEXT NOT NULL DEFAULT ''"),
                 ("account_picture", "TEXT NOT NULL DEFAULT ''"),
+                ("service_access_modes", "TEXT NOT NULL DEFAULT '{}'"),
+                ("granted_scopes", "TEXT NOT NULL DEFAULT '[]'"),
+                ("sync_window_days", "INTEGER NOT NULL DEFAULT 30"),
+                ("ignore_promotions", "INTEGER NOT NULL DEFAULT 1"),
+                ("briefing_enabled", "INTEGER NOT NULL DEFAULT 1"),
+                ("sync_paused", "INTEGER NOT NULL DEFAULT 0"),
             ):
                 try:
                     self._connection.execute(
@@ -764,6 +771,37 @@ class SQLiteDatabase:
                 except sqlite3.OperationalError as exc:
                     if "duplicate column name" not in str(exc).lower():
                         raise
+            self._connection.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS google_suite_accounts (
+                    user_id TEXT NOT NULL,
+                    account_email TEXT NOT NULL,
+                    account_name TEXT NOT NULL DEFAULT '',
+                    account_picture TEXT NOT NULL DEFAULT '',
+                    oauth_access_token TEXT NOT NULL DEFAULT '',
+                    oauth_refresh_token TEXT NOT NULL DEFAULT '',
+                    token_expires_at TEXT,
+                    granted_scopes TEXT NOT NULL DEFAULT '[]',
+                    is_active INTEGER NOT NULL DEFAULT 1,
+                    connected_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    PRIMARY KEY (user_id, account_email)
+                );
+                CREATE TABLE IF NOT EXISTS google_workspace_audit (
+                    id TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL,
+                    account_email TEXT NOT NULL DEFAULT '',
+                    service TEXT NOT NULL,
+                    action TEXT NOT NULL,
+                    scope_used TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'ok',
+                    detail TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_google_audit_user_created
+                    ON google_workspace_audit(user_id, created_at DESC);
+                """
+            )
             self._connection.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS system_installation (
@@ -4218,6 +4256,8 @@ class SQLiteDatabase:
                       oauth_refresh_token, token_expires_at, account_email, account_name,
                       account_picture, maps_api_key, home_address, work_address,
                       auto_sync_enabled, sync_interval_minutes, enabled_services,
+                      service_access_modes, granted_scopes, sync_window_days,
+                      ignore_promotions, briefing_enabled, sync_paused,
                       last_synced_at, updated_at
                FROM google_suite_config WHERE user_id=?""",
             (user_id,),
@@ -4238,26 +4278,50 @@ class SQLiteDatabase:
                 "work_address": "",
                 "auto_sync_enabled": True,
                 "sync_interval_minutes": 15,
-                "enabled_services": ["calendar", "maps", "gmail", "drive", "tasks"],
+                "enabled_services": [
+                    "gmail",
+                    "calendar",
+                    "drive",
+                    "docs",
+                    "sheets",
+                    "forms",
+                    "tasks",
+                    "contacts",
+                    "meet",
+                ],
+                "service_access_modes": {},
+                "granted_scopes": [],
+                "sync_window_days": 30,
+                "ignore_promotions": True,
+                "briefing_enabled": True,
+                "sync_paused": False,
+                "encryption_backend": encryption_backend_label(),
                 "last_synced_at": None,
                 "updated_at": None,
             }
         return {
             "user_id": str(row["user_id"]),
             "oauth_client_id": str(row["oauth_client_id"] or ""),
-            "oauth_client_secret": str(row["oauth_client_secret"] or ""),
-            "oauth_access_token": str(row["oauth_access_token"] or ""),
-            "oauth_refresh_token": str(row["oauth_refresh_token"] or ""),
+            "oauth_client_secret": decrypt_secret(row["oauth_client_secret"]),
+            "oauth_access_token": decrypt_secret(row["oauth_access_token"]),
+            "oauth_refresh_token": decrypt_secret(row["oauth_refresh_token"]),
             "token_expires_at": row["token_expires_at"],
             "account_email": str(row["account_email"] or ""),
             "account_name": str(row["account_name"] or ""),
             "account_picture": str(row["account_picture"] or ""),
-            "maps_api_key": str(row["maps_api_key"] or ""),
+            "maps_api_key": decrypt_secret(row["maps_api_key"]),
             "home_address": str(row["home_address"] or ""),
             "work_address": str(row["work_address"] or ""),
             "auto_sync_enabled": bool(row["auto_sync_enabled"]),
             "sync_interval_minutes": int(row["sync_interval_minutes"] or 15),
             "enabled_services": json.loads(row["enabled_services"] or "[]"),
+            "service_access_modes": json.loads(row["service_access_modes"] or "{}"),
+            "granted_scopes": json.loads(row["granted_scopes"] or "[]"),
+            "sync_window_days": max(1, int(row["sync_window_days"] or 30)),
+            "ignore_promotions": bool(row["ignore_promotions"]),
+            "briefing_enabled": bool(row["briefing_enabled"]),
+            "sync_paused": bool(row["sync_paused"]),
+            "encryption_backend": encryption_backend_label(),
             "last_synced_at": row["last_synced_at"],
             "updated_at": row["updated_at"],
         }
@@ -4279,6 +4343,12 @@ class SQLiteDatabase:
             "auto_sync_enabled",
             "sync_interval_minutes",
             "enabled_services",
+            "service_access_modes",
+            "granted_scopes",
+            "sync_window_days",
+            "ignore_promotions",
+            "briefing_enabled",
+            "sync_paused",
             "last_synced_at",
         ):
             if key in patch:
@@ -4291,8 +4361,10 @@ class SQLiteDatabase:
                    oauth_refresh_token, token_expires_at, account_email, account_name,
                    account_picture, maps_api_key, home_address, work_address,
                    auto_sync_enabled, sync_interval_minutes, enabled_services,
+                   service_access_modes, granted_scopes, sync_window_days,
+                   ignore_promotions, briefing_enabled, sync_paused,
                    last_synced_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(user_id) DO UPDATE SET
                     oauth_client_id=excluded.oauth_client_id,
                     oauth_client_secret=excluded.oauth_client_secret,
@@ -4308,29 +4380,228 @@ class SQLiteDatabase:
                     auto_sync_enabled=excluded.auto_sync_enabled,
                     sync_interval_minutes=excluded.sync_interval_minutes,
                     enabled_services=excluded.enabled_services,
+                    service_access_modes=excluded.service_access_modes,
+                    granted_scopes=excluded.granted_scopes,
+                    sync_window_days=excluded.sync_window_days,
+                    ignore_promotions=excluded.ignore_promotions,
+                    briefing_enabled=excluded.briefing_enabled,
+                    sync_paused=excluded.sync_paused,
                     last_synced_at=excluded.last_synced_at,
                     updated_at=excluded.updated_at""",
                 (
                     user_id,
                     str(current["oauth_client_id"] or ""),
-                    str(current["oauth_client_secret"] or ""),
-                    str(current["oauth_access_token"] or ""),
-                    str(current["oauth_refresh_token"] or ""),
+                    encrypt_secret(str(current["oauth_client_secret"] or "")),
+                    encrypt_secret(str(current["oauth_access_token"] or "")),
+                    encrypt_secret(str(current["oauth_refresh_token"] or "")),
                     current["token_expires_at"],
                     str(current["account_email"] or ""),
                     str(current["account_name"] or ""),
                     str(current["account_picture"] or ""),
-                    str(current["maps_api_key"] or ""),
+                    encrypt_secret(str(current["maps_api_key"] or "")),
                     str(current["home_address"] or ""),
                     str(current["work_address"] or ""),
                     int(bool(current["auto_sync_enabled"])),
                     max(1, int(current["sync_interval_minutes"] or 15)),
                     json.dumps(list(current["enabled_services"] or [])),
+                    json.dumps(dict(current["service_access_modes"] or {})),
+                    json.dumps(list(current["granted_scopes"] or [])),
+                    max(1, min(365, int(current["sync_window_days"] or 30))),
+                    int(bool(current["ignore_promotions"])),
+                    int(bool(current["briefing_enabled"])),
+                    int(bool(current["sync_paused"])),
                     current["last_synced_at"],
                     now_iso,
                 ),
             )
         return self.get_google_config(user_id)
+
+    def upsert_google_account(
+        self,
+        user_id: str,
+        *,
+        account_email: str,
+        account_name: str = "",
+        account_picture: str = "",
+        oauth_access_token: str = "",
+        oauth_refresh_token: str = "",
+        token_expires_at: str | None = None,
+        granted_scopes: list[str] | None = None,
+        is_active: bool = True,
+    ) -> dict:
+        email_clean = account_email.strip().lower()
+        if not email_clean:
+            return {}
+        now_iso = datetime.now(UTC).isoformat(timespec="seconds")
+        with self._lock, self._db():
+            if is_active:
+                self._db().execute(
+                    "UPDATE google_suite_accounts SET is_active=0 WHERE user_id=?",
+                    (user_id,),
+                )
+            existing = self._db().execute(
+                "SELECT connected_at, oauth_refresh_token FROM google_suite_accounts WHERE user_id=? AND account_email=?",
+                (user_id, email_clean),
+            ).fetchone()
+            connected_at = str(existing["connected_at"]) if existing else now_iso
+            effective_refresh = oauth_refresh_token or (
+                decrypt_secret(existing["oauth_refresh_token"]) if existing else ""
+            )
+            self._db().execute(
+                """INSERT INTO google_suite_accounts(
+                    user_id, account_email, account_name, account_picture,
+                    oauth_access_token, oauth_refresh_token, token_expires_at,
+                    granted_scopes, is_active, connected_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(user_id, account_email) DO UPDATE SET
+                    account_name=excluded.account_name,
+                    account_picture=excluded.account_picture,
+                    oauth_access_token=excluded.oauth_access_token,
+                    oauth_refresh_token=excluded.oauth_refresh_token,
+                    token_expires_at=excluded.token_expires_at,
+                    granted_scopes=excluded.granted_scopes,
+                    is_active=excluded.is_active,
+                    updated_at=excluded.updated_at""",
+                (
+                    user_id,
+                    email_clean,
+                    account_name.strip() or email_clean,
+                    account_picture.strip(),
+                    encrypt_secret(oauth_access_token),
+                    encrypt_secret(effective_refresh),
+                    token_expires_at,
+                    json.dumps(list(granted_scopes or [])),
+                    1 if is_active else 0,
+                    connected_at,
+                    now_iso,
+                ),
+            )
+        return self.get_google_account(user_id, email_clean) or {}
+
+    def get_google_account(self, user_id: str, account_email: str) -> dict | None:
+        row = self._db().execute(
+            """SELECT user_id, account_email, account_name, account_picture,
+                      oauth_access_token, oauth_refresh_token, token_expires_at,
+                      granted_scopes, is_active, connected_at, updated_at
+               FROM google_suite_accounts WHERE user_id=? AND account_email=?""",
+            (user_id, account_email.strip().lower()),
+        ).fetchone()
+        if row is None:
+            return None
+        return {
+            "user_id": str(row["user_id"]),
+            "account_email": str(row["account_email"]),
+            "account_name": str(row["account_name"] or ""),
+            "account_picture": str(row["account_picture"] or ""),
+            "oauth_access_token": decrypt_secret(row["oauth_access_token"]),
+            "oauth_refresh_token": decrypt_secret(row["oauth_refresh_token"]),
+            "token_expires_at": row["token_expires_at"],
+            "granted_scopes": json.loads(row["granted_scopes"] or "[]"),
+            "is_active": bool(row["is_active"]),
+            "connected_at": row["connected_at"],
+            "updated_at": row["updated_at"],
+        }
+
+    def list_google_accounts(self, user_id: str) -> list[dict]:
+        rows = self._db().execute(
+            """SELECT account_email, account_name, account_picture, token_expires_at,
+                      granted_scopes, is_active, connected_at, updated_at
+               FROM google_suite_accounts
+               WHERE user_id=?
+               ORDER BY is_active DESC, updated_at DESC""",
+            (user_id,),
+        ).fetchall()
+        return [
+            {
+                "account_email": str(r["account_email"]),
+                "account_name": str(r["account_name"] or r["account_email"]),
+                "account_picture": str(r["account_picture"] or ""),
+                "token_expires_at": r["token_expires_at"],
+                "granted_scopes": json.loads(r["granted_scopes"] or "[]"),
+                "is_active": bool(r["is_active"]),
+                "connected_at": r["connected_at"],
+                "updated_at": r["updated_at"],
+            }
+            for r in rows
+        ]
+
+    def delete_google_account(self, user_id: str, account_email: str) -> bool:
+        with self._lock, self._db():
+            cur = self._db().execute(
+                "DELETE FROM google_suite_accounts WHERE user_id=? AND account_email=?",
+                (user_id, account_email.strip().lower()),
+            )
+        return cur.rowcount == 1
+
+    def record_google_audit(
+        self,
+        user_id: str,
+        *,
+        service: str,
+        action: str,
+        account_email: str = "",
+        scope_used: str = "",
+        status: str = "ok",
+        detail: str = "",
+    ) -> dict:
+        entry_id = f"gaud-{uuid4().hex[:12]}"
+        now_iso = datetime.now(UTC).isoformat(timespec="seconds")
+        clean_detail = detail[:320]
+        with self._lock, self._db():
+            self._db().execute(
+                """INSERT INTO google_workspace_audit(
+                    id, user_id, account_email, service, action, scope_used, status, detail, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (entry_id, user_id, account_email, service, action, scope_used, status, clean_detail, now_iso),
+            )
+            # Keep last 250 audit records per user cleanly bounded
+            self._db().execute(
+                """DELETE FROM google_workspace_audit
+                   WHERE user_id=? AND id NOT IN (
+                       SELECT id FROM google_workspace_audit
+                       WHERE user_id=? ORDER BY created_at DESC LIMIT 250
+                   )""",
+                (user_id, user_id),
+            )
+        return {
+            "id": entry_id,
+            "user_id": user_id,
+            "account_email": account_email,
+            "service": service,
+            "action": action,
+            "scope_used": scope_used,
+            "status": status,
+            "detail": clean_detail,
+            "created_at": now_iso,
+        }
+
+    def list_google_audit(self, user_id: str, limit: int = 50) -> list[dict]:
+        rows = self._db().execute(
+            """SELECT id, account_email, service, action, scope_used, status, detail, created_at
+               FROM google_workspace_audit
+               WHERE user_id=?
+               ORDER BY created_at DESC
+               LIMIT ?""",
+            (user_id, max(1, min(250, int(limit)))),
+        ).fetchall()
+        return [
+            {
+                "id": str(r["id"]),
+                "account_email": str(r["account_email"] or ""),
+                "service": str(r["service"]),
+                "action": str(r["action"]),
+                "scope_used": str(r["scope_used"] or ""),
+                "status": str(r["status"]),
+                "detail": str(r["detail"] or ""),
+                "created_at": str(r["created_at"]),
+            }
+            for r in rows
+        ]
+
+    def purge_google_items(self, user_id: str) -> int:
+        with self._lock, self._db():
+            cur = self._db().execute("DELETE FROM google_suite_items WHERE user_id=?", (user_id,))
+        return int(cur.rowcount or 0)
 
     def delete_google_item(self, user_id: str, service: str, item_id: str) -> bool:
         with self._lock, self._db():

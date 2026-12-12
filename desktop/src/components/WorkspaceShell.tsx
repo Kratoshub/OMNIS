@@ -66,6 +66,14 @@ function DockIcon({ kind }: { kind: string }) {
           <path d="m12 12 8-4.5M12 12v9M12 12 4 7.5" />
         </svg>
       );
+    case "google":
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+          <circle cx="12" cy="12" r="8.5" />
+          <path d="M12 12h7.2" />
+          <path d="M15.8 7.5A5.8 5.8 0 1 0 17.5 14" />
+        </svg>
+      );
     case "activity":
       return (
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
@@ -89,6 +97,7 @@ const DOCK_ITEMS = [
   { to: "/projects", icon: "projects", label: "Brain", title: "Project Brain — Architecture & Workspaces" },
   { to: "/memory", icon: "memory", label: "Memory", title: "Second Brain — Long-Term Memory" },
   { to: "/models", icon: "models", label: "Models", title: "Model Manager — Local & Hybrid AI" },
+  { to: "/google", icon: "google", label: "Google", title: "Google Workspace Intelligence" },
   { to: "/activity", icon: "activity", label: "Activity", title: "Activity & Approval Gates" },
   { to: "/settings", icon: "settings", label: "Settings", title: "Environment Settings" },
 ] as const;
@@ -252,8 +261,13 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
         if (hybridRes.status === "fulfilled" && hybridRes.value && typeof hybridRes.value === "object") {
           const hyb = hybridRes.value as Record<string, unknown>;
           const onlineEnabled = Boolean(hyb.online_enabled);
+          const hasKey = Boolean(hyb.has_api_key);
           patch.connectivityMode = onlineEnabled ? (patch.ollamaReachable ? "hybrid" : "online") : "local";
-          patch.onlineProviderName = onlineEnabled ? String(hyb.model ?? "Online API") : "";
+          patch.onlineProviderName = onlineEnabled
+            ? hasKey
+              ? String(hyb.model ?? "Online API")
+              : "Setup API Key in Models"
+            : "";
         }
         if (onboardRes.status === "fulfilled" && onboardRes.value?.owner_profile?.display_name) {
           patch.ownerName = onboardRes.value.owner_profile.display_name;

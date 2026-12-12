@@ -57,9 +57,13 @@ export function WorkflowStudioPage() {
     const params = new URLSearchParams(location.search);
     const n = params.get("name");
     const b = params.get("brief");
+    const st = location.state as { googleContext?: string } | null;
     if (n) setProjectName(n);
     if (b) setBrief(b);
-  }, [location.search]);
+    else if (st?.googleContext) {
+      setBrief((prev) => (prev ? `${prev}\n\n${st.googleContext}` : st.googleContext ?? ""));
+    }
+  }, [location.search, location.state]);
 
   const loadWorkflows = async () => {
     try {

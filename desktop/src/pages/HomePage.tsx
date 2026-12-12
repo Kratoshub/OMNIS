@@ -1,6 +1,7 @@
 import { type FormEvent, type MouseEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
+import { api } from "../api/client";
 import { glassCardVariants, spatialEase } from "../motion";
 import { useAppStore } from "../state/app-store";
 import { useCoreStore } from "../state/core-store";
@@ -50,6 +51,20 @@ export function HomePage() {
   const [prompt, setPrompt] = useState("");
   const [voiceHint, setVoiceHint] = useState(false);
   const [pulseIndex, setPulseIndex] = useState(0);
+  const [miniCardTab, setMiniCardTab] = useState<"brain" | "google">("brain");
+  const [googleSnap, setGoogleSnap] = useState<Record<string, unknown> | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void api.googleDashboard?.()
+      .then((d) => {
+        if (active && d && typeof d === "object") setGoogleSnap(d);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const projects = useAppStore((s) => s.projects);
   const activeProjectId = useAppStore((s) => s.activeProjectId);
@@ -57,6 +72,20 @@ export function HomePage() {
   const tasks = useAppStore((s) => s.tasks);
   const approvals = useAppStore((s) => s.approvals);
   const connected = useAppStore((s) => s.connected);
+
+  const gwsStatus = (googleSnap?.status ?? {}) as Record<string, unknown>;
+  const gwsBriefing = (googleSnap?.briefing ?? {}) as Record<string, unknown>;
+  const gwsSignedIn = Boolean(gwsStatus.signed_in);
+  const gwsEmail = String(gwsStatus.account_email ?? "");
+  const gwsUnread = Number(gwsBriefing.unread_emails_count ?? 0);
+  const gwsPriority = Number(gwsBriefing.high_priority_emails_count ?? 0);
+  const gwsMeetings = Number(gwsBriefing.upcoming_meetings_count ?? 0);
+  const gwsDocs = Number(gwsBriefing.recent_documents_count ?? 0);
+  const gwsForms = Number(gwsBriefing.active_forms_count ?? 0);
+  const gwsWaiting = Number(gwsBriefing.workflows_waiting_approval ?? approvals.length);
+  const gwsLastSync = gwsStatus.last_synced_at
+    ? String(gwsStatus.last_synced_at).replace("T", " ").slice(0, 16)
+    : "Not synced";
 
   const telemetry = useCoreStore((s) => s.telemetry);
   const latestActivity = useCoreStore((s) => s.latestActivity);
@@ -202,7 +231,7 @@ export function HomePage() {
   synapseActiveRef.current = synapseActive;
 
   useEffect(() => {
-    if (projectBrainOpen || import.meta.env.MODE === "test") return;
+    if (projectBrainOpen || miniCardTab !== "brain" || import.meta.env.MODE === "test") return;
     let rafId = 0;
     let elapsed = 0;
     let lastTs = performance.now();
@@ -279,7 +308,7 @@ export function HomePage() {
 
     rafId = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(rafId);
-  }, [projectBrainOpen]);
+  }, [projectBrainOpen, miniCardTab]);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -404,6 +433,32 @@ export function HomePage() {
             <strong>{modelLabel}</strong> {telemetry.ollamaReachable ? "Installed" : ""}
           </span>
         </motion.div>
+
+        {/* Optional Morning Briefing Strip (appears automatically when Google Workspace is connected & enabled) */}
+        {gwsSignedIn && gwsBriefing.enabled !== false && (
+          <motion.button
+            type="button"
+            className="omnis-morning-briefing-bar"
+            data-testid="home-morning-briefing"
+            onClick={() => navigate("/google")}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.08, duration: 0.36, ease: spatialEase }}
+          >
+            <span className="eyebrow" style={{ color: "var(--gold-bright)", margin: 0 }}>BRIEFING</span>
+            <span><strong>{gwsMeetings}</strong> upcoming {gwsMeetings === 1 ? "meeting" : "meetings"}</span>
+            <span className="omnis-intel-sep">·</span>
+            <span><strong>{gwsPriority || gwsUnread}</strong> {gwsPriority ? "priority" : "unread"} {gwsPriority === 1 || gwsUnread === 1 ? "email" : "emails"}</span>
+            <span className="omnis-intel-sep">·</span>
+            <span><strong>{gwsDocs}</strong> {gwsDocs === 1 ? "doc" : "docs"}{gwsForms > 0 ? ` · ${gwsForms} forms` : ""}</span>
+            {gwsWaiting > 0 && (
+              <>
+                <span className="omnis-intel-sep">·</span>
+                <span style={{ color: "var(--amber)" }}><strong>{gwsWaiting}</strong> awaiting approval</span>
+              </>
+            )}
+          </motion.button>
+        )}
 
         {/* Ambient Intelligence Pulse — Quiet, 100%-Real Clickable Insight Rotating Every 24s */}
         <div className="omnis-ambient-pulse-bar" data-testid="omnis-ambient-pulse">
@@ -541,58 +596,118 @@ export function HomePage() {
             exit={{ opacity: 0, x: 24, scale: 0.96, transition: { duration: 0.2, ease: spatialEase } }}
           >
             <div className="omnis-home-brain-mini-head">
-              <span>◈ PROJECT BRAIN</span>
+              <div className="omnis-mini-card-tabs" role="tablist" aria-label="Home intelligence card switcher">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={miniCardTab === "brain"}
+                  className={`omnis-mini-tab ${miniCardTab === "brain" ? "active" : ""}`}
+                  onClick={() => setMiniCardTab("brain")}
+                >
+                  ◈ Brain
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={miniCardTab === "google"}
+                  className={`omnis-mini-tab ${miniCardTab === "google" ? "active" : ""}`}
+                  onClick={() => setMiniCardTab("google")}
+                >
+                  ✦ Workspace
+                </button>
+              </div>
               <button
                 type="button"
                 className="omnis-topbar-action-btn"
-                style={{ padding: "2px 6px" }}
-                onClick={() => toggleProjectBrain(true)}
-                title="Expand full Project Brain"
+                style={{ padding: "2px 6px", whiteSpace: "nowrap" }}
+                onClick={() => (miniCardTab === "brain" ? toggleProjectBrain(true) : navigate("/google"))}
+                title={miniCardTab === "brain" ? "Expand full Project Brain" : "Open Google Workspace Intelligence Center"}
               >
-                Expand ↗
+                {miniCardTab === "brain" ? "Expand ↗" : "Open ↗"}
               </button>
             </div>
 
-            {/* Synchronized Gold->Cyan Architecture Node Diagram cycling cleanly across all 3 destination nodes */}
-            <svg viewBox="0 0 220 62" className="omnis-brain-mini-graph" aria-hidden="true">
-              <path
-                d="M 38 31 H 74 M 116 31 C 134 31 134 14 152 14 M 116 31 H 152 M 116 31 C 134 31 134 48 152 48"
-                stroke="rgba(216,184,99,0.52)"
-                strokeWidth="1.2"
-                fill="none"
-              />
-              {/* Hidden exact branch curves for 100%-synced Core->Brain->Node relay */}
-              <path ref={(el) => { innerBranchRefs.current[0] = el; }} d="M 6 31 H 116 C 134 31 134 14 152 14" fill="none" stroke="none" />
-              <path ref={(el) => { innerBranchRefs.current[1] = el; }} d="M 6 31 H 152" fill="none" stroke="none" />
-              <path ref={(el) => { innerBranchRefs.current[2] = el; }} d="M 6 31 H 116 C 134 31 134 48 152 48" fill="none" stroke="none" />
-              <rect x="6" y="21" width="32" height="20" rx="5" fill="rgba(216,184,99,0.12)" stroke="rgba(216,184,99,0.45)" />
-              <rect x="74" y="19" width="42" height="24" rx="6" fill="rgba(216,184,99,0.22)" stroke="#ecd289" />
-              <rect ref={(el) => { targetBoxRefs.current[0] = el; }} x="152" y="6" width="56" height="15" rx="4" fill="rgba(255,255,255,0.035)" stroke="rgba(255,255,255,0.14)" />
-              <rect ref={(el) => { targetBoxRefs.current[1] = el; }} x="152" y="23" width="56" height="15" rx="4" fill="rgba(255,255,255,0.035)" stroke="rgba(255,255,255,0.14)" />
-              <rect ref={(el) => { targetBoxRefs.current[2] = el; }} x="152" y="40" width="56" height="15" rx="4" fill="rgba(255,255,255,0.035)" stroke="rgba(255,255,255,0.14)" />
-              <circle ref={innerDotRef} cx="6" cy="31" r="2.4" fill="#38e8ff" opacity="0" />
-            </svg>
+            {miniCardTab === "brain" ? (
+              <>
+                {/* Synchronized Gold->Cyan Architecture Node Diagram cycling cleanly across all 3 destination nodes */}
+                <svg viewBox="0 0 220 62" className="omnis-brain-mini-graph" aria-hidden="true">
+                  <path
+                    d="M 38 31 H 74 M 116 31 C 134 31 134 14 152 14 M 116 31 H 152 M 116 31 C 134 31 134 48 152 48"
+                    stroke="rgba(216,184,99,0.52)"
+                    strokeWidth="1.2"
+                    fill="none"
+                  />
+                  {/* Hidden exact branch curves for 100%-synced Core->Brain->Node relay */}
+                  <path ref={(el) => { innerBranchRefs.current[0] = el; }} d="M 6 31 H 116 C 134 31 134 14 152 14" fill="none" stroke="none" />
+                  <path ref={(el) => { innerBranchRefs.current[1] = el; }} d="M 6 31 H 152" fill="none" stroke="none" />
+                  <path ref={(el) => { innerBranchRefs.current[2] = el; }} d="M 6 31 H 116 C 134 31 134 48 152 48" fill="none" stroke="none" />
+                  <rect x="6" y="21" width="32" height="20" rx="5" fill="rgba(216,184,99,0.12)" stroke="rgba(216,184,99,0.45)" />
+                  <rect x="74" y="19" width="42" height="24" rx="6" fill="rgba(216,184,99,0.22)" stroke="#ecd289" />
+                  <rect ref={(el) => { targetBoxRefs.current[0] = el; }} x="152" y="6" width="56" height="15" rx="4" fill="rgba(255,255,255,0.035)" stroke="rgba(255,255,255,0.14)" />
+                  <rect ref={(el) => { targetBoxRefs.current[1] = el; }} x="152" y="23" width="56" height="15" rx="4" fill="rgba(255,255,255,0.035)" stroke="rgba(255,255,255,0.14)" />
+                  <rect ref={(el) => { targetBoxRefs.current[2] = el; }} x="152" y="40" width="56" height="15" rx="4" fill="rgba(255,255,255,0.035)" stroke="rgba(255,255,255,0.14)" />
+                  <circle ref={innerDotRef} cx="6" cy="31" r="2.4" fill="#38e8ff" opacity="0" />
+                </svg>
 
-            <div className="omnis-brain-mini-kv">
-              <div>
-                Project: <strong>{activeProject ? activeProject.name : "None selected"}</strong>
+                <div className="omnis-brain-mini-kv">
+                  <div>
+                    Project: <strong>{activeProject ? activeProject.name : "None selected"}</strong>
+                  </div>
+                  <div>
+                    Status:{" "}
+                    <strong style={{ color: connected ? "var(--emerald)" : "var(--amber)" }}>
+                      {connected ? "Synced & Grounded" : "Offline"}
+                    </strong>
+                  </div>
+                  <div>
+                    Gates:{" "}
+                    <strong style={{ color: approvals.length > 0 ? "var(--amber)" : "var(--cyan)" }}>
+                      {approvals.length > 0 ? `${approvals.length} Awaiting Approval` : "All Clear"}
+                    </strong>
+                  </div>
+                  <div>
+                    Active Tasks: <strong>{openTasks.length}</strong>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div className="omnis-brain-mini-kv" data-testid="home-google-workspace-card">
+                <div>
+                  Account:{" "}
+                  <strong>{gwsSignedIn ? gwsEmail || "Connected" : "Not Connected"}</strong>
+                </div>
+                {gwsSignedIn ? (
+                  <>
+                    <div>
+                      Gmail: <strong style={{ color: gwsUnread > 0 ? "var(--cyan)" : "var(--emerald)" }}>{gwsUnread} unread</strong>
+                    </div>
+                    <div>
+                      Calendar: <strong>{gwsMeetings} upcoming</strong>
+                    </div>
+                    <div>
+                      Drive &amp; Forms: <strong>{gwsDocs} docs · {gwsForms} forms</strong>
+                    </div>
+                    <div>
+                      Last Sync: <span className="muted">{gwsLastSync}</span>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <p className="muted" style={{ margin: "4px 0 8px", fontSize: 11.5, lineHeight: 1.45 }}>
+                      Connect Gmail, Calendar, Drive, Docs, Sheets &amp; Forms with encrypted one-click OAuth.
+                    </p>
+                    <button
+                      type="button"
+                      className="btn-gold"
+                      style={{ width: "100%", padding: "6px 10px", fontSize: 11.5 }}
+                      onClick={() => navigate("/google")}
+                    >
+                      ✦ Connect Google Workspace
+                    </button>
+                  </>
+                )}
               </div>
-              <div>
-                Status:{" "}
-                <strong style={{ color: connected ? "var(--emerald)" : "var(--amber)" }}>
-                  {connected ? "Synced & Grounded" : "Offline"}
-                </strong>
-              </div>
-              <div>
-                Gates:{" "}
-                <strong style={{ color: approvals.length > 0 ? "var(--amber)" : "var(--cyan)" }}>
-                  {approvals.length > 0 ? `${approvals.length} Awaiting Approval` : "All Clear"}
-                </strong>
-              </div>
-              <div>
-                Active Tasks: <strong>{openTasks.length}</strong>
-              </div>
-            </div>
+            )}
           </motion.aside>
         )}
       </AnimatePresence>

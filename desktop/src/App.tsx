@@ -13,6 +13,7 @@ import { WorkflowStudioPage } from "./pages/WorkflowStudioPage";
 import { ProjectsPage } from "./pages/ProjectsPage";
 import { MemoryPage } from "./pages/MemoryPage";
 import { ModelManagerPage } from "./pages/ModelManagerPage";
+import { GoogleWorkspacePage } from "./pages/GoogleWorkspacePage";
 import { ActivityPage } from "./pages/ActivityPage";
 import { SettingsPage } from "./pages/SettingsPage";
 
@@ -148,7 +149,8 @@ export default function App() {
                 <Route path="/tasks" element={<ActivityPage />} />
                 <Route path="/monitor" element={<ActivityPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
-                <Route path="/google" element={<SettingsPage />} />
+                <Route path="/google" element={<GoogleWorkspacePage />} />
+                <Route path="/google-workspace" element={<GoogleWorkspacePage />} />
                 <Route path="/tools" element={<SettingsPage />} />
                 <Route path="/world" element={<SettingsPage />} />
                 <Route path="*" element={<Navigate to="/" replace />} />

@@ -766,7 +766,7 @@ kbd {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
   width: 100%;
 }
 
@@ -2522,6 +2522,293 @@ html[data-theme="alabaster"] .omnis-home-mode-line {
     transparent 100%
   );
   box-shadow: 0 0 24px rgba(56, 232, 255, 0.55), 0 0 60px rgba(236, 210, 137, 0.24);
+}
+
+/* ==========================================================================
+   GOOGLE WORKSPACE INTELLIGENCE LAYER (100% OMNIS OBSIDIAN + GOLD + CYAN)
+   ========================================================================== */
+.omnis-gws-onboarding,
+.omnis-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+[data-testid="google-workspace-page"] .glass-panel {
+  padding: 20px;
+}
+
+.pill-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(11, 15, 20, 0.62);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.pill-badge.gold {
+  border-color: var(--border-gold);
+  color: var(--gold-bright);
+  background: rgba(216, 184, 99, 0.1);
+}
+
+.pill-badge.cyan {
+  border-color: rgba(56, 232, 255, 0.35);
+  color: var(--cyan);
+  background: rgba(56, 232, 255, 0.09);
+}
+
+.pill-badge.emerald {
+  border-color: rgba(34, 197, 94, 0.36);
+  color: #4ade80;
+  background: rgba(34, 197, 94, 0.1);
+}
+
+.pill-badge.amber {
+  border-color: rgba(245, 158, 11, 0.42);
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.1);
+}
+
+html[data-theme="alabaster"] .pill-badge {
+  background: rgba(255, 253, 248, 0.85);
+  border-color: rgba(15, 23, 36, 0.12);
+}
+
+.omnis-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.omnis-gws-hero {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.omnis-gws-hero-core {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.omnis-gws-cta-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.omnis-trust-list {
+  margin: 10px 0 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 7px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+.omnis-gws-perm-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 12px;
+}
+
+.omnis-gws-perm-card {
+  padding: 14px;
+  border-radius: 14px;
+  background: rgba(8, 11, 17, 0.58);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  transition: border-color 180ms ease, background 180ms ease, transform 180ms ease;
+}
+
+.omnis-gws-perm-card.active {
+  border-color: rgba(216, 184, 99, 0.36);
+  background: linear-gradient(160deg, rgba(216, 184, 99, 0.08), rgba(56, 232, 255, 0.04));
+}
+
+.omnis-gws-perm-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+  font-size: 13.5px;
+  color: var(--text-primary);
+}
+
+.omnis-gws-perm-head input {
+  accent-color: #d8b863;
+}
+
+.omnis-gws-perm-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.omnis-seg-mini {
+  display: inline-flex;
+  border-radius: 999px;
+  padding: 2px;
+  background: rgba(5, 5, 5, 0.58);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.omnis-seg-mini button {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.omnis-seg-mini button.active {
+  background: rgba(216, 184, 99, 0.22);
+  color: var(--gold-bright);
+}
+
+.omnis-gws-trust-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.omnis-gws-trust-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.omnis-gws-sync-banner {
+  margin-bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.omnis-gws-sync-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.omnis-gws-advanced summary {
+  cursor: pointer;
+  font-size: 12.5px;
+  color: var(--text-muted);
+  user-select: none;
+}
+
+.omnis-gws-output {
+  margin: 12px 0 0;
+  padding: 12px;
+  border-radius: 10px;
+  background: rgba(5, 5, 5, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  max-height: 220px;
+  overflow: auto;
+}
+
+.omnis-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+}
+
+.omnis-kpi-value {
+  font-size: 26px;
+  font-weight: 540;
+  color: var(--text-primary);
+  margin: 4px 0 2px;
+}
+
+.omnis-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.omnis-list-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(5, 5, 5, 0.32);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.omnis-mini-card-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.omnis-mini-tab {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  padding: 3px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 160ms ease, background 160ms ease;
+}
+
+.omnis-mini-tab.active {
+  color: var(--gold-bright);
+  background: rgba(216, 184, 99, 0.14);
+}
+
+.omnis-morning-briefing-bar {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  padding: 5px 14px;
+  margin-bottom: 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(216, 184, 99, 0.28);
+  background: linear-gradient(120deg, rgba(216, 184, 99, 0.09), rgba(56, 232, 255, 0.05));
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: border-color 180ms ease, transform 180ms ease;
+}
+
+.omnis-morning-briefing-bar:hover {
+  border-color: var(--border-gold-strong);
+  transform: translateY(-1px);
+}
+
+html[data-theme="alabaster"] .omnis-gws-perm-card {
+  background: rgba(255, 253, 248, 0.78);
+  border-color: rgba(15, 23, 36, 0.1);
+}
+
+html[data-theme="alabaster"] .omnis-list-row {
+  background: rgba(255, 253, 248, 0.72);
+  border-color: rgba(15, 23, 36, 0.09);
 }
 
 /* ==========================================================================

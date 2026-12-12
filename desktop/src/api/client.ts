@@ -425,9 +425,16 @@ export interface ApiClient {
   checkWakeupSchedule(payload?: { os_dnd_active?: boolean; force?: boolean }): Promise<Json>;
   googleDashboard(): Promise<Json>;
   configureGoogleSuite(payload: Json): Promise<Json>;
-  startGoogleOAuth(): Promise<Json>;
-  logoutGoogleSuite(): Promise<Json>;
+  startGoogleOAuth(options?: { enabled_services?: string[]; service_access_modes?: Record<string, string>; select_account?: boolean }): Promise<Json>;
+  logoutGoogleSuite(options?: { revoke?: boolean; remove_account?: boolean }): Promise<Json>;
   syncGoogleSuite(): Promise<Json>;
+  createGmailDraft(payload: { to: string; subject: string; body: string; thread_id?: string }): Promise<Json>;
+  googleMeetingBrief(eventId: string): Promise<Json>;
+  attachGoogleItem(payload: { service: string; item_id: string; target: "project_brain" | "memory" | "workflow"; project_id?: string }): Promise<Json>;
+  googleMorningBriefing(): Promise<Json>;
+  switchGoogleAccount(accountEmail: string): Promise<Json>;
+  purgeGoogleCache(): Promise<Json>;
+  googleSecuritySummary(): Promise<Json>;
   runGoogleCommand(message: string): Promise<Json>;
   createGoogleCalendarEvent(payload: { title: string; start_iso: string; duration_minutes?: number; location?: string; description?: string }): Promise<Json>;
   updateGoogleCalendarEvent(eventId: string, payload: { title?: string; start_iso?: string; location?: string; description?: string }): Promise<Json>;
@@ -936,9 +943,16 @@ export const api: ApiClient = {
     method: "PUT", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ user_id: userId(), ...payload }),
   }),
-  startGoogleOAuth: () => post<Json>("/system/google/oauth/start", { user_id: userId() }),
-  logoutGoogleSuite: () => post<Json>("/system/google/logout", { user_id: userId() }),
+  startGoogleOAuth: (options) => post<Json>("/system/google/oauth/start", { user_id: userId(), ...(options ?? {}) }),
+  logoutGoogleSuite: (options) => post<Json>("/system/google/logout", { user_id: userId(), ...(options ?? {}) }),
   syncGoogleSuite: () => post<Json>("/system/google/sync", { user_id: userId() }),
+  createGmailDraft: (payload) => post<Json>("/system/google/gmail/drafts", { user_id: userId(), ...payload }),
+  googleMeetingBrief: (eventId) => get<Json>(`/system/google/calendar/events/${encodeURIComponent(eventId)}/brief?user_id=${encodeURIComponent(userId())}`),
+  attachGoogleItem: (payload) => post<Json>("/system/google/attach", { user_id: userId(), ...payload }),
+  googleMorningBriefing: () => get<Json>(`/system/google/morning-briefing?user_id=${encodeURIComponent(userId())}`),
+  switchGoogleAccount: (accountEmail) => post<Json>("/system/google/accounts/switch", { user_id: userId(), account_email: accountEmail }),
+  purgeGoogleCache: () => post<Json>("/system/google/cache/purge", { user_id: userId() }),
+  googleSecuritySummary: () => get<Json>(`/system/google/security?user_id=${encodeURIComponent(userId())}`),
   runGoogleCommand: (message) => post<Json>("/system/google/command", { user_id: userId(), message }),
   createGoogleCalendarEvent: (payload) => post<Json>("/system/google/calendar/events", { user_id: userId(), ...payload }),
   updateGoogleCalendarEvent: (eventId, payload) => request<Json>(`/system/google/calendar/events/${encodeURIComponent(eventId)}`, {
