@@ -1,4 +1,4 @@
-import { type FormEvent, type MouseEvent, useEffect, useMemo, useState } from "react";
+import { type FormEvent, type MouseEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { glassCardVariants, spatialEase } from "../motion";
@@ -171,6 +171,116 @@ export function HomePage() {
     || coreState === "MEMORY_RETRIEVAL"
     || coreState === "WORKFLOW_EXECUTION";
 
+  // Live OMNIS Execution Mode (Local / Hybrid / Online) shown right below the greeting
+  const connectivityMode = telemetry.connectivityMode ?? "local";
+  const modeMeta =
+    connectivityMode === "online"
+      ? {
+          label: "Online Mode",
+          detail: telemetry.onlineProviderName || "Cloud Multi-API Active",
+          tone: "cyan",
+        }
+      : connectivityMode === "hybrid"
+        ? {
+            label: "Hybrid Mode",
+            detail: `Local Ollama + ${telemetry.onlineProviderName || "Cloud Routing"}`,
+            tone: "gold",
+          }
+        : {
+            label: "Local Mode",
+            detail: telemetry.ollamaReachable ? "Offline-First Private Engine" : "Private Local Runtime",
+            tone: telemetry.ollamaReachable ? "emerald" : "amber",
+          };
+
+  // Single unified clock syncing the Gold Core->Brain synapse packet with the Cyan Project Brain relay across ALL 3 destination nodes
+  const outerPathRef = useRef<SVGPathElement | null>(null);
+  const outerDotRef = useRef<SVGCircleElement | null>(null);
+  const innerBranchRefs = useRef<(SVGPathElement | null)[]>([null, null, null]);
+  const innerDotRef = useRef<SVGCircleElement | null>(null);
+  const targetBoxRefs = useRef<(SVGRectElement | null)[]>([null, null, null]);
+  const synapseActiveRef = useRef(synapseActive);
+  synapseActiveRef.current = synapseActive;
+
+  useEffect(() => {
+    if (projectBrainOpen || import.meta.env.MODE === "test") return;
+    let rafId = 0;
+    let elapsed = 0;
+    let lastTs = performance.now();
+
+    const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
+
+    const tick = (now: number) => {
+      rafId = window.requestAnimationFrame(tick);
+      if (document.hidden) {
+        lastTs = now;
+        return;
+      }
+      const dt = Math.min(0.08, (now - lastTs) / 1000);
+      lastTs = now;
+      const beatSec = synapseActiveRef.current ? 2.2 : 3.6;
+      elapsed += dt / beatSec;
+
+      const beatIdx = Math.floor(elapsed);
+      const branch = beatIdx % 3; // Cycles cleanly: 0 (Top) -> 1 (Middle) -> 2 (Bottom)
+      const u = elapsed - beatIdx;
+
+      // Phase 1 (u: 0.00 -> 0.48): Gold packet travels from Living Core -> Project Brain card edge
+      const outerPath = outerPathRef.current;
+      const outerDot = outerDotRef.current;
+      if (outerPath && outerDot && typeof outerPath.getTotalLength === "function") {
+        if (u <= 0.5) {
+          const p = Math.min(1, u / 0.48);
+          const pt = outerPath.getPointAtLength(easeInOut(p) * outerPath.getTotalLength());
+          const op = u < 0.07 ? u / 0.07 : u > 0.43 ? Math.max(0, (0.5 - u) / 0.07) : 1;
+          outerDot.setAttribute("cx", pt.x.toFixed(2));
+          outerDot.setAttribute("cy", pt.y.toFixed(2));
+          outerDot.setAttribute("opacity", (op * 0.94).toFixed(3));
+        } else {
+          outerDot.setAttribute("opacity", "0");
+        }
+      }
+
+      // Phase 2 (u: 0.45 -> 0.90): Cyan packet receives handoff at left node -> central hub -> active branch (0/1/2)
+      const branchPath = innerBranchRefs.current[branch];
+      const innerDot = innerDotRef.current;
+      if (branchPath && innerDot && typeof branchPath.getTotalLength === "function") {
+        if (u >= 0.45 && u <= 0.92) {
+          const p = Math.min(1, (u - 0.45) / 0.45);
+          const pt = branchPath.getPointAtLength(easeInOut(p) * branchPath.getTotalLength());
+          const op = u < 0.5 ? (u - 0.45) / 0.05 : u > 0.85 ? Math.max(0, (0.92 - u) / 0.07) : 1;
+          innerDot.setAttribute("cx", pt.x.toFixed(2));
+          innerDot.setAttribute("cy", pt.y.toFixed(2));
+          innerDot.setAttribute("opacity", (op * 0.96).toFixed(3));
+        } else {
+          innerDot.setAttribute("opacity", "0");
+        }
+      }
+
+      // Illuminate ONLY the exact destination node (Top / Middle / Bottom) as the cyan packet arrives
+      const isLight = document.documentElement.getAttribute("data-theme") === "alabaster";
+      for (let i = 0; i < 3; i += 1) {
+        const box = targetBoxRefs.current[i];
+        if (!box) continue;
+        const isHit = i === branch && u >= 0.76 && u <= 0.99;
+        const glow = isHit
+          ? u < 0.85
+            ? (u - 0.76) / 0.09
+            : Math.max(0, (0.99 - u) / 0.14)
+          : 0;
+        const strokeAlpha = 0.18 + glow * 0.76;
+        const fillAlpha = 0.04 + glow * 0.18;
+        const activeRgb = isLight ? "8,137,163" : "56,232,255";
+        const restStroke = isLight ? "rgba(156,117,30,0.24)" : "rgba(255,255,255,0.14)";
+        const restFill = isLight ? "rgba(156,117,30,0.05)" : "rgba(255,255,255,0.035)";
+        box.setAttribute("stroke", glow > 0.05 ? `rgba(${activeRgb},${strokeAlpha.toFixed(2)})` : restStroke);
+        box.setAttribute("fill", glow > 0.05 ? `rgba(${activeRgb},${fillAlpha.toFixed(2)})` : restFill);
+      }
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [projectBrainOpen]);
+
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     const q = prompt.trim();
@@ -214,6 +324,7 @@ export function HomePage() {
               </linearGradient>
             </defs>
             <path
+              ref={outerPathRef}
               id="omnisSynapsePath"
               d="M 555 210 C 660 210, 710 296, 815 296"
               fill="none"
@@ -221,11 +332,7 @@ export function HomePage() {
               strokeWidth="1.2"
               strokeDasharray="3 6"
             />
-            <circle r="2.6" fill="#ecd289" opacity="0.85">
-              <animateMotion dur={synapseActive ? "2.1s" : "5.4s"} repeatCount="indefinite">
-                <mpath href="#omnisSynapsePath" />
-              </animateMotion>
-            </circle>
+            <circle ref={outerDotRef} cx="555" cy="210" r="2.8" fill="#ecd289" opacity="0" />
           </motion.svg>
         )}
       </AnimatePresence>
@@ -248,6 +355,23 @@ export function HomePage() {
           <span>{baseGreeting}</span>
           {ownerDisplay ? `, ${ownerDisplay}.` : "."}
         </motion.h1>
+
+        {/* Present OMNIS Runtime State (Local / Hybrid / Online) — clickable to switch in Core Control Center */}
+        <motion.button
+          type="button"
+          className="omnis-home-mode-line"
+          data-testid="omnis-home-mode-badge"
+          onClick={() => toggleCoreInspector()}
+          title="Click to switch OMNIS between Local, Hybrid, and Online modes"
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.04, duration: 0.36, ease: spatialEase }}
+        >
+          <span className={`live-dot ${modeMeta.tone}`} />
+          <span className="omnis-home-mode-label">{modeMeta.label}</span>
+          <span className="omnis-intel-sep">·</span>
+          <span className="omnis-home-mode-sub">{modeMeta.detail}</span>
+        </motion.button>
 
         {/* Subtle Live Project Intelligence Summary (100% Real Runtime State) */}
         <motion.div
@@ -429,17 +553,24 @@ export function HomePage() {
               </button>
             </div>
 
-            {/* Minimalist Gold-Line Architecture Node Diagram with Subtle Signal Pulse */}
+            {/* Synchronized Gold->Cyan Architecture Node Diagram cycling cleanly across all 3 destination nodes */}
             <svg viewBox="0 0 220 62" className="omnis-brain-mini-graph" aria-hidden="true">
-              <path id="miniBrainPath" d="M 38 31 H 74 M 116 31 C 134 31 134 14 152 14 M 116 31 H 152 M 116 31 C 134 31 134 48 152 48" stroke="rgba(216,184,99,0.55)" strokeWidth="1.2" fill="none" />
+              <path
+                d="M 38 31 H 74 M 116 31 C 134 31 134 14 152 14 M 116 31 H 152 M 116 31 C 134 31 134 48 152 48"
+                stroke="rgba(216,184,99,0.52)"
+                strokeWidth="1.2"
+                fill="none"
+              />
+              {/* Hidden exact branch curves for 100%-synced Core->Brain->Node relay */}
+              <path ref={(el) => { innerBranchRefs.current[0] = el; }} d="M 6 31 H 116 C 134 31 134 14 152 14" fill="none" stroke="none" />
+              <path ref={(el) => { innerBranchRefs.current[1] = el; }} d="M 6 31 H 152" fill="none" stroke="none" />
+              <path ref={(el) => { innerBranchRefs.current[2] = el; }} d="M 6 31 H 116 C 134 31 134 48 152 48" fill="none" stroke="none" />
               <rect x="6" y="21" width="32" height="20" rx="5" fill="rgba(216,184,99,0.12)" stroke="rgba(216,184,99,0.45)" />
               <rect x="74" y="19" width="42" height="24" rx="6" fill="rgba(216,184,99,0.22)" stroke="#ecd289" />
-              <rect x="152" y="6" width="56" height="15" rx="4" fill="rgba(56,232,255,0.1)" stroke="rgba(56,232,255,0.4)" />
-              <rect x="152" y="23" width="56" height="15" rx="4" fill="rgba(255,255,255,0.04)" stroke="rgba(255,255,255,0.14)" />
-              <rect x="152" y="40" width="56" height="15" rx="4" fill="rgba(255,255,255,0.04)" stroke="rgba(255,255,255,0.14)" />
-              <circle r="2.2" fill="#38e8ff" opacity="0.9">
-                <animateMotion dur="3.6s" repeatCount="indefinite" path="M 38 31 H 116 C 134 31 134 14 152 14" />
-              </circle>
+              <rect ref={(el) => { targetBoxRefs.current[0] = el; }} x="152" y="6" width="56" height="15" rx="4" fill="rgba(255,255,255,0.035)" stroke="rgba(255,255,255,0.14)" />
+              <rect ref={(el) => { targetBoxRefs.current[1] = el; }} x="152" y="23" width="56" height="15" rx="4" fill="rgba(255,255,255,0.035)" stroke="rgba(255,255,255,0.14)" />
+              <rect ref={(el) => { targetBoxRefs.current[2] = el; }} x="152" y="40" width="56" height="15" rx="4" fill="rgba(255,255,255,0.035)" stroke="rgba(255,255,255,0.14)" />
+              <circle ref={innerDotRef} cx="6" cy="31" r="2.4" fill="#38e8ff" opacity="0" />
             </svg>
 
             <div className="omnis-brain-mini-kv">

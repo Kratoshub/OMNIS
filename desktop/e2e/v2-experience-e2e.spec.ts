@@ -53,12 +53,18 @@ test.describe("OMNIS v2 Living Intelligence OS — Every-Page & Every-Button E2E
     await page.waitForTimeout(700);
     await page.screenshot({ path: join(SHOTS_DIR, "01-home-obsidian.png") });
 
-    // 2. HOME CORE INTERACTION: Open Interactive Intelligence Control Center & switch execution modes
-    await heroCore.click();
+    // 2. HOME CORE INTERACTION: Live Local/Hybrid/Online mode badge below greeting + Interactive Control Center
+    const modeBadge = page.getByTestId("omnis-home-mode-badge");
+    await expect(modeBadge).toContainText("Local Mode");
+    await modeBadge.click();
     const controlCenter = page.getByTestId("omnis-intelligence-control-center");
     await expect(controlCenter).toBeVisible();
     await controlCenter.getByRole("button", { name: "Hybrid" }).click();
+    await expect(modeBadge).toContainText("Hybrid Mode");
+    await controlCenter.getByRole("button", { name: "Online" }).click();
+    await expect(modeBadge).toContainText("Online Mode");
     await controlCenter.getByRole("button", { name: "Local" }).click();
+    await expect(modeBadge).toContainText("Local Mode");
     await page.screenshot({ path: join(SHOTS_DIR, "02-core-control-center.png") });
     await page.getByRole("button", { name: /Close Intelligence Status/i }).click();
     await expect(controlCenter).toBeHidden();
