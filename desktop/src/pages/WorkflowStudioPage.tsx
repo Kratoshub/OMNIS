@@ -168,6 +168,12 @@ export function WorkflowStudioPage() {
     return "pending";
   };
 
+  const beamFillWidthPct = (() => {
+    if (!activeWf) return 0;
+    if (activeWfState === "COMPLETED") return 89;
+    return Math.min(89, Math.max(4, Math.round(activePct * 0.89)));
+  })();
+
   return (
     <div className="omnis-page-container">
       <header className="omnis-page-header">
@@ -176,21 +182,46 @@ export function WorkflowStudioPage() {
           <h1>Workflow Studio</h1>
         </div>
         <div style={{ display: "flex", gap: 8 }}>
-          <span className="badge badge-cyan">{workflows.length} Workflows</span>
+          <span className="badge badge-gold">{workflows.length} Workflows</span>
           <span className="badge badge-emerald">
             {workflows.filter((w) => w.state === "COMPLETED").length} Verified
           </span>
         </div>
       </header>
 
-      {/* 9-Stage Visual Journey Rail */}
-      <section className="omnis-journey-rail" aria-label="9-stage build journey">
-        {NINE_STAGES.map((st, idx) => (
-          <div key={st.key} className={`omnis-journey-node ${stageStatusFor(idx)}`}>
-            <b>{st.num}</b>
-            <span>{st.label}</span>
+      {/* Luminous Gold 9-Stage Timeline Beam ("From idea to application.") */}
+      <section className="glass-panel glass-panel-gold omnis-gold-beam-card" aria-label="9-stage build journey">
+        <div className="omnis-gold-beam-header">
+          <div>
+            <p className="eyebrow" style={{ marginBottom: 2 }}>FROM IDEA TO APPLICATION</p>
+            <span className="muted" style={{ fontSize: 12 }}>
+              {activeWf
+                ? `${String(activeWf.project_name ?? "Active Build")} · ${String(activeWf.current_stage ?? activeWfState)} (${activePct}%)`
+                : "9-stage deterministic & AI-synthesized full-stack pipeline"}
+            </span>
           </div>
-        ))}
+          <span className="mono" style={{ fontSize: 11, color: "var(--gold-bright)" }}>
+            {activeWf ? `${activePct}%` : "READY"}
+          </span>
+        </div>
+
+        <div className="omnis-gold-beam-track">
+          <div className="omnis-gold-beam-rail" aria-hidden="true" />
+          <div
+            className="omnis-gold-beam-fill"
+            aria-hidden="true"
+            style={{ width: `${beamFillWidthPct}%` }}
+          />
+          {NINE_STAGES.map((st, idx) => {
+            const stStatus = !activeWf && idx === 0 ? "running" : stageStatusFor(idx);
+            return (
+              <div key={st.key} className={`omnis-beam-stage ${stStatus}`} data-stage={st.key}>
+                <span className="omnis-beam-label">{st.label}</span>
+                <span className="omnis-beam-node" aria-hidden="true" />
+              </div>
+            );
+          })}
+        </div>
       </section>
 
       <div className="omnis-two-col">

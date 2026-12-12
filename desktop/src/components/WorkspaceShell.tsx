@@ -225,6 +225,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
     <LayoutGroup>
       <div className="omnis-os-root" data-workspace-mode={workspaceMode}>
         <div className="omnis-ambient-aura" aria-hidden="true" />
+        <div className="omnis-refraction-orb" aria-hidden="true" />
         <div className="omnis-ambient-backdrop" aria-hidden="true" />
 
         {/* Signature Gold-Cyan Horizon Light Sweep on Page Transitions */}

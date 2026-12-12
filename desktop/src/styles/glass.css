@@ -143,6 +143,43 @@ kbd {
     radial-gradient(520px 380px at 78% 16%, rgba(164, 126, 39, 0.08), transparent 65%);
 }
 
+/* VisionOS Living Core Refraction Orb drifting softly behind frosted glass panels */
+.omnis-refraction-orb {
+  position: fixed;
+  width: 540px;
+  height: 540px;
+  left: 50%;
+  top: 46%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 0;
+  filter: blur(84px);
+  opacity: 0.42;
+  background:
+    radial-gradient(circle at 46% 48%, rgba(56, 232, 255, 0.34), transparent 52%),
+    radial-gradient(circle at 58% 54%, rgba(236, 210, 137, 0.24), transparent 64%);
+  animation: omnis-refract-drift 18s ease-in-out infinite alternate;
+  transition: opacity 500ms var(--ease-spatial);
+}
+
+[data-theme="alabaster"] .omnis-refraction-orb {
+  opacity: 0.24;
+  background:
+    radial-gradient(circle at 46% 48%, rgba(8, 137, 163, 0.24), transparent 52%),
+    radial-gradient(circle at 58% 54%, rgba(164, 126, 39, 0.22), transparent 64%);
+}
+
+[data-graphics="lite"] .omnis-refraction-orb {
+  display: none;
+}
+
+@keyframes omnis-refract-drift {
+  0% { transform: translate(-54%, -52%) scale(0.96); }
+  50% { transform: translate(-46%, -48%) scale(1.06); }
+  100% { transform: translate(-52%, -46%) scale(1.0); }
+}
+
 /* Signature Gold-Cyan Horizon Light Sweep on Page Transitions */
 .omnis-transition-sweep {
   position: fixed;
@@ -157,33 +194,50 @@ kbd {
 }
 
 /* ==========================================================================
-   LIQUID GLASS PRIMITIVES (Smoked Obsidian Glass + Gold Specular Trim)
+   LIQUID GLASS PRIMITIVES (VisionOS Smoked Obsidian Glass + Gold Specular Trim)
    ========================================================================== */
 .glass-panel {
   position: relative;
-  background: var(--glass-bg);
+  background: linear-gradient(165deg, rgba(16, 20, 29, 0.68), rgba(8, 11, 16, 0.56));
   backdrop-filter: var(--glass-blur);
   -webkit-backdrop-filter: var(--glass-blur);
-  border: 1px solid var(--border);
+  border: 1px solid rgba(255, 255, 255, 0.09);
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-md);
+  box-shadow:
+    var(--shadow-md),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.35);
+}
+
+[data-theme="alabaster"] .glass-panel {
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.84), rgba(248, 246, 240, 0.72));
+  border-color: rgba(15, 23, 36, 0.1);
+  box-shadow: var(--shadow-md), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+[data-graphics="lite"] .glass-panel {
+  background: var(--glass-bg);
 }
 
 .glass-panel::before {
   content: "";
   position: absolute;
   top: 0;
-  left: 14px;
-  right: 14px;
+  left: 16px;
+  right: 16px;
   height: 1px;
   background: var(--specular-top);
-  opacity: 0.72;
+  opacity: 0.78;
   pointer-events: none;
   border-radius: 999px;
 }
 
 .glass-panel-gold {
   border-color: var(--border-gold);
+  box-shadow:
+    var(--shadow-md),
+    0 0 32px rgba(216, 184, 99, 0.08),
+    inset 0 1px 0 rgba(236, 210, 137, 0.22);
 }
 
 .glass-pill {
@@ -1302,57 +1356,130 @@ kbd {
 }
 
 /* ==========================================================================
-   WORKFLOW STUDIO (/workflows) — 9-STAGE VISUAL JOURNEY
+   WORKFLOW STUDIO (/workflows) — LUMINOUS GOLD 9-STAGE TIMELINE BEAM
    ========================================================================== */
-.omnis-journey-rail {
+.omnis-gold-beam-card {
+  padding: 22px 26px 20px;
+  margin-bottom: 22px;
+  overflow: hidden;
+}
+
+.omnis-gold-beam-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 18px;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.omnis-gold-beam-track {
+  position: relative;
   display: grid;
   grid-template-columns: repeat(9, minmax(0, 1fr));
-  gap: 8px;
-  margin-bottom: 20px;
+  align-items: start;
+  padding: 4px 0 2px;
 }
 
-.omnis-journey-node {
-  padding: 10px 8px;
-  border-radius: 12px;
-  border: 1px solid var(--border);
-  background: var(--glass-bg);
+/* Base razor-thin horizontal gold rail */
+.omnis-gold-beam-rail {
+  position: absolute;
+  top: 29px;
+  left: 5.5%;
+  right: 5.5%;
+  height: 1.5px;
+  background: linear-gradient(
+    90deg,
+    rgba(216, 184, 99, 0.16),
+    rgba(236, 210, 137, 0.34),
+    rgba(216, 184, 99, 0.16)
+  );
+  pointer-events: none;
+}
+
+/* Active molten-gold illuminated beam fill */
+.omnis-gold-beam-fill {
+  position: absolute;
+  top: 28.5px;
+  left: 5.5%;
+  height: 2.5px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(216, 184, 99, 0.55), #f7e4a3 72%, #ffffff 100%);
+  box-shadow: 0 0 16px rgba(236, 210, 137, 0.75), 0 0 32px rgba(216, 184, 99, 0.45);
+  transition: width 500ms var(--ease-spatial);
+  pointer-events: none;
+}
+
+.omnis-beam-stage {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
   text-align: center;
-  transition: all 220ms var(--ease-spatial);
 }
 
-.omnis-journey-node b {
-  display: block;
-  font-size: 10px;
-  font-family: var(--font-mono);
-  color: var(--text-muted);
-  margin-bottom: 3px;
-}
-
-.omnis-journey-node span {
-  display: block;
+.omnis-beam-label {
   font-size: 11px;
-  font-weight: 600;
-  color: var(--text-secondary);
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--text-muted);
+  transition: color 240ms var(--ease-spatial);
 }
 
-.omnis-journey-node.completed {
-  border-color: rgba(34, 197, 94, 0.35);
-  background: var(--emerald-soft);
+.omnis-beam-node {
+  position: relative;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(216, 184, 99, 0.45);
+  background: var(--void);
+  transition: all 280ms var(--ease-spatial);
 }
-.omnis-journey-node.completed span { color: var(--emerald); }
 
-.omnis-journey-node.running {
-  border-color: var(--border-cyan);
-  background: var(--cyan-soft);
-  box-shadow: 0 0 18px var(--cyan-glow);
+.omnis-beam-stage.completed .omnis-beam-label {
+  color: var(--text-primary);
 }
-.omnis-journey-node.running span { color: var(--cyan); }
 
-.omnis-journey-node.failed {
-  border-color: rgba(239, 68, 68, 0.4);
-  background: var(--crimson-soft);
+.omnis-beam-stage.completed .omnis-beam-node {
+  border-color: var(--gold-bright);
+  background: var(--gold-bright);
+  box-shadow: 0 0 10px rgba(236, 210, 137, 0.65);
 }
-.omnis-journey-node.failed span { color: var(--crimson); }
+
+.omnis-beam-stage.running .omnis-beam-label {
+  color: var(--gold-bright);
+  font-weight: 650;
+}
+
+.omnis-beam-stage.running .omnis-beam-node {
+  width: 14px;
+  height: 14px;
+  margin-top: -1.5px;
+  border-color: #ffffff;
+  background: #fff8de;
+  box-shadow:
+    0 0 12px #ffffff,
+    0 0 24px rgba(236, 210, 137, 0.95),
+    0 0 42px rgba(56, 232, 255, 0.45);
+  animation: omnis-flare-pulse 1.8s ease-in-out infinite;
+}
+
+.omnis-beam-stage.failed .omnis-beam-label {
+  color: var(--crimson);
+}
+
+.omnis-beam-stage.failed .omnis-beam-node {
+  border-color: var(--crimson);
+  background: var(--crimson);
+  box-shadow: 0 0 12px rgba(239, 68, 68, 0.6);
+}
+
+@keyframes omnis-flare-pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.22); }
+}
 
 .omnis-two-col {
   display: grid;

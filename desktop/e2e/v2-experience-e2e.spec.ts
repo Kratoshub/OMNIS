@@ -1,0 +1,136 @@
+import { expect, test } from "@playwright/test";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+
+const SHOTS_DIR =
+  process.env.OMNIS_V2_SHOTS_DIR
+  || join(process.cwd(), "test-results", "v2-visual-audit");
+
+test.describe("OMNIS v2 Obsidian Glass — Full Live E2E & Visual Audit", () => {
+  test.beforeAll(() => {
+    mkdirSync(SHOTS_DIR, { recursive: true });
+  });
+
+  test("verifies Living Core, logos, animations, page transitions, Project Brain, Memory, Workflow Gold Beam, Light Mode, and Intro Replay", async ({ page }) => {
+    const pageErrors: string[] = [];
+    const failedAssets: string[] = [];
+
+    page.on("pageerror", (err) => pageErrors.push(err.message));
+    page.on("response", (res) => {
+      if (res.status() >= 400 && !res.url().includes("/hybrid/") && !res.url().includes("/google/")) {
+        failedAssets.push(`${res.status()} ${res.url()}`);
+      }
+    });
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/", { waitUntil: "networkidle" });
+
+    // 1. Verify Home screen, Hero Living Core, Logo assets, and zero overflow
+    const heroCore = page.getByTestId("omnis-core-hero");
+    await expect(heroCore).toBeVisible();
+    const coreBox = await heroCore.boundingBox();
+    expect(coreBox && coreBox.width >= 200 && coreBox.height >= 200).toBeTruthy();
+
+    // Verify all visible <img> elements (omnis-icon.png) loaded cleanly
+    const brokenImgs = await page.evaluate(() =>
+      Array.from(document.querySelectorAll("img"))
+        .filter((img) => !img.complete || img.naturalWidth === 0)
+        .map((img) => img.src),
+    );
+    expect(brokenImgs).toEqual([]);
+
+    // Verify zero horizontal overflow
+    const hasOverflowHome = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    );
+    expect(hasOverflowHome).toBe(false);
+
+    // Wait briefly for entrance motion to settle, capture Home Dark screenshot
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: join(SHOTS_DIR, "01-home-obsidian.png") });
+
+    // 2. Test Living Core keystroke reactivity
+    const composer = page.getByLabel("Universal command to OMNIS");
+    await composer.fill("Design a real-time analytics OS");
+    await expect(heroCore).toHaveAttribute("data-state", "USER_TYPING");
+
+    // 3. Test Core Click-to-Inspect Intelligence Status Popover
+    await heroCore.click();
+    const inspector = page.getByRole("dialog", { name: /OMNIS Intelligence Status/i });
+    await expect(inspector).toBeVisible();
+    await page.screenshot({ path: join(SHOTS_DIR, "02-core-inspector.png") });
+    await page.getByRole("button", { name: /Close Intelligence Status/i }).click();
+    await expect(inspector).toBeHidden();
+
+    // 4. Test Ctrl+K Command Palette
+    await page.keyboard.press("Control+k");
+    await expect(page.getByTestId("omnis-command-palette")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("omnis-command-palette")).toBeHidden();
+
+    // 5. Navigate to AI Workspace -> verify Shared-Element Core Morph into Dock!
+    await page.getByRole("link", { name: "Chat" }).click();
+    await expect(page.getByText("Universal AI Workspace")).toBeVisible();
+    await expect(page.getByTestId("omnis-core-dock")).toBeVisible();
+    await page.waitForTimeout(450);
+    await page.screenshot({ path: join(SHOTS_DIR, "03-workspace-chat.png") });
+
+    // 6. Navigate to Workflow Studio -> verify Luminous Gold 9-Stage Timeline Beam & Blueprints
+    await page.getByRole("link", { name: "Workflows" }).click();
+    await expect(page.getByRole("heading", { name: "Workflow Studio" })).toBeVisible();
+    const beamStages = page.locator(".omnis-beam-stage");
+    await expect(beamStages).toHaveCount(9);
+    await page.getByRole("button", { name: "FoundryOS" }).click();
+    await expect(page.getByLabel("Project Name")).toHaveValue("FoundryOS");
+    await page.waitForTimeout(450);
+    await page.screenshot({ path: join(SHOTS_DIR, "04-workflow-gold-beam.png") });
+
+    // 7. Open Expandable Floating Project Brain Drawer
+    await page.getByRole("button", { name: /◈ Project Brain/i }).click();
+    await expect(page.getByTestId("project-brain-drawer")).toBeVisible();
+    await page.waitForTimeout(350);
+    await page.screenshot({ path: join(SHOTS_DIR, "05-project-brain-drawer.png") });
+    await page.getByRole("button", { name: "Close Project Brain" }).click();
+
+    // 8. Navigate to Projects, Memory (create & verify real SQLite memory), Models, Activity, Settings
+    await page.getByRole("link", { name: "Projects" }).click();
+    await expect(page.getByRole("heading", { name: /Repositories & Architecture/i })).toBeVisible();
+
+    await page.getByRole("link", { name: "Memory" }).click();
+    await expect(page.getByRole("heading", { name: "Memory Bank" })).toBeVisible();
+    const memText = "OMNIS v2 E2E verified glass experience";
+    await page.getByPlaceholder(/Store a preference/i).fill(memText);
+    await page.getByRole("button", { name: "Remember" }).click();
+    await expect(page.getByText(memText)).toBeVisible({ timeout: 8000 });
+
+    await page.getByRole("link", { name: "Models" }).click();
+    await expect(page.getByRole("heading", { name: "Model Manager" })).toBeVisible();
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: join(SHOTS_DIR, "06-model-manager.png") });
+
+    await page.getByRole("link", { name: "Activity" }).click();
+    await expect(page.getByRole("heading", { name: /Activity & Approvals/i })).toBeVisible();
+
+    await page.getByRole("link", { name: "Settings" }).click();
+    await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
+
+    // 9. Test Replay Cinematic Intro video & Escape dismiss
+    await page.getByRole("button", { name: /Replay Cinematic Intro Now/i }).click();
+    const startupOverlay = page.getByTestId("omnis-startup-overlay");
+    await expect(startupOverlay).toBeVisible();
+    await expect(startupOverlay.locator("video")).toHaveAttribute("src", "./omnis-intro.mp4");
+    await page.keyboard.press("Escape");
+    await expect(startupOverlay).toBeHidden();
+
+    // 10. Test Alabaster Light Mode on Home screen
+    await page.getByRole("button", { name: /Switch to Alabaster Light/i }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "alabaster");
+    await page.getByRole("link", { name: "Home" }).click();
+    await expect(page.getByTestId("omnis-core-hero")).toBeVisible();
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: join(SHOTS_DIR, "07-home-alabaster-light.png") });
+
+    expect(pageErrors).toEqual([]);
+    expect(failedAssets).toEqual([]);
+  });
+});

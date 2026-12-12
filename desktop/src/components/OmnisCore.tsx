@@ -261,18 +261,22 @@ export function OmnisCore({
     const root = new THREE.Group();
     scene.add(root);
 
-    // Studio Luxury Lighting (Sweeping Gold Specular + Cyan Core Glow)
-    scene.add(new THREE.AmbientLight(0xffffff, 0.65));
-    const coreLight = new THREE.PointLight(0x38e8ff, 3.2, 14);
-    coreLight.position.set(0, 0, 1.4);
+    // Studio Luxury Lighting (18k Brushed Gold Specular + Warm Front Fill + Cyan Core Glow)
+    scene.add(new THREE.AmbientLight(0xfff4d6, 1.15));
+    const coreLight = new THREE.PointLight(0x38e8ff, 3.6, 14);
+    coreLight.position.set(0, 0, 1.5);
     scene.add(coreLight);
 
-    const sweepLight = new THREE.PointLight(0xffefc2, 3.4, 18);
+    const frontGoldFill = new THREE.DirectionalLight(0xfff1c9, 1.85);
+    frontGoldFill.position.set(1.5, 2.2, 5.2);
+    scene.add(frontGoldFill);
+
+    const sweepLight = new THREE.PointLight(0xfff2c6, 4.2, 20);
     sweepLight.position.set(2.8, 2.4, 3.8);
     scene.add(sweepLight);
 
-    const rimLight = new THREE.DirectionalLight(0xd8b863, 1.5);
-    rimLight.position.set(-3, -2, 3);
+    const rimLight = new THREE.DirectionalLight(0xecd289, 1.6);
+    rimLight.position.set(-3, -2.5, 3.5);
     scene.add(rimLight);
 
     // 1. Custom GLSL Electric-Cyan Plasma Core Sphere
@@ -304,14 +308,14 @@ export function OmnisCore({
     haloMesh.position.z = -0.1;
     root.add(haloMesh);
 
-    // 2. Exact Brushed-Gold 3-Track OMNIS Labyrinth Emblem (Extruded 3D)
+    // 2. Exact Brushed-Gold 3-Track OMNIS Labyrinth Emblem (Extruded 3D — 18k Champagne Gold)
     const labyrinthGroup = new THREE.Group();
     const goldMat = new THREE.MeshStandardMaterial({
-      color: 0xd8b863,
-      emissive: 0x38280b,
-      emissiveIntensity: 0.35,
-      metalness: 0.88,
-      roughness: 0.24,
+      color: 0xead084,
+      emissive: 0x735619,
+      emissiveIntensity: 0.56,
+      metalness: 0.62,
+      roughness: 0.28,
     });
 
     const disposables: THREE.BufferGeometry[] = [coreGeo, haloGeo];

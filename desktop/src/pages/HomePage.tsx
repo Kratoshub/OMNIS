@@ -88,7 +88,9 @@ export function HomePage() {
             </>
           )}
           <span>·</span>
-          <span>{memories.length} Memories</span>
+          <span>
+            {memories.length} {memories.length === 1 ? "Memory" : "Memories"}
+          </span>
         </motion.div>
 
         {/* Universal Smoked-Glass Command Composer */}
@@ -135,11 +137,16 @@ export function HomePage() {
             <button
               type="button"
               className="omnis-composer-chip"
+              style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", padding: "6px 9px" }}
               title="Voice Input (v2 native voice pipeline slot)"
               aria-label="Voice input"
               onClick={() => setVoiceHint((v) => !v)}
             >
-              🎙
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="9" y="2" width="6" height="11" rx="3" />
+                <path d="M5 10a7 7 0 0 0 14 0" />
+                <path d="M12 17v5M9 22h6" />
+              </svg>
             </button>
             <button type="submit" className="omnis-composer-run">
               ↵ Run
@@ -177,7 +184,9 @@ export function HomePage() {
             onClick={() => toggleProjectBrain(true)}
           >
             <span style={{ color: "var(--gold-bright)" }}>◈</span>
-            <span>Project Brain — {memories.length} Memory Nodes</span>
+            <span>
+              Project Brain — {memories.length} Memory {memories.length === 1 ? "Node" : "Nodes"}
+            </span>
           </button>
         </motion.div>
       </div>
