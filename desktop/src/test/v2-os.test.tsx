@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../App";
@@ -63,7 +63,7 @@ describe("OMNIS v2 Obsidian Glass OS", () => {
     }
   });
 
-  it("renders the cinematic Home hub, pulses Core on typing, toggles Alabaster theme, opens Project Brain & Command Palette", () => {
+  it("renders the cinematic Home hub, pulses Core on typing, toggles Alabaster theme, opens Project Brain & Command Palette", async () => {
     render(
       <MemoryRouter initialEntries={["/"]}>
         <App />
@@ -91,9 +91,13 @@ describe("OMNIS v2 Obsidian Glass OS", () => {
     fireEvent.click(screen.getByRole("button", { name: /Switch to Alabaster Light/i }));
     expect(document.documentElement.getAttribute("data-theme")).toBe("alabaster");
 
-    // Open expandable Project Brain Drawer
+    // Open expandable Project Brain Drawer — Home mini card hides so it never overlaps composer
+    expect(screen.getByTestId("home-project-brain-mini")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /◈ Project Brain$/i }));
     expect(screen.getByTestId("project-brain-drawer")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByTestId("home-project-brain-mini")).not.toBeInTheDocument();
+    });
 
     // Open Core Intelligence Status Popover
     fireEvent.click(screen.getByTestId("omnis-core-hero"));

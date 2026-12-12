@@ -1,6 +1,6 @@
 import { FormEvent, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import { glassCardVariants, spatialEase } from "../motion";
 import { useAppStore } from "../state/app-store";
 import { useCoreStore } from "../state/core-store";
@@ -21,6 +21,7 @@ export function HomePage() {
 
   const telemetry = useCoreStore((s) => s.telemetry);
   const triggerKeystrokePulse = useCoreStore((s) => s.triggerKeystrokePulse);
+  const projectBrainOpen = useCoreStore((s) => s.projectBrainOpen);
   const toggleProjectBrain = useCoreStore((s) => s.toggleProjectBrain);
   const toggleCoreInspector = useCoreStore((s) => s.toggleCoreInspector);
 
@@ -190,58 +191,65 @@ export function HomePage() {
         </motion.div>
       </div>
 
-      {/* Floating Right Mini Project Brain Card (Reference Layout, Real Data) */}
-      <motion.aside
-        className="glass-panel glass-panel-gold omnis-home-brain-mini"
-        aria-label="Project Brain summary"
-        variants={glassCardVariants}
-        initial="initial"
-        animate="animate"
-      >
-        <div className="omnis-home-brain-mini-head">
-          <span>◈ PROJECT BRAIN</span>
-          <button
-            type="button"
-            className="omnis-topbar-action-btn"
-            style={{ padding: "2px 6px" }}
-            onClick={() => toggleProjectBrain(true)}
-            title="Expand full Project Brain"
+      {/* Floating Right Mini Project Brain Card — collapses smoothly when full Project Brain drawer is open */}
+      <AnimatePresence>
+        {!projectBrainOpen && (
+          <motion.aside
+            key="home-brain-mini"
+            className="glass-panel glass-panel-gold omnis-home-brain-mini"
+            aria-label="Project Brain summary"
+            data-testid="home-project-brain-mini"
+            variants={glassCardVariants}
+            initial="initial"
+            animate="animate"
+            exit={{ opacity: 0, x: 24, scale: 0.96, transition: { duration: 0.2, ease: spatialEase } }}
           >
-            Expand ↗
-          </button>
-        </div>
+            <div className="omnis-home-brain-mini-head">
+              <span>◈ PROJECT BRAIN</span>
+              <button
+                type="button"
+                className="omnis-topbar-action-btn"
+                style={{ padding: "2px 6px" }}
+                onClick={() => toggleProjectBrain(true)}
+                title="Expand full Project Brain"
+              >
+                Expand ↗
+              </button>
+            </div>
 
-        {/* Minimalist Gold-Line Architecture Node Diagram */}
-        <svg viewBox="0 0 220 62" className="omnis-brain-mini-graph" aria-hidden="true">
-          <path d="M 38 31 H 74 M 116 31 C 134 31 134 14 152 14 M 116 31 H 152 M 116 31 C 134 31 134 48 152 48" stroke="rgba(216,184,99,0.55)" strokeWidth="1.2" fill="none" />
-          <rect x="6" y="21" width="32" height="20" rx="5" fill="rgba(216,184,99,0.12)" stroke="rgba(216,184,99,0.45)" />
-          <rect x="74" y="19" width="42" height="24" rx="6" fill="rgba(216,184,99,0.22)" stroke="#ecd289" />
-          <rect x="152" y="6" width="56" height="15" rx="4" fill="rgba(56,232,255,0.1)" stroke="rgba(56,232,255,0.4)" />
-          <rect x="152" y="23" width="56" height="15" rx="4" fill="rgba(255,255,255,0.04)" stroke="rgba(255,255,255,0.14)" />
-          <rect x="152" y="40" width="56" height="15" rx="4" fill="rgba(255,255,255,0.04)" stroke="rgba(255,255,255,0.14)" />
-        </svg>
+            {/* Minimalist Gold-Line Architecture Node Diagram */}
+            <svg viewBox="0 0 220 62" className="omnis-brain-mini-graph" aria-hidden="true">
+              <path d="M 38 31 H 74 M 116 31 C 134 31 134 14 152 14 M 116 31 H 152 M 116 31 C 134 31 134 48 152 48" stroke="rgba(216,184,99,0.55)" strokeWidth="1.2" fill="none" />
+              <rect x="6" y="21" width="32" height="20" rx="5" fill="rgba(216,184,99,0.12)" stroke="rgba(216,184,99,0.45)" />
+              <rect x="74" y="19" width="42" height="24" rx="6" fill="rgba(216,184,99,0.22)" stroke="#ecd289" />
+              <rect x="152" y="6" width="56" height="15" rx="4" fill="rgba(56,232,255,0.1)" stroke="rgba(56,232,255,0.4)" />
+              <rect x="152" y="23" width="56" height="15" rx="4" fill="rgba(255,255,255,0.04)" stroke="rgba(255,255,255,0.14)" />
+              <rect x="152" y="40" width="56" height="15" rx="4" fill="rgba(255,255,255,0.04)" stroke="rgba(255,255,255,0.14)" />
+            </svg>
 
-        <div className="omnis-brain-mini-kv">
-          <div>
-            Project: <strong>{activeProject ? activeProject.name : "None selected"}</strong>
-          </div>
-          <div>
-            Status:{" "}
-            <strong style={{ color: connected ? "var(--emerald)" : "var(--amber)" }}>
-              {connected ? "Synced & Grounded" : "Offline"}
-            </strong>
-          </div>
-          <div>
-            Gates:{" "}
-            <strong style={{ color: approvals.length > 0 ? "var(--amber)" : "var(--cyan)" }}>
-              {approvals.length > 0 ? `${approvals.length} Awaiting Approval` : "All Clear"}
-            </strong>
-          </div>
-          <div>
-            Active Tasks: <strong>{openTasks.length}</strong>
-          </div>
-        </div>
-      </motion.aside>
+            <div className="omnis-brain-mini-kv">
+              <div>
+                Project: <strong>{activeProject ? activeProject.name : "None selected"}</strong>
+              </div>
+              <div>
+                Status:{" "}
+                <strong style={{ color: connected ? "var(--emerald)" : "var(--amber)" }}>
+                  {connected ? "Synced & Grounded" : "Offline"}
+                </strong>
+              </div>
+              <div>
+                Gates:{" "}
+                <strong style={{ color: approvals.length > 0 ? "var(--amber)" : "var(--cyan)" }}>
+                  {approvals.length > 0 ? `${approvals.length} Awaiting Approval` : "All Clear"}
+                </strong>
+              </div>
+              <div>
+                Active Tasks: <strong>{openTasks.length}</strong>
+              </div>
+            </div>
+          </motion.aside>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

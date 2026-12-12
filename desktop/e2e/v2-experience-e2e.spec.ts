@@ -56,6 +56,16 @@ test.describe("OMNIS v2 Obsidian Glass — Full Live E2E & Visual Audit", () => 
     await expect(dockCore).toHaveAttribute("data-state", "USER_TYPING");
     await expect(miniCore).toHaveAttribute("data-state", "USER_TYPING");
 
+    // 2b. Opening Project Brain on Home cleanly hides the mini card so composer is never overlapped
+    await expect(page.getByTestId("home-project-brain-mini")).toBeVisible();
+    await page.getByRole("button", { name: "◈ Project Brain", exact: true }).click();
+    await expect(page.getByTestId("project-brain-drawer")).toBeVisible();
+    await expect(page.getByTestId("home-project-brain-mini")).toBeHidden();
+    await page.waitForTimeout(350);
+    await page.screenshot({ path: join(SHOTS_DIR, "09-home-with-project-brain.png") });
+    await page.getByRole("button", { name: "Close Project Brain" }).click();
+    await expect(page.getByTestId("home-project-brain-mini")).toBeVisible();
+
     // 3. Test Core Click-to-Inspect Intelligence Status Popover
     await heroCore.click();
     const inspector = page.getByRole("dialog", { name: /OMNIS Intelligence Status/i });
@@ -93,7 +103,7 @@ test.describe("OMNIS v2 Obsidian Glass — Full Live E2E & Visual Audit", () => 
     await page.screenshot({ path: join(SHOTS_DIR, "04-workflow-gold-beam.png") });
 
     // 7. Open Expandable Floating Project Brain Drawer
-    await page.getByRole("button", { name: /◈ Project Brain/i }).click();
+    await page.getByRole("button", { name: "◈ Project Brain", exact: true }).click();
     await expect(page.getByTestId("project-brain-drawer")).toBeVisible();
     await page.waitForTimeout(350);
     await page.screenshot({ path: join(SHOTS_DIR, "05-project-brain-drawer.png") });

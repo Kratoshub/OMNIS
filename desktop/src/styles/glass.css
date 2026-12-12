@@ -866,6 +866,7 @@ kbd {
    HOME SCREEN — CINEMATIC SPATIAL HUB (Matching Reference Proportions)
    ========================================================================== */
 .omnis-home-canvas {
+  container-type: inline-size;
   position: relative;
   min-height: calc(100vh - 38px);
   display: flex;
@@ -2040,7 +2041,17 @@ kbd {
 /* ==========================================================================
    RESPONSIVE ADJUSTMENTS
    ========================================================================== */
-@media (max-width: 1220px) {
+@container (max-width: 1200px) {
+  .omnis-home-brain-mini {
+    position: static;
+    transform: none;
+    width: 100%;
+    max-width: 680px;
+    margin-top: 20px;
+  }
+}
+
+@media (max-width: 1280px) {
   .omnis-home-brain-mini {
     position: static;
     transform: none;
