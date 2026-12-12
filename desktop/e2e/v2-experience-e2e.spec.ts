@@ -32,6 +32,8 @@ test.describe("OMNIS v2 Obsidian Glass — Full Live E2E & Visual Audit", () => 
     await expect(heroCore).toBeVisible();
     await expect(dockCore).toBeVisible();
     await expect(miniCore).toBeVisible();
+    await expect(page.getByTestId("omnis-ambient-pulse")).toBeVisible();
+    await expect(page.getByTestId("omnis-ambient-field")).toBeVisible();
     const coreBox = await heroCore.boundingBox();
     expect(coreBox && coreBox.width >= 200 && coreBox.height >= 200).toBeTruthy();
 
@@ -134,13 +136,14 @@ test.describe("OMNIS v2 Obsidian Glass — Full Live E2E & Visual Audit", () => 
     await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
     await page.waitForTimeout(500);
 
-    // 8b. Verify switching 3D -> Lite 2D cleanly removes WebGL canvas (ZERO ghost double-core!)
+    // 8b. Verify switching 3D -> Lite 2D cleanly removes WebGL canvas & disables Ambient Field (ZERO ghost double-core!)
     const qualitySelect = page.getByLabel("Living Core graphics quality");
     await qualitySelect.selectOption("lite");
     await page.waitForTimeout(350);
     const settingsCore = page.getByTestId("omnis-core-hero");
     await expect(settingsCore.locator("canvas")).toHaveCount(0);
     await expect(settingsCore.locator("svg")).toHaveCount(1);
+    await expect(page.getByTestId("omnis-ambient-field")).toHaveCount(0);
     await page.screenshot({ path: join(SHOTS_DIR, "08-settings-lite-2d.png") });
     await qualitySelect.selectOption("auto");
     await page.waitForTimeout(450);

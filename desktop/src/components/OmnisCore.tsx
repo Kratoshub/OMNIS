@@ -513,6 +513,34 @@ export function OmnisCore({
       progArcMesh.position.z = 0.06;
       root.add(progArcMesh);
 
+      // Nano-Banana Style Kinetic Thinking Energy Arc (luminous gold-cyan comet racing along rings)
+      const energyArcGeo = new THREE.RingGeometry(1.56, 1.63, 48, 1, 0, Math.PI * 0.65);
+      const energyArcMat = new THREE.MeshBasicMaterial({
+        color: 0xecd289,
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const energyArcMesh = new THREE.Mesh(energyArcGeo, energyArcMat);
+      energyArcMesh.position.z = 0.14;
+      root.add(energyArcMesh);
+
+      // Expanding Outward Intelligence Wave Ring (pulses outward during thinking/recall/success)
+      const rippleGeo = new THREE.RingGeometry(0.95, 1.01, 64);
+      const rippleMat = new THREE.MeshBasicMaterial({
+        color: 0x38e8ff,
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const rippleMesh = new THREE.Mesh(rippleGeo, rippleMat);
+      rippleMesh.position.z = -0.04;
+      root.add(rippleMesh);
+
       const starMat = new THREE.MeshBasicMaterial({ color: 0xf4de9b, side: THREE.DoubleSide });
       for (let i = 0; i < 4; i += 1) {
         const a = (i * Math.PI) / 2;
@@ -608,6 +636,26 @@ export function OmnisCore({
           : Math.sin(elapsed * 0.55) * 0.018;
         celestialGroup.rotation.z -= dt * 0.14 * speed;
 
+        // Nano-Banana Kinetic Thinking Energy Arc + Outward Intelligence Wave Ripple
+        const energyActive = heavyLoad || cur === "MEMORY_RETRIEVAL";
+        const targetEnergyOpacity = energyActive ? 0.85 : cur === "AWAITING_APPROVAL" ? 0.42 : 0;
+        energyArcMat.opacity += (targetEnergyOpacity - energyArcMat.opacity) * 0.14;
+        energyArcMat.color.lerp(
+          new THREE.Color(cur === "MEMORY_RETRIEVAL" || cur === "AWAITING_APPROVAL" ? 0xf5d67b : 0x62f0ff),
+          0.1,
+        );
+        energyArcMesh.rotation.z -= dt * (heavyLoad ? 3.2 : 1.15);
+
+        const rippleActive = energyActive || cur === "SUCCESS" || pulseBoost > 0.05;
+        if (rippleActive) {
+          const waveCycle = (elapsed * (heavyLoad ? 0.95 : 0.6)) % 1;
+          rippleMesh.scale.setScalar(0.85 + waveCycle * 1.25);
+          rippleMat.color.lerp(new THREE.Color(pal.core), 0.12);
+          rippleMat.opacity = Math.sin(waveCycle * Math.PI) * (cur === "SUCCESS" ? 0.55 : 0.36);
+        } else {
+          rippleMat.opacity += (0 - rippleMat.opacity) * 0.12;
+        }
+
         // Live 3D Workflow Execution Progress Ring
         const targetProgOpacity = cur === "WORKFLOW_EXECUTION" ? 0.78 : 0;
         progArcMat.opacity += (targetProgOpacity - progArcMat.opacity) * 0.12;
@@ -630,6 +678,10 @@ export function OmnisCore({
         window.removeEventListener("pointermove", onPointerMove);
         progArcGeo.dispose();
         progArcMat.dispose();
+        energyArcGeo.dispose();
+        energyArcMat.dispose();
+        rippleGeo.dispose();
+        rippleMat.dispose();
         coreMat.dispose();
         haloMat.dispose();
         goldMat.dispose();
@@ -719,6 +771,24 @@ export function OmnisCore({
               </>
             )}
           </g>
+
+          {/* Nano-Banana Kinetic Thinking / Streaming Gold-Cyan Orbital Comet Arc */}
+          {(activeState === "AI_THINKING"
+            || activeState === "STREAMING_RESPONSE"
+            || activeState === "MEMORY_RETRIEVAL") && (
+            <circle
+              className="omnis-core-thinking-arc"
+              cx="100"
+              cy="100"
+              r="84"
+              fill="none"
+              stroke={activeState === "MEMORY_RETRIEVAL" ? "#f5d67b" : meta.accent}
+              strokeWidth={showCompactDetail ? "4.6" : "2.8"}
+              strokeLinecap="round"
+              strokeDasharray="118 410"
+              style={{ transformOrigin: "100px 100px" }}
+            />
+          )}
 
           {/* Live Workflow Execution Progress Arc */}
           {activeState === "WORKFLOW_EXECUTION" && (

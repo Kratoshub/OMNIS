@@ -73,6 +73,7 @@ describe("OMNIS v2 Obsidian Glass OS", () => {
     expect(screen.getByTestId("omnis-core-hero")).toBeInTheDocument();
     expect(screen.getByTestId("omnis-core-dock")).toBeInTheDocument();
     expect(screen.getByTestId("omnis-core-mini")).toBeInTheDocument();
+    expect(screen.getByTestId("omnis-ambient-pulse")).toBeInTheDocument();
     expect(document.querySelectorAll('img[src*="omnis-icon.png"]').length).toBe(0);
     expect(screen.getByPlaceholderText(/What would you like to build today/i)).toBeInTheDocument();
     expect(screen.getByText(/Continue Project/i)).toBeInTheDocument();

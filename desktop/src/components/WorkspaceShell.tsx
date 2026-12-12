@@ -6,6 +6,7 @@ import { spatialEase } from "../motion";
 import { useAppStore } from "../state/app-store";
 import { CORE_STATE_META, type WorkspaceMode, useCoreStore } from "../state/core-store";
 import { OmnisCore } from "./OmnisCore";
+import { AmbientIntelligenceField } from "./AmbientIntelligenceField";
 import { ProjectBrainDrawer } from "./ProjectBrainDrawer";
 import { CommandPalette } from "./CommandPalette";
 
@@ -272,6 +273,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
         <div className="omnis-ambient-aura" aria-hidden="true" />
         <div className="omnis-refraction-orb" aria-hidden="true" />
         <div className="omnis-ambient-backdrop" aria-hidden="true" />
+        <AmbientIntelligenceField dimmed={!isHome} />
         <div className="omnis-grain-overlay" aria-hidden="true" />
 
         {/* Signature Gold-Cyan Horizon Light Sweep on Page Transitions */}
@@ -397,6 +399,14 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
               </div>
 
               <nav className="omnis-dock-nav">
+                <motion.span
+                  key={`spine-${transitionNonce}`}
+                  className="omnis-dock-spine-pulse"
+                  aria-hidden="true"
+                  initial={{ scaleY: 0.15, opacity: 0.85 }}
+                  animate={{ scaleY: 1, opacity: 0 }}
+                  transition={{ duration: 0.55, ease: spatialEase }}
+                />
                 {DOCK_ITEMS.map((item) => (
                   <NavLink
                     key={item.to}
@@ -405,10 +415,32 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                     className={({ isActive }) => `omnis-dock-item ${isActive ? "active" : ""}`}
                     title={item.title}
                   >
-                    <DockIcon kind={item.icon} />
-                    <span>{item.label}</span>
-                    {item.to === "/activity" && badgeCount > 0 && (
-                      <b className="omnis-dock-badge">{badgeCount > 9 ? "9+" : badgeCount}</b>
+                    {({ isActive }) => (
+                      <>
+                        {isActive && (
+                          <>
+                            <motion.span
+                              layoutId="omnis-dock-active-pill"
+                              className="omnis-dock-active-pill"
+                              aria-hidden="true"
+                              transition={{ type: "spring", stiffness: 390, damping: 32 }}
+                            />
+                            <motion.span
+                              layoutId="omnis-dock-gold-beam"
+                              className="omnis-dock-gold-beam"
+                              aria-hidden="true"
+                              transition={{ type: "spring", stiffness: 360, damping: 28 }}
+                            />
+                          </>
+                        )}
+                        <span className="omnis-dock-item-content">
+                          <DockIcon kind={item.icon} />
+                          <span>{item.label}</span>
+                        </span>
+                        {item.to === "/activity" && badgeCount > 0 && (
+                          <b className="omnis-dock-badge">{badgeCount > 9 ? "9+" : badgeCount}</b>
+                        )}
+                      </>
                     )}
                   </NavLink>
                 ))}

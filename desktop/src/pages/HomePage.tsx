@@ -1,4 +1,4 @@
-import { FormEvent, useState } from "react";
+import { type FormEvent, type MouseEvent, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { glassCardVariants, spatialEase } from "../motion";
@@ -10,7 +10,6 @@ import { timeOfDayGreeting } from "../components/WorkspaceShell";
 function formatOwnerName(raw: string): string {
   const clean = raw.trim();
   if (!clean) return "";
-  // Soften ALL-CAPS saved profiles ("SIVA" -> "Siva") while keeping intentional mixed casing
   if (clean === clean.toUpperCase() && /[A-Z]/.test(clean)) {
     return clean
       .toLowerCase()
@@ -19,10 +18,38 @@ function formatOwnerName(raw: string): string {
   return clean;
 }
 
+function formatRealRelativeTime(iso: string): string {
+  if (!iso) return "";
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return "";
+  const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+  if (diffSec < 60) return `${diffSec}s ago`;
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  return `${Math.floor(diffHr / 24)}d ago`;
+}
+
+function handleSpecularMove(e: MouseEvent<HTMLElement>) {
+  const rect = e.currentTarget.getBoundingClientRect();
+  e.currentTarget.style.setProperty("--mx", `${e.clientX - rect.left}px`);
+  e.currentTarget.style.setProperty("--my", `${e.clientY - rect.top}px`);
+}
+
+interface AmbientPulseItem {
+  id: string;
+  eyebrow: string;
+  detail: string;
+  to: string;
+  tone: "cyan" | "gold" | "emerald" | "amber";
+}
+
 export function HomePage() {
   const navigate = useNavigate();
   const [prompt, setPrompt] = useState("");
   const [voiceHint, setVoiceHint] = useState(false);
+  const [pulseIndex, setPulseIndex] = useState(0);
 
   const projects = useAppStore((s) => s.projects);
   const activeProjectId = useAppStore((s) => s.activeProjectId);
@@ -32,6 +59,8 @@ export function HomePage() {
   const connected = useAppStore((s) => s.connected);
 
   const telemetry = useCoreStore((s) => s.telemetry);
+  const latestActivity = useCoreStore((s) => s.latestActivity);
+  const coreState = useCoreStore((s) => s.coreState);
   const triggerKeystrokePulse = useCoreStore((s) => s.triggerKeystrokePulse);
   const projectBrainOpen = useCoreStore((s) => s.projectBrainOpen);
   const toggleProjectBrain = useCoreStore((s) => s.toggleProjectBrain);
@@ -47,6 +76,101 @@ export function HomePage() {
       ? "Local AI"
       : "Offline";
 
+  // 100%-Real Ambient Intelligence Pulse stream — zero fabricated insights or fake timestamps
+  const ambientPulses = useMemo<AmbientPulseItem[]>(() => {
+    const items: AmbientPulseItem[] = [];
+    if (activeProject) {
+      items.push({
+        id: `proj-${activeProject.id}`,
+        eyebrow: "Currently Understanding",
+        detail: `${activeProject.name} · Architecture synced in Project Brain`,
+        to: "/brain",
+        tone: "gold",
+      });
+    }
+    if (approvals.length > 0) {
+      items.push({
+        id: `approvals-${approvals.length}`,
+        eyebrow: "Approval Gate",
+        detail: `${approvals.length} privileged action(s) awaiting your review`,
+        to: "/activity",
+        tone: "amber",
+      });
+    }
+    if (telemetry.runningWorkflows > 0) {
+      items.push({
+        id: `wf-${telemetry.runningWorkflows}`,
+        eyebrow: "Workflow Active",
+        detail: `${telemetry.runningWorkflows} autonomous build pipeline(s) running`,
+        to: "/workflows",
+        tone: "cyan",
+      });
+    }
+    if (memories.length > 0) {
+      items.push({
+        id: `mem-${memories.length}`,
+        eyebrow: "Memory Connected",
+        detail: `${memories.length} persistent ${memories.length === 1 ? "node" : "nodes"} linked across your Second Brain`,
+        to: "/memory",
+        tone: "gold",
+      });
+    }
+    if (latestActivity?.title) {
+      const rel = formatRealRelativeTime(latestActivity.timestamp);
+      items.push({
+        id: `act-${latestActivity.timestamp || latestActivity.title}`,
+        eyebrow: "Recent Event",
+        detail: rel ? `${latestActivity.title} · ${rel}` : latestActivity.title,
+        to: "/activity",
+        tone: "emerald",
+      });
+    }
+    if (telemetry.ollamaReachable) {
+      items.push({
+        id: `model-${modelLabel}`,
+        eyebrow: "Engine Normal",
+        detail: `${modelLabel} running locally · 100% private & offline-first`,
+        to: "/models",
+        tone: "emerald",
+      });
+    }
+    if (items.length === 0) {
+      items.push({
+        id: "ready-init",
+        eyebrow: "Environment Ready",
+        detail: "Import a repository into Project Brain or describe an application to synthesize",
+        to: "/brain",
+        tone: "cyan",
+      });
+    }
+    return items;
+  }, [
+    activeProject,
+    approvals.length,
+    telemetry.runningWorkflows,
+    memories.length,
+    latestActivity,
+    telemetry.ollamaReachable,
+    modelLabel,
+  ]);
+
+  // Quietly rotate Ambient Intelligence Pulse every 24 seconds (never disruptive popups)
+  useEffect(() => {
+    if (ambientPulses.length <= 1) return;
+    const timer = window.setInterval(() => {
+      setPulseIndex((i) => (i + 1) % ambientPulses.length);
+    }, 24_000);
+    return () => window.clearInterval(timer);
+  }, [ambientPulses.length]);
+
+  const currentPulse = ambientPulses[pulseIndex % ambientPulses.length] ?? ambientPulses[0];
+  const synapseActive =
+    coreState === "USER_TYPING"
+    || coreState === "AI_THINKING"
+    || coreState === "STREAMING_RESPONSE"
+    || coreState === "MEMORY_RETRIEVAL"
+    || coreState === "WORKFLOW_EXECUTION";
+
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     const q = prompt.trim();
@@ -59,6 +183,44 @@ export function HomePage() {
 
   return (
     <div className="omnis-home-canvas">
+      {/* Subtle Core <-> Project Brain Optical Neural Synapse Line (visible only when mini card floats right) */}
+      <AnimatePresence>
+        {!projectBrainOpen && (
+          <motion.svg
+            key="core-brain-synapse"
+            className={`omnis-core-brain-synapse ${synapseActive ? "active" : ""}`}
+            viewBox="0 0 1000 600"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.35, ease: spatialEase }}
+          >
+            <defs>
+              <linearGradient id="omnisSynapseGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stopColor="#38e8ff" stopOpacity="0.45" />
+                <stop offset="55%" stopColor="#ecd289" stopOpacity="0.32" />
+                <stop offset="100%" stopColor="#d8b863" stopOpacity="0.52" />
+              </linearGradient>
+            </defs>
+            <path
+              id="omnisSynapsePath"
+              d="M 555 210 C 660 210, 710 296, 815 296"
+              fill="none"
+              stroke="url(#omnisSynapseGrad)"
+              strokeWidth="1.2"
+              strokeDasharray="3 6"
+            />
+            <circle r="2.6" fill="#ecd289" opacity="0.85">
+              <animateMotion dur={synapseActive ? "2.1s" : "5.4s"} repeatCount="indefinite">
+                <mpath href="#omnisSynapsePath" />
+              </animateMotion>
+            </circle>
+          </motion.svg>
+        )}
+      </AnimatePresence>
+
       <div className="omnis-home-center">
         {/* Centerpiece: True-to-Logo Living 3D OMNIS Core */}
         <OmnisCore
@@ -67,7 +229,7 @@ export function HomePage() {
           ariaLabel="OMNIS Living Intelligence Core — click to inspect status"
         />
 
-        {/* Personalized Time-of-Day Greeting */}
+        {/* Refined Editorial Greeting */}
         <motion.h1
           className="omnis-home-greeting"
           initial={{ opacity: 0, y: 10 }}
@@ -110,10 +272,33 @@ export function HomePage() {
           </span>
         </motion.div>
 
-        {/* Universal Smoked-Glass Command Composer */}
+        {/* Ambient Intelligence Pulse — Quiet, 100%-Real Clickable Insight Rotating Every 24s */}
+        <div className="omnis-ambient-pulse-bar" data-testid="omnis-ambient-pulse">
+          <AnimatePresence mode="wait">
+            <motion.button
+              key={currentPulse.id}
+              type="button"
+              className="omnis-ambient-pulse-btn"
+              onClick={() => navigate(currentPulse.to)}
+              initial={{ opacity: 0, y: 5 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -5 }}
+              transition={{ duration: 0.36, ease: spatialEase }}
+              title="Click to open source in OMNIS"
+            >
+              <span className={`live-dot ${currentPulse.tone}`} />
+              <span className="omnis-ambient-pulse-eyebrow">{currentPulse.eyebrow}:</span>
+              <span className="omnis-ambient-pulse-detail">{currentPulse.detail}</span>
+              <span className="omnis-ambient-pulse-arrow">↗</span>
+            </motion.button>
+          </AnimatePresence>
+        </div>
+
+        {/* Universal Smoked-Glass Command Composer with Tactile Specular Rim Follow */}
         <motion.form
-          className="omnis-composer-pill"
+          className="omnis-composer-pill omnis-specular-surface"
           onSubmit={handleSubmit}
+          onMouseMove={handleSpecularMove}
           initial={{ opacity: 0, y: 12, scale: 0.985 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           transition={{ delay: 0.1, duration: 0.4, ease: spatialEase }}
@@ -185,7 +370,7 @@ export function HomePage() {
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.16, duration: 0.38, ease: spatialEase }}
         >
-          <Link to={activeProject ? "/workspace" : "/projects"} className="glass-pill">
+          <Link to={activeProject ? "/workspace" : "/brain"} className="glass-pill">
             <span style={{ color: "var(--gold-bright)" }}>✦</span>
             <span>
               Continue Project{activeProject ? ` — ${activeProject.name}` : ""}
@@ -208,14 +393,15 @@ export function HomePage() {
         </motion.div>
       </div>
 
-      {/* Floating Right Mini Project Brain Card — collapses smoothly when full Project Brain drawer is open */}
+      {/* Floating Right Mini Project Brain Card — connected to Core via Optical Synapse, collapses into full drawer */}
       <AnimatePresence>
         {!projectBrainOpen && (
           <motion.aside
             key="home-brain-mini"
-            className="glass-panel glass-panel-gold omnis-home-brain-mini"
+            className="glass-panel glass-panel-gold omnis-home-brain-mini omnis-specular-surface"
             aria-label="Project Brain summary"
             data-testid="home-project-brain-mini"
+            onMouseMove={handleSpecularMove}
             variants={glassCardVariants}
             initial="initial"
             animate="animate"
@@ -234,14 +420,17 @@ export function HomePage() {
               </button>
             </div>
 
-            {/* Minimalist Gold-Line Architecture Node Diagram */}
+            {/* Minimalist Gold-Line Architecture Node Diagram with Subtle Signal Pulse */}
             <svg viewBox="0 0 220 62" className="omnis-brain-mini-graph" aria-hidden="true">
-              <path d="M 38 31 H 74 M 116 31 C 134 31 134 14 152 14 M 116 31 H 152 M 116 31 C 134 31 134 48 152 48" stroke="rgba(216,184,99,0.55)" strokeWidth="1.2" fill="none" />
+              <path id="miniBrainPath" d="M 38 31 H 74 M 116 31 C 134 31 134 14 152 14 M 116 31 H 152 M 116 31 C 134 31 134 48 152 48" stroke="rgba(216,184,99,0.55)" strokeWidth="1.2" fill="none" />
               <rect x="6" y="21" width="32" height="20" rx="5" fill="rgba(216,184,99,0.12)" stroke="rgba(216,184,99,0.45)" />
               <rect x="74" y="19" width="42" height="24" rx="6" fill="rgba(216,184,99,0.22)" stroke="#ecd289" />
               <rect x="152" y="6" width="56" height="15" rx="4" fill="rgba(56,232,255,0.1)" stroke="rgba(56,232,255,0.4)" />
               <rect x="152" y="23" width="56" height="15" rx="4" fill="rgba(255,255,255,0.04)" stroke="rgba(255,255,255,0.14)" />
               <rect x="152" y="40" width="56" height="15" rx="4" fill="rgba(255,255,255,0.04)" stroke="rgba(255,255,255,0.14)" />
+              <circle r="2.2" fill="#38e8ff" opacity="0.9">
+                <animateMotion dur="3.6s" repeatCount="indefinite" path="M 38 31 H 116 C 134 31 134 14 152 14" />
+              </circle>
             </svg>
 
             <div className="omnis-brain-mini-kv">
