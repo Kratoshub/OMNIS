@@ -153,9 +153,12 @@ async function ensureLocalBackendRunning(): Promise<void> {
     return;
   }
 
-  // If caller explicitly specified OMNIS_API_URL (e.g. dev server or custom remote), honor it.
-  if (process.env.OMNIS_API_URL) {
-    activeApiBase = process.env.OMNIS_API_URL.replace(/\/+$/, "");
+  // If caller explicitly specified OMNIS_API_URL (or we are in Vite dev mode with a local backend on :8000), honor it.
+  const externalCandidate =
+    process.env.OMNIS_API_URL?.replace(/\/+$/, "")
+    || (process.env.VITE_DEV_SERVER_URL ? "http://127.0.0.1:8000" : "");
+  if (externalCandidate) {
+    activeApiBase = externalCandidate;
     startupDiagnostics.backendUrl = activeApiBase;
     if (await isVerifiedOmnisBackend(activeApiBase, 2000)) {
       startupDiagnostics.status = "external";
@@ -163,7 +166,7 @@ async function ensureLocalBackendRunning(): Promise<void> {
       appendBackendLog(`[launcher] Connected to external OMNIS backend at ${activeApiBase}`);
       return;
     }
-    appendBackendLog(`[launcher] External OMNIS_API_URL=${activeApiBase} not healthy yet; attempting managed spawn`);
+    appendBackendLog(`[launcher] External backend ${activeApiBase} not healthy yet; attempting managed spawn`);
   }
 
   const isWin = process.platform === "win32";
