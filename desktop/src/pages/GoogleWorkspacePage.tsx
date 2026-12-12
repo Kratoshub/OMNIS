@@ -287,10 +287,115 @@ export function GoogleWorkspacePage() {
     ? (dash.service_catalog as ServiceCatalogItem[])
     : DEFAULT_CATALOG;
 
-  const emailIntel = (Array.isArray(dash?.email_intelligence) ? dash.email_intelligence : []) as Record<string, unknown>[];
-  const docIntel = (Array.isArray(dash?.document_intelligence) ? dash.document_intelligence : []) as Record<string, unknown>[];
-  const calIntel = (Array.isArray(dash?.calendar_intelligence) ? dash.calendar_intelligence : []) as Record<string, unknown>[];
-  const unifiedTasks = (Array.isArray(dash?.unified_tasks) ? dash.unified_tasks : []) as Record<string, unknown>[];
+  const rawGmail = (Array.isArray(dash?.gmail) ? dash.gmail : []) as Record<string, unknown>[];
+  const rawDrive = (Array.isArray(dash?.drive) ? dash.drive : []) as Record<string, unknown>[];
+  const rawSheets = (Array.isArray(dash?.sheets) ? dash.sheets : []) as Record<string, unknown>[];
+  const rawForms = (Array.isArray(dash?.forms) ? dash.forms : []) as Record<string, unknown>[];
+  const rawCalendar = (Array.isArray(dash?.calendar) ? dash.calendar : []) as Record<string, unknown>[];
+  const rawTasks = (Array.isArray(dash?.tasks) ? dash.tasks : []) as Record<string, unknown>[];
+
+  const emailIntel = useMemo<Record<string, unknown>[]>(() => {
+    if (Array.isArray(dash?.email_intelligence) && dash.email_intelligence.length > 0) {
+      return dash.email_intelligence as Record<string, unknown>[];
+    }
+    return rawGmail.map((m) => {
+      const meta = (m.metadata ?? {}) as Record<string, unknown>;
+      const sender = String(meta.sender ?? m.subtitle ?? "").replace(/^From:\s*/i, "");
+      const unread = Boolean(meta.unread || m.status === "unread" || m.status === "action_required");
+      return {
+        id: String(m.id ?? ""),
+        thread_id: String(meta.thread_id ?? ""),
+        subject: String(m.title ?? "(No subject)"),
+        sender_name: sender || "Unknown Sender",
+        sender_email: sender,
+        unread,
+        status: String(m.status ?? "read"),
+        intent: m.status === "action_required" ? "Approval Required" : unread ? "Review Needed" : "Update / FYI",
+        priority: String(m.priority ?? (unread ? "high" : "normal")),
+        deadline: null,
+        sentiment: m.priority === "critical" ? "urgent" : "neutral",
+        referenced_project: null,
+        required_action: "Review thread or draft a reply with OMNIS.",
+        summary: String(m.summary ?? m.title ?? ""),
+        action_items: m.status === "action_required" ? ["Review and respond to this thread."] : [],
+        related_documents: [],
+        related_memories: [],
+        related_meetings: [],
+        confidence: 0.82,
+      };
+    });
+  }, [dash, rawGmail]);
+
+  const docIntel = useMemo<Record<string, unknown>[]>(() => {
+    if (Array.isArray(dash?.document_intelligence) && dash.document_intelligence.length > 0) {
+      return dash.document_intelligence as Record<string, unknown>[];
+    }
+    const seen = new Set<string>();
+    const combined: Array<[string, Record<string, unknown>]> = [];
+    for (const f of rawForms) { seen.add(String(f.id)); combined.push(["forms", f]); }
+    for (const s of rawSheets) { seen.add(String(s.id)); combined.push(["sheets", s]); }
+    for (const d of rawDrive) { if (!seen.has(String(d.id))) combined.push(["drive", d]); }
+    return combined.map(([svc, item]) => {
+      const meta = (item.metadata ?? {}) as Record<string, unknown>;
+      const mime = String(meta.mime_type ?? "");
+      const kind = svc === "forms" || mime.includes("form")
+        ? "Google Form"
+        : svc === "sheets" || mime.includes("spreadsheet")
+          ? "Google Sheet"
+          : mime.includes("document")
+            ? "Google Doc"
+            : "Drive File";
+      return {
+        id: String(item.id ?? ""),
+        service: svc,
+        kind,
+        title: String(item.title ?? "Untitled"),
+        summary: String(item.subtitle ?? item.summary ?? ""),
+        referenced_project: null,
+        entities: [],
+        sheet_tabs: Array.isArray(meta.tabs) ? meta.tabs : [],
+        form_metrics: kind === "Google Form" ? { question_count: Number(meta.question_count ?? 0), response_count: Number(meta.response_count ?? 0) } : null,
+      };
+    });
+  }, [dash, rawForms, rawSheets, rawDrive]);
+
+  const calIntel = useMemo<Record<string, unknown>[]>(() => {
+    if (Array.isArray(dash?.calendar_intelligence) && dash.calendar_intelligence.length > 0) {
+      return dash.calendar_intelligence as Record<string, unknown>[];
+    }
+    return rawCalendar.map((ev) => {
+      const meta = (ev.metadata ?? {}) as Record<string, unknown>;
+      return {
+        id: String(ev.id ?? ""),
+        title: String(ev.title ?? "(No title)"),
+        scheduled_at: ev.scheduled_at,
+        location: String(ev.location ?? ""),
+        meet_link: String(meta.hangout_link ?? ""),
+        importance: ev.priority === "high" ? "high" : "normal",
+        has_conflict: false,
+        preparation_requirements: [`Review agenda for '${String(ev.title ?? "meeting")}'.`],
+        related_emails: [],
+        related_documents: [],
+      };
+    });
+  }, [dash, rawCalendar]);
+
+  const unifiedTasks = useMemo<Record<string, unknown>[]>(() => {
+    if (Array.isArray(dash?.unified_tasks) && dash.unified_tasks.length > 0) {
+      return dash.unified_tasks as Record<string, unknown>[];
+    }
+    return rawTasks.map((t) => ({
+      id: `gtask-${String(t.id)}`,
+      raw_id: String(t.id),
+      source: "google_tasks",
+      source_label: "Google Tasks",
+      title: String(t.title ?? "Untitled Task"),
+      detail: String(t.subtitle ?? ""),
+      status: String(t.status ?? "open"),
+      due: t.scheduled_at,
+    }));
+  }, [dash, rawTasks]);
+
   const memoryCandidates = (Array.isArray(dash?.memory_candidates) ? dash.memory_candidates : []) as Record<string, unknown>[];
   const health = (dash?.workspace_health ?? {}) as Record<string, unknown>;
   const execLines = (Array.isArray(dash?.executive_briefing_lines) ? dash.executive_briefing_lines : []) as { tone: string; text: string }[];

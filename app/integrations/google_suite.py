@@ -1199,7 +1199,37 @@ class GoogleWorkspaceIntelligenceService:
                 local_err.append(f"Drive API ({dr_resp.status_code}): {dr_resp.text[:160]}")
                 return local_ok, local_err
 
-            files = dr_resp.json().get("files", [])
+            files = list(dr_resp.json().get("files", []))
+            seen_fids = {str(f["id"]) for f in files}
+
+            # Dedicated fast queries so Google Forms & Sheets are never crowded out by other Drive files
+            extra_queries: list[str] = []
+            if "forms" in enabled:
+                extra_queries.append("mimeType = 'application/vnd.google-apps.form' and trashed = false")
+            if "sheets" in enabled:
+                extra_queries.append("mimeType = 'application/vnd.google-apps.spreadsheet' and trashed = false")
+            for eq in extra_queries:
+                try:
+                    er = client.get(
+                        f"{self._api_base()}/drive/v3/files",
+                        headers=headers,
+                        params={
+                            "pageSize": 15,
+                            "q": eq,
+                            "orderBy": "modifiedTime desc",
+                            "fields": "files(id,name,mimeType,webViewLink,modifiedTime)",
+                        },
+                        timeout=5.0,
+                    )
+                    if er.status_code == 200:
+                        for ef in er.json().get("files", []):
+                            efid = str(ef["id"])
+                            if efid not in seen_fids:
+                                seen_fids.add(efid)
+                                files.append(ef)
+                except Exception:  # noqa: BLE001, S110
+                    pass
+
             self._database.clear_google_service_items(user_id, "drive")
             if "sheets" in enabled:
                 self._database.clear_google_service_items(user_id, "sheets")
