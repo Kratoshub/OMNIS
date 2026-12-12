@@ -9,7 +9,6 @@ import {
   type OnboardingStatusResponse,
 } from "../api/client";
 import { useAppStore } from "../state/app-store";
-import "../onboarding.css";
 
 type StepId = "awakening" | "owner" | "hardware_scan" | "models" | "initialize";
 

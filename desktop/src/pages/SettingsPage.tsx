@@ -1,27 +1,22 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { PageHeader, useAppStore } from "../components/Shell";
+import { api, type Json } from "../api/client";
+import { OmnisCore } from "../components/OmnisCore";
 import {
   type GraphicsTier,
   type ThemeMode,
   type WorkspaceMode,
   useCoreStore,
 } from "../state/core-store";
-import { OmnisCore3D } from "../components/OmnisCore3D";
 
-type SettingsTab = "general" | "appearance" | "models" | "memory" | "privacy" | "integrations";
-
-const TABS: Array<{ id: SettingsTab; label: string }> = [
-  { id: "appearance", label: "Appearance & Core" },
-  { id: "general", label: "General" },
-  { id: "models", label: "AI & Models" },
-  { id: "memory", label: "Memory" },
-  { id: "privacy", label: "Privacy & Security" },
-  { id: "integrations", label: "Integrations" },
-];
+type SettingsTab = "appearance" | "workspace" | "google" | "plugins" | "world" | "privacy";
 
 export function SettingsPage() {
   const [tab, setTab] = useState<SettingsTab>("appearance");
+  const [googleDash, setGoogleDash] = useState<Json | null>(null);
+  const [plugins, setPlugins] = useState<Json[]>([]);
+  const [worldData, setWorldData] = useState<Json | null>(null);
+  const [notice, setNotice] = useState("");
 
   const theme = useCoreStore((s) => s.theme);
   const setTheme = useCoreStore((s) => s.setTheme);
@@ -33,225 +28,303 @@ export function SettingsPage() {
   const setAlwaysPlayIntro = useCoreStore((s) => s.setAlwaysPlayIntro);
   const replayIntro = useCoreStore((s) => s.replayIntro);
 
-  const connected = useAppStore((s) => s.connected);
-  const projects = useAppStore((s) => s.projects);
-  const memories = useAppStore((s) => s.memories);
-  const approvals = useAppStore((s) => s.approvals);
+  useEffect(() => {
+    if (tab === "google") {
+      void api.googleDashboard?.().then(setGoogleDash).catch(() => setGoogleDash(null));
+    } else if (tab === "plugins") {
+      void api.plugins?.(true).then((list) => setPlugins(Array.isArray(list) ? list : [])).catch(() => setPlugins([]));
+    } else if (tab === "world") {
+      void api.worldAwareness?.().then(setWorldData).catch(() => setWorldData(null));
+    }
+  }, [tab]);
+
+  const startGoogleSignIn = async () => {
+    try {
+      const res = await api.startGoogleOAuth();
+      const url = String(res.auth_url ?? res.url ?? "");
+      if (url) window.open(url, "_blank", "noopener,noreferrer");
+      setNotice("Opened Google OAuth Sign-In flow.");
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Google Sign-In requires OAuth client credentials.");
+    }
+  };
 
   return (
-    <div className="page">
-      <PageHeader
-        eyebrow="OMNIS V2 SETTINGS"
-        title="Environment & Preferences"
-        action={
-          <button
-            type="button"
-            className="primary-button"
-            onClick={() => window.dispatchEvent(new Event("omnis:open-onboarding"))}
-          >
-            Re-open Setup Wizard
-          </button>
-        }
-      />
+    <div className="omnis-page-container">
+      <header className="omnis-page-header">
+        <div>
+          <p className="eyebrow">ENVIRONMENT CONFIGURATION</p>
+          <h1>Settings</h1>
+        </div>
+        <button
+          type="button"
+          className="btn-gold"
+          onClick={() => window.dispatchEvent(new Event("omnis:open-onboarding"))}
+        >
+          Re-open Setup Wizard
+        </button>
+      </header>
 
-      <div className="v2-settings-tabs" role="tablist" aria-label="Settings categories">
-        {TABS.map((t) => (
+      <div className="omnis-tabs" role="tablist" aria-label="Settings sections">
+        {(
+          [
+            ["appearance", "Appearance & Core"],
+            ["workspace", "Workspace & Voice"],
+            ["google", "Google Suite Sign-In"],
+            ["plugins", "Plugins & Automation"],
+            ["world", "World Awareness"],
+            ["privacy", "Privacy & Trust"],
+          ] as Array<[SettingsTab, string]>
+        ).map(([id, label]) => (
           <button
-            key={t.id}
+            key={id}
             type="button"
             role="tab"
-            aria-selected={tab === t.id}
-            className={`v2-settings-tab ${tab === t.id ? "active" : ""}`}
-            onClick={() => setTab(t.id)}
+            aria-selected={tab === id}
+            className={`omnis-tab ${tab === id ? "active" : ""}`}
+            onClick={() => {
+              setTab(id);
+              setNotice("");
+            }}
           >
-            {t.label}
+            {label}
           </button>
         ))}
       </div>
 
+      {notice && <p style={{ margin: "0 0 14px", fontSize: 12.5, color: "var(--gold-bright)" }}>{notice}</p>}
+
       {tab === "appearance" && (
-        <div className="v2-settings-grid">
-          <section className="panel">
-            <p className="eyebrow">VISUAL THEME</p>
-            <h3 style={{ marginTop: 0 }}>Surface &amp; Contrast</h3>
-            <div className="v2-option-row">
-              <div>
-                <strong>Color Theme</strong>
-                <p className="muted" style={{ margin: "4px 0 0" }}>
-                  Obsidian Dark (#050505) or Alabaster Light for daylight clarity.
-                </p>
-              </div>
-              <div className="v2-mode-switcher">
-                {(["obsidian", "alabaster"] as ThemeMode[]).map((mode) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    className={`v2-mode-btn ${theme === mode ? "active" : ""}`}
-                    onClick={() => setTheme(mode)}
-                  >
-                    {mode === "obsidian" ? "Obsidian" : "Alabaster"}
-                  </button>
-                ))}
+        <div className="omnis-grid-2">
+          <section className="glass-panel" style={{ padding: 20, display: "grid", gap: 16 }}>
+            <div>
+              <p className="eyebrow">GLASS THEME</p>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+                <div>
+                  <strong>Surface Theme</strong>
+                  <p className="muted" style={{ margin: "4px 0 0" }}>
+                    Obsidian Glass (#050505) or Alabaster Editorial Light Mode.
+                  </p>
+                </div>
+                <div className="omnis-mode-group">
+                  {(["obsidian", "alabaster"] as ThemeMode[]).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      className={`omnis-mode-btn ${theme === m ? "active" : ""}`}
+                      onClick={() => setTheme(m)}
+                    >
+                      {m === "obsidian" ? "Obsidian" : "Alabaster"}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
 
-            <div className="v2-option-row">
-              <div>
-                <strong>Living Core Graphics</strong>
-                <p className="muted" style={{ margin: "4px 0 0" }}>
-                  Auto-adapts to your GPU. Choose Lite for zero-VRAM 2D mode on low-end laptops.
-                </p>
+            <div style={{ borderTop: "1px solid var(--border)", paddingTop: 14 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+                <div>
+                  <strong>Living Core &amp; Glass Quality</strong>
+                  <p className="muted" style={{ margin: "4px 0 0" }}>
+                    Choose Lite 2D on low-end laptops to disable WebGL &amp; blur for guaranteed 60fps.
+                  </p>
+                </div>
+                <select
+                  className="glass-select"
+                  style={{ width: 170 }}
+                  aria-label="Living Core graphics quality"
+                  value={graphicsTier}
+                  onChange={(e) => setGraphicsTier(e.target.value as GraphicsTier)}
+                >
+                  <option value="auto">Auto (Adaptive)</option>
+                  <option value="webgl">Full 3D WebGL</option>
+                  <option value="lite">Lite 2D (Low-End)</option>
+                </select>
               </div>
-              <select
-                className="v2-brain-select"
-                style={{ width: 165 }}
-                aria-label="Living Core graphics quality"
-                value={graphicsTier}
-                onChange={(e) => setGraphicsTier(e.target.value as GraphicsTier)}
-              >
-                <option value="auto">Auto (Adaptive)</option>
-                <option value="webgl">Full 3D WebGL</option>
-                <option value="lite">Lite 2D (Battery)</option>
-              </select>
             </div>
 
-            <div className="v2-option-row">
-              <div>
-                <strong>Cinematic Startup Intro</strong>
-                <p className="muted" style={{ margin: "4px 0 0" }}>
-                  By default, the full video plays on first launch and future launches use a 1.3s micro-boot.
-                </p>
+            <div style={{ borderTop: "1px solid var(--border)", paddingTop: 14 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+                <div>
+                  <strong>Startup Cinematic Intro</strong>
+                  <p className="muted" style={{ margin: "4px 0 0" }}>
+                    Default: Full video on first launch, crisp 1.4s micro-boot afterwards.
+                  </p>
+                </div>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 12 }}>
+                  <input
+                    type="checkbox"
+                    checked={alwaysPlayIntro}
+                    onChange={(e) => setAlwaysPlayIntro(e.target.checked)}
+                  />
+                  Always play full video
+                </label>
               </div>
-              <label className="checkbox-inline">
-                <input
-                  type="checkbox"
-                  checked={alwaysPlayIntro}
-                  onChange={(e) => setAlwaysPlayIntro(e.target.checked)}
-                />
-                Always play full video
-              </label>
-            </div>
-
-            <div style={{ marginTop: 14 }}>
-              <button type="button" className="secondary-button" onClick={replayIntro}>
+              <button type="button" className="btn-glass" style={{ marginTop: 12 }} onClick={replayIntro}>
                 ▶ Replay Cinematic Intro Now
               </button>
             </div>
           </section>
 
-          <section className="panel" style={{ display: "grid", placeItems: "center", textAlign: "center" }}>
-            <OmnisCore3D size="hero" ariaLabel="Live preview of OMNIS Living Core" />
-            <p className="eyebrow" style={{ marginTop: 12 }}>LIVE CORE PREVIEW</p>
+          <section className="glass-panel glass-panel-gold" style={{ padding: 20, display: "grid", placeItems: "center", textAlign: "center" }}>
+            <OmnisCore size="hero" ariaLabel="Live preview of OMNIS Living Core" />
+            <p className="eyebrow" style={{ marginTop: 8 }}>TRUE-TO-LOGO LIVING CORE</p>
             <p className="muted" style={{ maxWidth: 320, margin: 0 }}>
-              The Living Core reacts to typing, local AI reasoning, memory recall, workflow progress, and approvals.
+              Reacts continuously to keystrokes, reasoning, streaming tokens, memory recall, and workflow progress.
             </p>
           </section>
         </div>
       )}
 
-      {tab === "general" && (
-        <section className="panel">
-          <p className="eyebrow">WORKSPACE</p>
-          <h3 style={{ marginTop: 0 }}>Default Workspace Mode</h3>
-          <div className="v2-option-row">
+      {tab === "workspace" && (
+        <section className="glass-panel" style={{ padding: 20, display: "grid", gap: 16 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
             <div>
-              <strong>Active Arrangement</strong>
-              <p className="muted" style={{ margin: "4px 0 0" }}>
-                Switch anytime with Ctrl+1 (Focus), Ctrl+2 (Builder), or Ctrl+3 (Research).
-              </p>
+              <strong>Default Workspace Mode</strong>
+              <p className="muted" style={{ margin: "4px 0 0" }}>Switch anytime via Ctrl+1 (Focus), Ctrl+2 (Builder), Ctrl+3 (Research).</p>
             </div>
-            <div className="v2-mode-switcher">
+            <div className="omnis-mode-group">
               {(["focus", "builder", "research"] as WorkspaceMode[]).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  className={`v2-mode-btn ${workspaceMode === m ? "active" : ""}`}
-                  onClick={() => setWorkspaceMode(m)}
-                >
+                <button key={m} type="button" className={`omnis-mode-btn ${workspaceMode === m ? "active" : ""}`} onClick={() => setWorkspaceMode(m)}>
                   {m.charAt(0).toUpperCase() + m.slice(1)}
                 </button>
               ))}
             </div>
           </div>
-          <div className="v2-option-row">
-            <div>
-              <strong>Runtime Status</strong>
-              <p className="muted" style={{ margin: "4px 0 0" }}>
-                {connected ? "Connected to local FastAPI intelligence engine." : "Backend currently offline."}
-              </p>
+          <div style={{ borderTop: "1px solid var(--border)", paddingTop: 14 }}>
+            <p className="eyebrow">V2 ONLINE &amp; VOICE PIPELINE</p>
+            <strong>Native Voice Input &amp; Speech-to-Intent</strong>
+            <p className="muted" style={{ margin: "4px 0 0" }}>
+              UI command slot is active in Home &amp; Workspace composers — ready for local Whisper / Web Speech wiring in Phase 4.
+            </p>
+          </div>
+        </section>
+      )}
+
+      {tab === "google" && (
+        <section className="glass-panel glass-panel-gold" style={{ padding: 22 }}>
+          <p className="eyebrow">GOOGLE WORKSPACE INTEGRATION</p>
+          <h3 style={{ margin: "0 0 8px" }}>One-Click Google Sign-In</h3>
+          <p className="muted" style={{ margin: "0 0 16px" }}>
+            Connect Gmail, Drive, Docs, Sheets, and Calendar with approval-gated actions.
+          </p>
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+            <button type="button" className="btn-gold" onClick={() => void startGoogleSignIn()}>
+              Sign in with Google
+            </button>
+            <button
+              type="button"
+              className="btn-glass"
+              onClick={() => void api.syncGoogleSuite?.().then(() => setNotice("Google Workspace synced."))}
+            >
+              Sync Now
+            </button>
+            <button
+              type="button"
+              className="btn-glass btn-danger"
+              onClick={() => void api.logoutGoogleSuite?.().then(() => setNotice("Disconnected Google account."))}
+            >
+              Sign Out
+            </button>
+            <span className="badge">
+              Status: {Boolean(googleDash?.connected) ? "Connected" : "Not signed in"}
+            </span>
+          </div>
+        </section>
+      )}
+
+      {tab === "plugins" && (
+        <div style={{ display: "grid", gap: 14 }}>
+          <section className="glass-panel glass-panel-gold" style={{ padding: 18 }}>
+            <p className="eyebrow">V2 EXTENSIBILITY SLOTS</p>
+            <div className="omnis-grid-3" style={{ marginTop: 10 }}>
+              <div className="omnis-brain-section">
+                <header><span>OmniRoute Plugin</span><b>READY</b></header>
+                <p className="muted" style={{ margin: 0 }}>Unified multi-API intelligent routing with shared OMNIS context.</p>
+              </div>
+              <div className="omnis-brain-section">
+                <header><span>Ponytail Plugin</span><b>READY</b></header>
+                <p className="muted" style={{ margin: 0 }}>Modular workflow automation &amp; developer tool extensions.</p>
+              </div>
+              <div className="omnis-brain-section">
+                <header><span>OS Device Automation</span><b>GATED</b></header>
+                <p className="muted" style={{ margin: 0 }}>Permission-gated app launch, window control &amp; local task execution.</p>
+              </div>
             </div>
-            <span className="live-chip">{connected ? "Online" : "Offline"}</span>
-          </div>
-        </section>
+          </section>
+
+          <section className="glass-panel" style={{ padding: 18 }}>
+            <p className="eyebrow">INSTALLED CORE PLUGINS ({plugins.length})</p>
+            {plugins.length === 0 ? (
+              <p className="muted" style={{ margin: 0 }}>Connect backend to inspect installed plugins.</p>
+            ) : (
+              <div style={{ display: "grid", gap: 8 }}>
+                {plugins.map((pl) => {
+                  const id = String(pl.id ?? "");
+                  const enabled = Boolean(pl.enabled);
+                  return (
+                    <div key={id} className="omnis-brain-section" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                      <div>
+                        <strong>{String(pl.name ?? id)}</strong>
+                        <p className="muted" style={{ margin: "2px 0 0", fontSize: 11.5 }}>{String(pl.description ?? "")}</p>
+                      </div>
+                      <button
+                        type="button"
+                        className={enabled ? "btn-gold" : "btn-glass"}
+                        style={{ padding: "5px 12px" }}
+                        onClick={() =>
+                          void api.configurePlugin(id, { enabled: !enabled }).then(() => {
+                            setPlugins((prev) => prev.map((x) => (x.id === id ? { ...x, enabled: !enabled } : x)));
+                          })
+                        }
+                      >
+                        {enabled ? "Enabled" : "Disabled"}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </div>
       )}
 
-      {tab === "models" && (
-        <section className="panel">
-          <p className="eyebrow">LOCAL AI ENGINE</p>
-          <h3 style={{ marginTop: 0 }}>Ollama Model Manager &amp; Hardware Tiers</h3>
-          <p className="muted">
-            Inspect detected hardware, download Lite / Standard / Plus local models, and configure routing.
-          </p>
-          <Link className="primary-button" to="/setup">
-            Open Model Manager →
-          </Link>
-        </section>
-      )}
-
-      {tab === "memory" && (
-        <section className="panel">
-          <p className="eyebrow">SECOND BRAIN</p>
-          <h3 style={{ marginTop: 0 }}>Local Memory Store ({memories.length} items)</h3>
-          <p className="muted">
-            All memories, architectural decisions, and embeddings are stored locally on your machine.
-          </p>
-          <div style={{ display: "flex", gap: 10 }}>
-            <Link className="primary-button" to="/memory">
-              Open Memory Center →
-            </Link>
-            <Link className="secondary-button" to="/projects" style={{ padding: "9px 14px", textDecoration: "none" }}>
-              Manage {projects.length} Project(s)
-            </Link>
+      {tab === "world" && (
+        <section className="glass-panel" style={{ padding: 20 }}>
+          <p className="eyebrow">LIVE WORLD KNOWLEDGE</p>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
+            <h3 style={{ margin: 0 }}>World Awareness RSS Feed Sync</h3>
+            <button
+              type="button"
+              className="btn-gold"
+              onClick={() =>
+                void api.syncWorldAwareness?.().then((res) => {
+                  setWorldData(res);
+                  setNotice("Synced live world awareness feeds.");
+                })
+              }
+            >
+              ↻ Sync Live Feeds
+            </button>
           </div>
+          <p className="muted" style={{ margin: 0 }}>
+            Recorded events:{" "}
+            <strong>{Array.isArray(worldData?.events) ? worldData.events.length : 0}</strong> · Clearly separated from local offline weights.
+          </p>
         </section>
       )}
 
       {tab === "privacy" && (
-        <section className="panel">
-          <p className="eyebrow">TRUST &amp; GOVERNANCE</p>
-          <h3 style={{ marginTop: 0 }}>Local-First Security &amp; Approvals</h3>
-          <p className="muted">
-            OMNIS enforces immutable acceptance tests, workspace boundaries, secret redaction, and explicit approval
-            gates ({approvals.length} pending).
+        <section className="glass-panel" style={{ padding: 20 }}>
+          <p className="eyebrow">OMNIS TRUST ARCHITECTURE</p>
+          <h3 style={{ margin: "0 0 8px" }}>Local-First Security &amp; Explicit Approval Gates</h3>
+          <p className="muted" style={{ margin: "0 0 14px", lineHeight: 1.6 }}>
+            Electron sandbox enabled, strict IPC allowlist, Python &amp; Electron secret redaction, SHA-256 locked
+            acceptance tests, verified SQLite pre-migration backups, and workspace boundary enforcement.
           </p>
           <div style={{ display: "flex", gap: 10 }}>
-            <Link className="primary-button" to="/approvals">
-              Review Approvals →
-            </Link>
-            <Link className="secondary-button" to="/intelligence" style={{ padding: "9px 14px", textDecoration: "none" }}>
-              Trust Telemetry
-            </Link>
-          </div>
-        </section>
-      )}
-
-      {tab === "integrations" && (
-        <section className="panel">
-          <p className="eyebrow">CONNECTED ECOSYSTEM</p>
-          <h3 style={{ marginTop: 0 }}>Optional Integrations &amp; Plugins</h3>
-          <p className="muted">
-            Manage Google Workspace connectors, MCP tools, and live World Awareness news feeds.
-          </p>
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-            <Link className="primary-button" to="/google">
-              Google Suite →
-            </Link>
-            <Link className="secondary-button" to="/tools" style={{ padding: "9px 14px", textDecoration: "none" }}>
-              Tools &amp; Plugins
-            </Link>
-            <Link className="secondary-button" to="/world" style={{ padding: "9px 14px", textDecoration: "none" }}>
-              World Awareness
-            </Link>
+            <Link to="/activity" className="btn-gold">Review Approval Queue →</Link>
+            <Link to="/models" className="btn-glass">Manage Local / Online Routing</Link>
           </div>
         </section>
       )}

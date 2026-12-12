@@ -1,66 +1,41 @@
-import { Component, type ErrorInfo, type ReactNode, useEffect, useRef, useState } from "react";
-import { Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
-import { AnimatePresence, motion, MotionConfig } from "framer-motion";
-import { useAppStore } from "./state/app-store";
+import { Component, type ErrorInfo, type ReactNode, useEffect, useState } from "react";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import { api, apiBaseUrl, type OnboardingStatusResponse } from "./api/client";
-import { Shell } from "./components/Shell";
+import { motionTransition, spatialPageVariants } from "./motion";
+import { useAppStore } from "./state/app-store";
+import { StartupExperience } from "./components/StartupExperience";
 import { FirstRunOnboarding } from "./components/FirstRunOnboarding";
-import { CinematicIntro } from "./components/CinematicIntro";
-import { ChatPage } from "./pages/ChatPage";
-import { DashboardPage } from "./pages/DashboardPage";
+import { WorkspaceShell } from "./components/WorkspaceShell";
+import { HomePage } from "./pages/HomePage";
+import { WorkspacePage } from "./pages/WorkspacePage";
+import { WorkflowStudioPage } from "./pages/WorkflowStudioPage";
 import { ProjectsPage } from "./pages/ProjectsPage";
 import { MemoryPage } from "./pages/MemoryPage";
-import { ApprovalsPage } from "./pages/ApprovalsPage";
-import { TasksPage } from "./pages/TasksPage";
-import { MonitorPage } from "./pages/MonitorPage";
-import { ConsciousnessPage } from "./pages/ConsciousnessPage";
-import { IntelligencePage } from "./pages/IntelligencePage";
-import { ArchitecturePage } from "./pages/ArchitecturePage";
-import { WorldAwarenessPage } from "./pages/WorldAwarenessPage";
-import { GrowthPage } from "./pages/GrowthPage";
-import { MissionCenterPage } from "./pages/MissionCenterPage";
-import { RepairsPage } from "./pages/RepairsPage";
-import { ToolsPage } from "./pages/ToolsPage";
-import { SetupPage } from "./pages/SetupPage";
-import { GoogleSuitePage } from "./pages/GoogleSuitePage";
-import { WorkflowCenterPage } from "./pages/WorkflowCenterPage";
-import { NotificationsPage } from "./pages/NotificationsPage";
+import { ModelManagerPage } from "./pages/ModelManagerPage";
+import { ActivityPage } from "./pages/ActivityPage";
 import { SettingsPage } from "./pages/SettingsPage";
-import { motionTransition, pageVariants } from "./motion";
 
 export default function App() {
-  const refresh = useAppStore((state) => state.refresh);
-  const refreshApprovals = useAppStore((state) => state.refreshApprovals);
+  const refresh = useAppStore((s) => s.refresh);
   const location = useLocation();
-  const [expiredApproval, setExpiredApproval] = useState<{ id: string; kind: string }>();
-  const [renewingApproval, setRenewingApproval] = useState(false);
-  const [renewalError, setRenewalError] = useState("");
   const [onboardingStatus, setOnboardingStatus] = useState<OnboardingStatusResponse | null>(null);
   const [showOnboarding, setShowOnboarding] = useState(false);
-  const [autoModelBanner, setAutoModelBanner] = useState<{
-    active: boolean;
-    model: string;
-    percent: number;
-    detail: string;
-  } | null>(null);
-  const autoSyncStartedRef = useRef(false);
-  const autoSyncAbortRef = useRef<AbortController | null>(null);
 
+  // First-run onboarding check (preserved cleanly from v1.3)
   useEffect(() => {
     let active = true;
     const isDismissed = () => {
       try {
-        const val = localStorage.getItem("omnis.onboarding_dismissed");
-        if (val === "1" || val === "true") return true;
-        if (navigator.webdriver && localStorage.getItem("omnis.enable_onboarding_e2e") !== "1") {
-          return true;
-        }
+        if (localStorage.getItem("omnis.onboarding_dismissed") === "1") return true;
+        if (import.meta.env.MODE === "test") return true;
+        if (navigator.webdriver && localStorage.getItem("omnis.enable_onboarding_e2e") !== "1") return true;
         return false;
       } catch {
         return false;
       }
     };
-    const checkOnboarding = async (forceOpen = false) => {
+    const check = async (forceOpen = false) => {
       if (!forceOpen && isDismissed()) return;
       try {
         const status = await api.onboardingStatus?.();
@@ -70,217 +45,119 @@ export default function App() {
           setShowOnboarding(true);
         }
       } catch {
-        // Keep app usable if backend is not yet reachable
+        // Keep app immediately usable if backend is warming up
       }
     };
-    void checkOnboarding(false);
-    const onOpenWizard = () => {
-      void checkOnboarding(true);
-    };
-    window.addEventListener("omnis:open-onboarding", onOpenWizard);
+    void check(false);
+    const onOpen = () => void check(true);
+    window.addEventListener("omnis:open-onboarding", onOpen);
     return () => {
       active = false;
-      window.removeEventListener("omnis:open-onboarding", onOpenWizard);
+      window.removeEventListener("omnis:open-onboarding", onOpen);
     };
   }, []);
 
-  // Background auto-download of remaining recommended models if 0 or partial models are installed
-  useEffect(() => {
-    if (showOnboarding || autoSyncStartedRef.current) return;
-    if (import.meta.env.MODE === "test") return;
-    if (typeof navigator !== "undefined" && navigator.webdriver) return;
-    let cancelled = false;
-
-    const ensureRecommendedModels = async () => {
-      try {
-        const profile = (await api.systemProfile?.()) as Record<string, unknown> | undefined;
-        if (cancelled || !profile) return;
-        const ollama = (profile.ollama ?? {}) as Record<string, unknown>;
-        if (!ollama.reachable) return;
-        const recommendedTier = String(profile.recommended_tier ?? "standard");
-        const tiers = (profile.tiers ?? {}) as Record<string, Record<string, unknown>>;
-        const tierInfo = tiers[recommendedTier];
-        const missing = Array.isArray(tierInfo?.missing) ? tierInfo.missing.map(String) : [];
-        if (missing.length === 0) return;
-
-        autoSyncStartedRef.current = true;
-        const controller = new AbortController();
-        autoSyncAbortRef.current = controller;
-        setAutoModelBanner({
-          active: true,
-          model: missing[0],
-          percent: 0,
-          detail: `Auto-downloading ${missing.length} missing recommended model(s)...`,
-        });
-
-        await api.streamOnboardingModelInstall(
-          recommendedTier,
-          undefined,
-          (event) => {
-            if (cancelled) return;
-            const job = event.job as Record<string, unknown> | undefined;
-            if (job && typeof job.model_name === "string") {
-              setAutoModelBanner({
-                active: true,
-                model: job.model_name,
-                percent: Number(job.percent ?? 0),
-                detail: String(job.status_detail ?? `Downloading ${job.model_name}...`),
-              });
-            }
-            if (event.event_type === "complete") {
-              setAutoModelBanner(null);
-              void refresh();
-            }
-          },
-          controller.signal,
-        );
-      } catch {
-        if (!cancelled) setAutoModelBanner(null);
-      } finally {
-        autoSyncAbortRef.current = null;
-      }
-    };
-
-    const timer = window.setTimeout(() => {
-      void ensureRecommendedModels();
-    }, 2500);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [showOnboarding, refresh]);
+  // Real-time backend refresh + SSE event streaming
   useEffect(() => {
     void refresh();
     const approvalsTimer = window.setInterval(() => {
       void useAppStore.getState().refreshApprovals();
-    }, 3000);
+    }, 3500);
+
     if (typeof EventSource === "undefined") {
-      const timer = window.setInterval(() => void refresh(), 2500);
+      const poll = window.setInterval(() => void refresh(), 3000);
       return () => {
-        window.clearInterval(timer);
+        window.clearInterval(poll);
         window.clearInterval(approvalsTimer);
       };
     }
+
     const eventSource = new EventSource(`${apiBaseUrl}/events/stream`);
-    let pendingEvents: Record<string, unknown>[] = [];
+    let pending: Record<string, unknown>[] = [];
     let flushTimer: number | undefined;
-    const flushEvents = () => {
+    const flush = () => {
       flushTimer = undefined;
-      if (pendingEvents.length === 0) return;
-      const batch = pendingEvents;
-      pendingEvents = [];
+      if (pending.length === 0) return;
+      const batch = pending;
+      pending = [];
       useAppStore.getState().applyEvents(batch);
     };
-    eventSource.onmessage = (event) => {
+
+    eventSource.onmessage = (ev) => {
       try {
-        const received: unknown = JSON.parse(event.data);
-        if (received && typeof received === "object") {
-          pendingEvents.push(received as Record<string, unknown>);
-          if (flushTimer === undefined) {
-            flushTimer = window.setTimeout(flushEvents, 80);
-          }
-        }
-        if (
-          received && typeof received === "object" && "type" in received
-          && received.type === "approval.expired" && "data" in received
-          && received.data && typeof received.data === "object"
-          && "id" in received.data && typeof received.data.id === "string"
-          && "kind" in received.data && typeof received.data.kind === "string"
-          && "user_id" in received.data
-          && received.data.user_id === (localStorage.getItem("omnis.user_id") ?? "desktop-user")
-        ) {
-          setExpiredApproval({ id: received.data.id, kind: received.data.kind });
-          setRenewalError("");
+        const parsed: unknown = JSON.parse(ev.data);
+        if (parsed && typeof parsed === "object") {
+          pending.push(parsed as Record<string, unknown>);
+          if (flushTimer === undefined) flushTimer = window.setTimeout(flush, 80);
         }
       } catch {
         void refresh();
       }
     };
+
     eventSource.onerror = () => {
       void useAppStore.getState().refreshApprovals();
     };
-    const timer = window.setInterval(() => {
+
+    const reconnectPoll = window.setInterval(() => {
       if (eventSource.readyState !== EventSource.OPEN) void refresh();
     }, 10000);
+
     return () => {
       if (flushTimer !== undefined) window.clearTimeout(flushTimer);
       eventSource.close();
-      window.clearInterval(timer);
+      window.clearInterval(reconnectPoll);
       window.clearInterval(approvalsTimer);
     };
-  }, [refresh, refreshApprovals]);
-  const requestFreshApproval = async () => {
-    if (!expiredApproval || expiredApproval.kind !== "plan") return;
-    setRenewingApproval(true);
-    try {
-      await api.submitPlan(expiredApproval.id);
-      setExpiredApproval(undefined);
-      await useAppStore.getState().refreshApprovals();
-    } catch (error) {
-      setRenewalError(error instanceof Error ? error.message : "Unable to request a fresh approval.");
-    } finally {
-      setRenewingApproval(false);
-    }
-  };
-  return <MotionConfig transition={motionTransition} reducedMotion="user"><RendererErrorBoundary><CinematicIntro />{showOnboarding && onboardingStatus && <FirstRunOnboarding initialStatus={onboardingStatus} onClose={() => setShowOnboarding(false)} />}<Shell>{expiredApproval && <div className="notice" role="status">
-    Approval for {expiredApproval.kind.replace(/_/g, " ")} {expiredApproval.id} expired. Execution is blocked until a fresh approval is requested.
-    {expiredApproval.kind === "plan" && <button type="button" disabled={renewingApproval} onClick={() => void requestFreshApproval()}>
-      {renewingApproval ? "Requesting…" : "Request fresh approval"}
-    </button>}
-    <Link to="/approvals">Review approval center</Link>
-    {renewalError && <span role="alert">{renewalError}</span>}
-    <button type="button" aria-label="Dismiss expired approval notice" onClick={() => setExpiredApproval(undefined)}>Dismiss</button>
-  </div>}{autoModelBanner?.active && (
-    <div
-      className="notice"
-      role="status"
-      style={{
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "space-between",
-        gap: 12,
-        margin: "8px 16px 0",
-      }}
-    >
-      <span>
-        <strong>Auto-installing local AI model:</strong> <code>{autoModelBanner.model}</code> ·{" "}
-        {autoModelBanner.percent}% ({autoModelBanner.detail})
-      </span>
-      <button
-        type="button"
-        className="secondary-button"
-        onClick={() => {
-          void api.cancelOnboardingModelInstall?.();
-          autoSyncAbortRef.current?.abort();
-          setAutoModelBanner(null);
-        }}
-      >
-        Pause
-      </button>
-    </div>
-  )}<AnimatePresence mode="wait" initial={false}><motion.div key={location.pathname} variants={pageVariants} initial="initial" animate="animate" exit="exit"><Routes location={location}>
-    <Route path="/" element={<DashboardPage />} />
-    <Route path="/chat" element={<ChatPage />} />
-    <Route path="/workflows" element={<WorkflowCenterPage />} />
-    <Route path="/notifications" element={<NotificationsPage />} />
-    <Route path="/missions" element={<MissionCenterPage />} />
-    <Route path="/projects" element={<ProjectsPage />} />
-    <Route path="/memory" element={<MemoryPage />} />
-    <Route path="/approvals" element={<ApprovalsPage />} />
-    <Route path="/tasks" element={<TasksPage />} />
-    <Route path="/monitor" element={<MonitorPage />} />
-    <Route path="/consciousness" element={<ConsciousnessPage />} />
-    <Route path="/intelligence" element={<IntelligencePage />} />
-    <Route path="/architecture" element={<ArchitecturePage />} />
-    <Route path="/world" element={<WorldAwarenessPage />} />
-    <Route path="/google" element={<GoogleSuitePage />} />
-    <Route path="/growth" element={<GrowthPage />} />
-    <Route path="/repairs" element={<RepairsPage />} />
-    <Route path="/tools" element={<ToolsPage />} />
-    <Route path="/setup" element={<SetupPage />} />
-    <Route path="/settings" element={<SettingsPage />} />
-    <Route path="*" element={<Navigate to="/" replace />} />
-  </Routes></motion.div></AnimatePresence></Shell></RendererErrorBoundary></MotionConfig>;
+  }, [refresh]);
+
+  return (
+    <MotionConfig transition={motionTransition} reducedMotion="user">
+      <RendererErrorBoundary>
+        <StartupExperience />
+        {showOnboarding && onboardingStatus && (
+          <FirstRunOnboarding
+            initialStatus={onboardingStatus}
+            onClose={() => setShowOnboarding(false)}
+          />
+        )}
+        <WorkspaceShell>
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={location.pathname}
+              className="omnis-page-frame"
+              variants={spatialPageVariants}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+            >
+              <Routes location={location}>
+                <Route path="/" element={<HomePage />} />
+                <Route path="/workspace" element={<WorkspacePage />} />
+                <Route path="/chat" element={<WorkspacePage />} />
+                <Route path="/workflows" element={<WorkflowStudioPage />} />
+                <Route path="/projects" element={<ProjectsPage />} />
+                <Route path="/architecture" element={<ProjectsPage />} />
+                <Route path="/memory" element={<MemoryPage />} />
+                <Route path="/models" element={<ModelManagerPage />} />
+                <Route path="/setup" element={<ModelManagerPage />} />
+                <Route path="/activity" element={<ActivityPage />} />
+                <Route path="/notifications" element={<ActivityPage />} />
+                <Route path="/approvals" element={<ActivityPage />} />
+                <Route path="/tasks" element={<ActivityPage />} />
+                <Route path="/monitor" element={<ActivityPage />} />
+                <Route path="/settings" element={<SettingsPage />} />
+                <Route path="/google" element={<SettingsPage />} />
+                <Route path="/tools" element={<SettingsPage />} />
+                <Route path="/world" element={<SettingsPage />} />
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            </motion.div>
+          </AnimatePresence>
+        </WorkspaceShell>
+      </RendererErrorBoundary>
+    </MotionConfig>
+  );
 }
 
 class RendererErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
@@ -291,16 +168,23 @@ class RendererErrorBoundary extends Component<{ children: ReactNode }, { error: 
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    console.error("OMNIS renderer error", error, info.componentStack);
+    console.error("OMNIS v2 renderer error", error, info.componentStack);
   }
 
   render() {
     if (this.state.error) {
-      return <main className="main-content"><section className="panel">
-        <h1>OMNIS interface error</h1>
-        <p>{this.state.error.message}</p>
-        <button className="primary-button" onClick={() => window.location.reload()}>Reload OMNIS</button>
-      </section></main>;
+      return (
+        <div className="omnis-startup-overlay">
+          <div className="glass-panel glass-panel-gold" style={{ padding: 32, maxWidth: 480, textAlign: "center" }}>
+            <p className="eyebrow">OMNIS RECOVERY</p>
+            <h2 style={{ margin: "0 0 10px" }}>Interface recovered from an error</h2>
+            <p className="muted" style={{ margin: "0 0 18px" }}>{this.state.error.message}</p>
+            <button type="button" className="btn-gold" onClick={() => window.location.reload()}>
+              Reload OMNIS
+            </button>
+          </div>
+        </div>
+      );
     }
     return this.props.children;
   }

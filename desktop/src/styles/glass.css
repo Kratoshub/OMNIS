@@ -1,0 +1,1746 @@
+/* ==========================================================================
+   OMNIS v2.0 — Total Obsidian Glass & Brushed Gold Experience Stylesheet
+   Reference-grade spatial OS aesthetic + Alabaster Editorial Light Mode
+   ========================================================================== */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: var(--font-sans);
+  color: var(--text-primary);
+  background: var(--void);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow: hidden;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+a {
+  color: inherit;
+}
+
+code,
+pre,
+kbd {
+  font-family: var(--font-mono);
+}
+
+::selection {
+  background: var(--cyan-soft);
+  color: var(--text-primary);
+}
+
+:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* Custom sleek scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+}
+[data-theme="alabaster"] ::-webkit-scrollbar-thumb {
+  background: rgba(15, 23, 36, 0.16);
+}
+
+/* ==========================================================================
+   SPATIAL OBSIDIAN BACKDROP + AMBIENT CORE AURA + SUBTLE GRID
+   ========================================================================== */
+.omnis-os-root {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100vw;
+  height: 100vh;
+  background: var(--void);
+  overflow: hidden;
+}
+
+.omnis-ambient-backdrop {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background-image:
+    linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+  background-size: 56px 56px;
+  mask-image: radial-gradient(ellipse 75% 75% at 50% 44%, #000 35%, transparent 92%);
+  -webkit-mask-image: radial-gradient(ellipse 75% 75% at 50% 44%, #000 35%, transparent 92%);
+}
+
+.omnis-ambient-aura {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  transition: background 900ms var(--ease-spatial);
+  background:
+    radial-gradient(640px 440px at 50% 38%, rgba(56, 232, 255, 0.09), transparent 68%),
+    radial-gradient(520px 380px at 78% 18%, rgba(216, 184, 99, 0.065), transparent 65%),
+    radial-gradient(520px 380px at 18% 82%, rgba(56, 232, 255, 0.045), transparent 65%);
+}
+
+[data-core-state="MEMORY_RETRIEVAL"] .omnis-ambient-aura,
+[data-core-state="AWAITING_APPROVAL"] .omnis-ambient-aura {
+  background:
+    radial-gradient(680px 460px at 50% 38%, rgba(216, 184, 99, 0.13), transparent 68%),
+    radial-gradient(520px 380px at 22% 78%, rgba(56, 232, 255, 0.05), transparent 65%);
+}
+
+[data-core-state="SUCCESS"] .omnis-ambient-aura {
+  background:
+    radial-gradient(680px 460px at 50% 38%, rgba(34, 197, 94, 0.11), transparent 68%),
+    radial-gradient(520px 380px at 78% 20%, rgba(56, 232, 255, 0.07), transparent 65%);
+}
+
+[data-core-state="ERROR"] .omnis-ambient-aura {
+  background:
+    radial-gradient(680px 460px at 50% 38%, rgba(239, 68, 68, 0.1), transparent 68%),
+    radial-gradient(520px 380px at 78% 20%, rgba(216, 184, 99, 0.05), transparent 65%);
+}
+
+[data-theme="alabaster"] .omnis-ambient-aura {
+  background:
+    radial-gradient(680px 460px at 50% 36%, rgba(8, 137, 163, 0.08), transparent 68%),
+    radial-gradient(520px 380px at 78% 16%, rgba(164, 126, 39, 0.08), transparent 65%);
+}
+
+/* Signature Gold-Cyan Horizon Light Sweep on Page Transitions */
+.omnis-transition-sweep {
+  position: fixed;
+  top: 38px;
+  left: 0;
+  right: 0;
+  height: 1.5px;
+  z-index: 60;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, var(--gold-bright) 38%, var(--cyan) 62%, transparent);
+  box-shadow: 0 0 14px var(--cyan-glow);
+}
+
+/* ==========================================================================
+   LIQUID GLASS PRIMITIVES (Smoked Obsidian Glass + Gold Specular Trim)
+   ========================================================================== */
+.glass-panel {
+  position: relative;
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
+}
+
+.glass-panel::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 14px;
+  right: 14px;
+  height: 1px;
+  background: var(--specular-top);
+  opacity: 0.72;
+  pointer-events: none;
+  border-radius: 999px;
+}
+
+.glass-panel-gold {
+  border-color: var(--border-gold);
+}
+
+.glass-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: var(--radius-pill);
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  text-decoration: none;
+  transition: all 180ms var(--ease-spatial);
+}
+
+.glass-pill:hover {
+  background: var(--glass-bg-hover);
+  border-color: var(--border-gold);
+  color: var(--text-primary);
+  transform: translateY(-1px);
+}
+
+.glass-pill.active {
+  border-color: var(--border-gold-strong);
+  background: var(--gold-soft);
+  color: var(--gold-bright);
+}
+
+.btn-gold {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 9px 16px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: linear-gradient(135deg, var(--gold-bright), var(--gold));
+  color: #07080a;
+  font-size: 12.5px;
+  font-weight: 650;
+  text-decoration: none;
+  box-shadow: 0 8px 24px var(--gold-glow);
+  transition: transform 160ms var(--ease-spatial), box-shadow 160ms var(--ease-spatial);
+}
+
+.btn-gold:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 12px 30px var(--gold-glow);
+}
+
+.btn-glass {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 8px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 500;
+  text-decoration: none;
+  transition: all 160ms var(--ease-spatial);
+}
+
+.btn-glass:hover:not(:disabled) {
+  border-color: var(--border-gold);
+  background: var(--glass-bg-hover);
+}
+
+.btn-danger {
+  border-color: rgba(239, 68, 68, 0.4);
+  color: var(--crimson);
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: var(--crimson-soft);
+  border-color: var(--crimson);
+}
+
+.glass-input,
+.glass-select,
+.glass-textarea {
+  width: 100%;
+  padding: 10px 13px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: rgba(5, 7, 11, 0.56);
+  color: var(--text-primary);
+  font-size: 13px;
+  outline: none;
+  transition: border-color 160ms var(--ease-spatial), box-shadow 160ms var(--ease-spatial);
+}
+
+[data-theme="alabaster"] .glass-input,
+[data-theme="alabaster"] .glass-select,
+[data-theme="alabaster"] .glass-textarea {
+  background: rgba(255, 255, 255, 0.85);
+}
+
+.glass-input:focus,
+.glass-select:focus,
+.glass-textarea:focus {
+  border-color: var(--border-gold-strong);
+  box-shadow: 0 0 0 3px var(--gold-soft);
+}
+
+.eyebrow {
+  margin: 0 0 6px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+
+.muted {
+  color: var(--text-secondary);
+  font-size: 12.5px;
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  border: 1px solid var(--border);
+  background: var(--glass-bg);
+  color: var(--text-secondary);
+}
+
+.badge-cyan {
+  border-color: var(--border-cyan);
+  background: var(--cyan-soft);
+  color: var(--cyan);
+}
+
+.badge-gold {
+  border-color: var(--border-gold);
+  background: var(--gold-soft);
+  color: var(--gold-bright);
+}
+
+.badge-emerald {
+  border-color: rgba(34, 197, 94, 0.35);
+  background: var(--emerald-soft);
+  color: var(--emerald);
+}
+
+.badge-amber {
+  border-color: rgba(245, 158, 11, 0.35);
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+
+.badge-crimson {
+  border-color: rgba(239, 68, 68, 0.35);
+  background: var(--crimson-soft);
+  color: var(--crimson);
+}
+
+.live-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+
+.live-dot.emerald {
+  background: var(--emerald);
+  box-shadow: 0 0 8px var(--emerald);
+}
+
+.live-dot.cyan {
+  background: var(--cyan);
+  box-shadow: 0 0 8px var(--cyan);
+}
+
+.live-dot.gold {
+  background: var(--gold-bright);
+  box-shadow: 0 0 8px var(--gold);
+}
+
+.live-dot.amber {
+  background: var(--amber);
+  box-shadow: 0 0 8px var(--amber);
+}
+
+.live-dot.crimson {
+  background: var(--crimson);
+  box-shadow: 0 0 8px var(--crimson);
+}
+
+/* ==========================================================================
+   TOP HAIRLINE TELEMETRY BAR (Matching Reference Top Chrome)
+   ========================================================================== */
+.omnis-topbar {
+  position: relative;
+  z-index: 40;
+  height: 38px;
+  flex: 0 0 38px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 18px;
+  background: var(--glass-bg-strong);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.omnis-topbar-left,
+.omnis-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.omnis-brand-tag {
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--gold-bright);
+}
+
+.omnis-topbar-sep {
+  opacity: 0.3;
+}
+
+.omnis-topbar-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  transition: all 150ms var(--ease-spatial);
+}
+
+.omnis-topbar-action-btn:hover {
+  border-color: var(--border-gold);
+  color: var(--text-primary);
+  background: var(--glass-bg-hover);
+}
+
+.omnis-topbar-action-btn.active {
+  border-color: var(--border-gold-strong);
+  color: var(--gold-bright);
+  background: var(--gold-soft);
+}
+
+.omnis-telemetry-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.omnis-telemetry-item strong {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.omnis-telemetry-item strong.ok {
+  color: var(--emerald);
+}
+
+.omnis-telemetry-item strong.warn {
+  color: var(--amber);
+}
+
+.omnis-telemetry-item strong.cyan {
+  color: var(--cyan);
+}
+
+.omnis-mode-group {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: rgba(0, 0, 0, 0.25);
+  gap: 2px;
+}
+
+[data-theme="alabaster"] .omnis-mode-group {
+  background: rgba(15, 23, 36, 0.05);
+}
+
+.omnis-mode-btn {
+  padding: 2px 9px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 500;
+  transition: all 150ms var(--ease-spatial);
+}
+
+.omnis-mode-btn.active {
+  background: var(--gold-soft);
+  color: var(--gold-bright);
+  box-shadow: inset 0 0 0 1px var(--border-gold);
+}
+
+/* ==========================================================================
+   MAIN STAGE + DETACHED FLOATING OBSIDIAN GLASS LEFT DOCK
+   ========================================================================== */
+.omnis-stage {
+  position: relative;
+  z-index: 10;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+
+.omnis-dock-wrap {
+  position: relative;
+  z-index: 30;
+  width: 92px;
+  flex: 0 0 92px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px 0 14px 14px;
+  pointer-events: none;
+}
+
+.omnis-dock {
+  pointer-events: auto;
+  width: 68px;
+  max-height: calc(100vh - 82px);
+  padding: 10px 7px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  border-radius: 22px;
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur-heavy);
+  -webkit-backdrop-filter: var(--glass-blur-heavy);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-lg), inset 0 1px 0 rgba(236, 210, 137, 0.22);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.omnis-dock::-webkit-scrollbar {
+  display: none;
+}
+
+.omnis-dock-core-slot {
+  width: 48px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 4px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.omnis-dock-nav {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+}
+
+.omnis-dock-item {
+  position: relative;
+  width: 52px;
+  padding: 7px 2px 6px;
+  border-radius: 13px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  text-decoration: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  font-size: 9px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  transition: all 180ms var(--ease-spatial);
+}
+
+.omnis-dock-item svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.7;
+}
+
+.omnis-dock-item:hover {
+  color: var(--text-primary);
+  background: var(--glass-bg-hover);
+  border-color: var(--border);
+}
+
+.omnis-dock-item.active {
+  color: var(--gold-bright);
+  background: linear-gradient(160deg, rgba(216, 184, 99, 0.16), rgba(56, 232, 255, 0.08));
+  border-color: var(--border-gold-strong);
+  box-shadow: 0 0 18px rgba(216, 184, 99, 0.16);
+}
+
+.omnis-dock-badge {
+  position: absolute;
+  top: 4px;
+  right: 5px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--gold-bright);
+  color: #050505;
+  font-size: 9px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+}
+
+/* Main scrollable content canvas */
+.omnis-content-viewport {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  position: relative;
+}
+
+.omnis-page-frame {
+  min-height: 100%;
+  width: 100%;
+}
+
+.omnis-page-container {
+  max-width: 1260px;
+  margin: 0 auto;
+  padding: 26px 34px 56px 14px;
+}
+
+.omnis-page-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 22px;
+}
+
+.omnis-page-header h1 {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 620;
+  letter-spacing: -0.03em;
+  color: var(--text-primary);
+}
+
+/* ==========================================================================
+   TRUE-TO-LOGO LIVING 3D OMNIS CORE
+   ========================================================================== */
+.omnis-core-btn {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+  user-select: none;
+  border-radius: 50%;
+}
+
+.omnis-core-btn.hero {
+  width: 268px;
+  height: 268px;
+}
+
+.omnis-core-btn.dock {
+  width: 42px;
+  height: 42px;
+}
+
+.omnis-core-btn.boot {
+  width: 210px;
+  height: 210px;
+}
+
+.omnis-core-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.omnis-core-svg-wrap {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+}
+
+.omnis-core-celestial {
+  position: absolute;
+  inset: 0;
+  animation: omnis-orbit-cw 36s linear infinite;
+}
+
+.omnis-core-btn[data-state="AI_THINKING"] .omnis-core-celestial,
+.omnis-core-btn[data-state="STREAMING_RESPONSE"] .omnis-core-celestial {
+  animation-duration: 12s;
+}
+
+.omnis-core-btn[data-state="WORKFLOW_EXECUTION"] .omnis-core-celestial {
+  animation-duration: 18s;
+}
+
+.omnis-core-plasma-layer {
+  transform-origin: center;
+  animation: omnis-plasma-breathe 3.6s ease-in-out infinite;
+}
+
+.omnis-core-btn[data-state="USER_TYPING"] .omnis-core-plasma-layer {
+  animation-duration: 0.9s;
+}
+
+.omnis-core-btn[data-state="AI_THINKING"] .omnis-core-plasma-layer,
+.omnis-core-btn[data-state="STREAMING_RESPONSE"] .omnis-core-plasma-layer {
+  animation-duration: 1.3s;
+}
+
+.omnis-core-labyrinth {
+  transition: transform 240ms var(--ease-spatial), filter 420ms var(--ease-spatial);
+}
+
+.omnis-core-btn[data-state="MEMORY_RETRIEVAL"] .omnis-core-labyrinth {
+  filter: drop-shadow(0 0 18px rgba(236, 210, 137, 0.55));
+}
+
+.omnis-core-btn[data-state="SUCCESS"] .omnis-core-labyrinth {
+  filter: drop-shadow(0 0 18px rgba(34, 197, 94, 0.5));
+}
+
+.omnis-core-btn[data-state="ERROR"] .omnis-core-labyrinth {
+  filter: drop-shadow(0 0 18px rgba(239, 68, 68, 0.55));
+}
+
+@keyframes omnis-orbit-cw {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes omnis-plasma-breathe {
+  0%, 100% { transform: scale(0.95); opacity: 0.88; }
+  50% { transform: scale(1.07); opacity: 1; }
+}
+
+/* ==========================================================================
+   HOME SCREEN — CINEMATIC SPATIAL HUB (Matching Reference Proportions)
+   ========================================================================== */
+.omnis-home-canvas {
+  position: relative;
+  min-height: calc(100vh - 38px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 36px 56px 12px;
+}
+
+.omnis-home-center {
+  width: 100%;
+  max-width: 680px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  z-index: 5;
+}
+
+.omnis-home-greeting {
+  margin: 10px 0 10px;
+  font-size: 36px;
+  font-weight: 560;
+  letter-spacing: -0.03em;
+  color: var(--text-primary);
+}
+
+.omnis-home-telemetry-pill {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  padding: 6px 14px;
+  margin-bottom: 22px;
+  border-radius: var(--radius-pill);
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--border);
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.omnis-home-telemetry-pill strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+/* Universal Smoked-Glass Command Composer */
+.omnis-composer-pill {
+  position: relative;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px 8px 14px;
+  border-radius: 16px;
+  background: var(--glass-bg-strong);
+  backdrop-filter: var(--glass-blur-heavy);
+  -webkit-backdrop-filter: var(--glass-blur-heavy);
+  border: 1px solid var(--border-cyan);
+  box-shadow:
+    0 18px 50px rgba(0, 0, 0, 0.55),
+    0 0 28px rgba(56, 232, 255, 0.11),
+    inset 0 1px 0 rgba(236, 210, 137, 0.28);
+  transition: border-color 220ms var(--ease-spatial), box-shadow 220ms var(--ease-spatial);
+}
+
+.omnis-composer-pill:focus-within {
+  border-color: var(--border-gold-strong);
+  box-shadow:
+    0 22px 58px rgba(0, 0, 0, 0.65),
+    0 0 32px rgba(216, 184, 99, 0.16),
+    inset 0 1px 0 rgba(236, 210, 137, 0.48);
+}
+
+.omnis-composer-orb-mini {
+  width: 26px;
+  height: 26px;
+  flex: 0 0 26px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid var(--border-gold);
+  box-shadow: 0 0 12px var(--cyan-glow);
+}
+
+.omnis-composer-pill input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 14px;
+  padding: 8px 4px;
+  outline: none;
+}
+
+.omnis-composer-pill input::placeholder {
+  color: var(--text-muted);
+}
+
+.omnis-composer-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.omnis-composer-chip {
+  padding: 6px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  transition: all 150ms var(--ease-spatial);
+}
+
+.omnis-composer-chip:hover {
+  border-color: var(--border-gold);
+  color: var(--text-primary);
+}
+
+.omnis-composer-run {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border-gold);
+  background: linear-gradient(135deg, rgba(236, 210, 137, 0.2), rgba(56, 232, 255, 0.14));
+  color: var(--gold-bright);
+  font-size: 12px;
+  font-weight: 600;
+  transition: all 160ms var(--ease-spatial);
+}
+
+.omnis-composer-run:hover {
+  background: linear-gradient(135deg, var(--gold-bright), var(--gold));
+  color: #050505;
+  box-shadow: 0 6px 20px var(--gold-glow);
+}
+
+/* Exactly 3 Floating Quick Action Pills */
+.omnis-home-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+/* Floating Right Mini Project Brain Card on Home (Matching Reference) */
+.omnis-home-brain-mini {
+  position: absolute;
+  right: 26px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 248px;
+  padding: 14px 16px;
+  z-index: 15;
+}
+
+.omnis-home-brain-mini-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--gold-bright);
+}
+
+.omnis-brain-mini-graph {
+  width: 100%;
+  height: 62px;
+  margin-bottom: 10px;
+}
+
+.omnis-brain-mini-kv {
+  display: grid;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.omnis-brain-mini-kv strong {
+  color: var(--text-primary);
+}
+
+/* Bottom-Left Subtle Live Activity Toast Pill (Matching Reference) */
+.omnis-activity-toast {
+  position: fixed;
+  left: 106px;
+  bottom: 16px;
+  z-index: 35;
+  max-width: 380px;
+  padding: 7px 13px;
+  border-radius: var(--radius-pill);
+  background: var(--glass-bg-strong);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text-secondary);
+  text-decoration: none;
+  transition: all 180ms var(--ease-spatial);
+}
+
+.omnis-activity-toast:hover {
+  border-color: var(--border-gold);
+  color: var(--text-primary);
+}
+
+.omnis-activity-toast span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ==========================================================================
+   FLOATING PROJECT BRAIN DRAWER & CORE INTELLIGENCE POPOVER
+   ========================================================================== */
+.omnis-brain-drawer {
+  width: 370px;
+  flex: 0 0 370px;
+  height: 100%;
+  z-index: 32;
+  background: var(--glass-bg-strong);
+  backdrop-filter: var(--glass-blur-heavy);
+  -webkit-backdrop-filter: var(--glass-blur-heavy);
+  border-left: 1px solid var(--border-gold);
+  box-shadow: -18px 0 48px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.omnis-brain-drawer-head {
+  padding: 16px 18px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.omnis-brain-drawer-head h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  color: var(--gold-bright);
+}
+
+.omnis-brain-drawer-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px 16px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.omnis-brain-section {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+[data-theme="alabaster"] .omnis-brain-section {
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.omnis-brain-section header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.omnis-brain-section header b {
+  color: var(--cyan);
+  font-family: var(--font-mono);
+}
+
+.omnis-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.omnis-chip {
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+/* Core Click-to-Inspect Intelligence Status Popover */
+.omnis-core-inspector {
+  position: fixed;
+  top: 56px;
+  left: 96px;
+  width: 316px;
+  padding: 16px 18px;
+  z-index: 80;
+}
+
+.omnis-core-inspector h4 {
+  margin: 0 0 6px;
+  font-size: 13.5px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--gold-bright);
+}
+
+.omnis-inspector-rows {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  font-size: 11.5px;
+}
+
+.omnis-inspector-rows div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.omnis-inspector-rows span {
+  color: var(--text-muted);
+}
+
+/* ==========================================================================
+   UNIVERSAL AI WORKSPACE (/workspace, /chat) — CURSOR + CLAUDE LAYOUT
+   ========================================================================== */
+.omnis-workspace-layout {
+  height: calc(100vh - 38px);
+  display: flex;
+  gap: 12px;
+  padding: 14px 18px 14px 6px;
+}
+
+.omnis-threads-pane {
+  width: 244px;
+  flex: 0 0 244px;
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+  overflow: hidden;
+}
+
+.omnis-threads-list {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 10px;
+}
+
+.omnis-thread-item {
+  width: 100%;
+  text-align: left;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  transition: all 150ms var(--ease-spatial);
+}
+
+.omnis-thread-item:hover {
+  background: var(--glass-bg-hover);
+  color: var(--text-primary);
+}
+
+.omnis-thread-item.active {
+  background: var(--gold-soft);
+  border-color: var(--border-gold);
+  color: var(--text-primary);
+}
+
+.omnis-chat-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.omnis-chat-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--border);
+}
+
+.omnis-chat-stream {
+  flex: 1;
+  overflow-y: auto;
+  padding: 24px 28px;
+}
+
+.omnis-chat-column {
+  max-width: 780px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.omnis-msg-user {
+  align-self: flex-end;
+  max-width: 78%;
+  padding: 12px 16px;
+  border-radius: 16px 16px 4px 16px;
+  background: linear-gradient(145deg, rgba(216, 184, 99, 0.14), rgba(56, 232, 255, 0.08));
+  border: 1px solid var(--border-gold);
+  font-size: 13.5px;
+  line-height: 1.58;
+}
+
+.omnis-msg-assistant {
+  align-self: flex-start;
+  width: 100%;
+  padding: 14px 18px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid var(--border);
+  font-size: 13.5px;
+  line-height: 1.65;
+}
+
+[data-theme="alabaster"] .omnis-msg-assistant {
+  background: rgba(255, 255, 255, 0.78);
+}
+
+.omnis-msg-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.omnis-msg-body pre {
+  margin: 10px 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(4, 6, 10, 0.85);
+  border: 1px solid var(--border);
+  overflow-x: auto;
+  font-size: 12px;
+  color: #e2ecf8;
+}
+
+.omnis-chat-composer-wrap {
+  padding: 12px 20px 16px;
+  border-top: 1px solid var(--border);
+}
+
+.omnis-chat-composer-inner {
+  max-width: 780px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.omnis-chat-composer-box {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 14px;
+  background: rgba(5, 7, 11, 0.65);
+  border: 1px solid var(--border-strong);
+  transition: border-color 180ms var(--ease-spatial);
+}
+
+[data-theme="alabaster"] .omnis-chat-composer-box {
+  background: rgba(255, 255, 255, 0.9);
+}
+
+.omnis-chat-composer-box:focus-within {
+  border-color: var(--border-gold-strong);
+}
+
+.omnis-chat-composer-box textarea {
+  flex: 1;
+  border: 0;
+  background: transparent;
+  resize: none;
+  outline: none;
+  padding: 6px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  max-height: 140px;
+}
+
+/* ==========================================================================
+   WORKFLOW STUDIO (/workflows) — 9-STAGE VISUAL JOURNEY
+   ========================================================================== */
+.omnis-journey-rail {
+  display: grid;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+.omnis-journey-node {
+  padding: 10px 8px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--glass-bg);
+  text-align: center;
+  transition: all 220ms var(--ease-spatial);
+}
+
+.omnis-journey-node b {
+  display: block;
+  font-size: 10px;
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+  margin-bottom: 3px;
+}
+
+.omnis-journey-node span {
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.omnis-journey-node.completed {
+  border-color: rgba(34, 197, 94, 0.35);
+  background: var(--emerald-soft);
+}
+.omnis-journey-node.completed span { color: var(--emerald); }
+
+.omnis-journey-node.running {
+  border-color: var(--border-cyan);
+  background: var(--cyan-soft);
+  box-shadow: 0 0 18px var(--cyan-glow);
+}
+.omnis-journey-node.running span { color: var(--cyan); }
+
+.omnis-journey-node.failed {
+  border-color: rgba(239, 68, 68, 0.4);
+  background: var(--crimson-soft);
+}
+.omnis-journey-node.failed span { color: var(--crimson); }
+
+.omnis-two-col {
+  display: grid;
+  grid-template-columns: minmax(320px, 420px) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.omnis-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.omnis-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.omnis-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.omnis-progress-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.omnis-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--gold-bright), var(--cyan));
+  transition: width 320ms var(--ease-spatial);
+}
+
+/* ==========================================================================
+   TABS, LISTS, TABLES, COMMAND PALETTE & STARTUP EXPERIENCE
+   ========================================================================== */
+.omnis-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 18px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.omnis-tab {
+  padding: 7px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 500;
+  transition: all 150ms var(--ease-spatial);
+}
+
+.omnis-tab:hover {
+  background: var(--glass-bg-hover);
+  color: var(--text-primary);
+}
+
+.omnis-tab.active {
+  background: var(--gold-soft);
+  border-color: var(--border-gold);
+  color: var(--gold-bright);
+}
+
+.omnis-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.omnis-table th {
+  text-align: left;
+  padding: 10px;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--border);
+}
+
+.omnis-table td {
+  padding: 10px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+
+/* Command Palette (Ctrl+K) */
+.omnis-cmdk-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  background: rgba(4, 5, 9, 0.72);
+  backdrop-filter: blur(10px);
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding-top: 13vh;
+}
+
+.omnis-cmdk {
+  width: min(620px, 92vw);
+  overflow: hidden;
+  border-color: var(--border-gold);
+}
+
+.omnis-cmdk input {
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  padding: 17px 20px;
+  font-size: 15px;
+  color: var(--text-primary);
+  outline: none;
+}
+
+.omnis-cmdk-list {
+  list-style: none;
+  margin: 0;
+  padding: 8px;
+  max-height: 48vh;
+  overflow-y: auto;
+}
+
+.omnis-cmdk-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.omnis-cmdk-list li.active {
+  background: var(--gold-soft);
+  color: var(--gold-bright);
+  box-shadow: inset 2px 0 0 var(--gold-bright);
+}
+
+/* Two-Tier Cinematic Startup Overlay */
+.omnis-startup-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: #050505;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+
+.omnis-startup-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  max-width: 1440px;
+  max-height: 900px;
+}
+
+.omnis-startup-skip {
+  position: absolute;
+  bottom: 28px;
+  right: 32px;
+  padding: 8px 16px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-gold);
+  background: rgba(8, 11, 17, 0.78);
+  color: #f4f7fc;
+  font-size: 12px;
+  backdrop-filter: blur(12px);
+}
+
+.omnis-micro-boot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  text-align: center;
+}
+
+.omnis-micro-boot h2 {
+  margin: 0;
+  letter-spacing: 0.36em;
+  font-size: 18px;
+  color: #ecd289;
+  font-weight: 600;
+}
+
+.omnis-micro-boot p {
+  margin: 0;
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: rgba(244, 247, 252, 0.55);
+}
+
+/* ==========================================================================
+   FIRST-RUN ONBOARDING MODAL (Obsidian Glass Restyle for Preserved Wizard)
+   ========================================================================== */
+.onboarding-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  background: rgba(5, 5, 8, 0.86);
+  backdrop-filter: blur(16px);
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  overflow-y: auto;
+}
+
+.onboarding-card {
+  width: min(860px, 95vw);
+  max-height: 90vh;
+  overflow-y: auto;
+  padding: 26px 28px;
+  border-radius: var(--radius-xl);
+  background: var(--glass-bg-strong);
+  border: 1px solid var(--border-gold);
+  box-shadow: var(--shadow-lg);
+}
+
+.onboarding-topbar,
+.onboarding-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.onboarding-rail {
+  display: flex;
+  gap: 8px;
+  margin: 16px 0 22px;
+  flex-wrap: wrap;
+}
+
+.onboarding-rail-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.onboarding-rail-step.active {
+  border-color: var(--border-gold-strong);
+  color: var(--gold-bright);
+  background: var(--gold-soft);
+}
+
+.onboarding-rail-step.done {
+  border-color: rgba(34, 197, 94, 0.35);
+  color: var(--emerald);
+}
+
+.onboarding-form-grid,
+.onboarding-tier-grid,
+.onboarding-custom-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.onboarding-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.onboarding-field.full {
+  grid-column: 1 / -1;
+}
+
+.onboarding-field input,
+.onboarding-field select {
+  padding: 9px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--border-strong);
+  background: rgba(5, 7, 11, 0.65);
+  color: var(--text-primary);
+}
+
+.onboarding-tier-card {
+  text-align: left;
+  padding: 14px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.onboarding-tier-card.selected {
+  border-color: var(--border-gold-strong);
+  background: var(--gold-soft);
+}
+
+.onboarding-progress-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+  margin: 6px 0;
+}
+
+.onboarding-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--gold-bright), var(--cyan));
+}
+
+.primary-button {
+  padding: 9px 16px;
+  border-radius: 10px;
+  border: 0;
+  background: linear-gradient(135deg, var(--gold-bright), var(--gold));
+  color: #050505;
+  font-weight: 650;
+  font-size: 12.5px;
+}
+
+.secondary-button,
+.ghost-button {
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 12px;
+}
+
+/* ==========================================================================
+   RESPONSIVE ADJUSTMENTS
+   ========================================================================== */
+@media (max-width: 1220px) {
+  .omnis-home-brain-mini {
+    position: static;
+    transform: none;
+    width: 100%;
+    max-width: 680px;
+    margin-top: 20px;
+  }
+  .omnis-journey-rail {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 960px) {
+  .omnis-two-col,
+  .omnis-grid-3,
+  .omnis-grid-4 {
+    grid-template-columns: 1fr;
+  }
+  .omnis-grid-2 {
+    grid-template-columns: 1fr;
+  }
+  .omnis-threads-pane {
+    display: none;
+  }
+  .omnis-brain-drawer {
+    position: fixed;
+    right: 0;
+    top: 38px;
+    bottom: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .omnis-core-celestial,
+  .omnis-core-plasma-layer {
+    animation: none !important;
+  }
+}

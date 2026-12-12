@@ -1,0 +1,388 @@
+import { FormEvent, useEffect, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { motion } from "framer-motion";
+import { api, type ChatAttachment, type Json } from "../api/client";
+import { glassCardVariants } from "../motion";
+import { useAppStore } from "../state/app-store";
+import { useCoreStore } from "../state/core-store";
+
+const NINE_STAGES = [
+  { key: "idea", num: "01", label: "Idea" },
+  { key: "plan", num: "02", label: "Plan" },
+  { key: "architecture", num: "03", label: "Architecture" },
+  { key: "database", num: "04", label: "Database" },
+  { key: "backend", num: "05", label: "Backend" },
+  { key: "frontend", num: "06", label: "Frontend" },
+  { key: "testing", num: "07", label: "Testing" },
+  { key: "verification", num: "08", label: "Verification" },
+  { key: "launch", num: "09", label: "Launch" },
+];
+
+const BLUEPRINTS = [
+  { name: "FoundryOS", brief: "Build a Startup Operating System with teams, projects, milestones, funding rounds, and live KPI metrics." },
+  { name: "CampusHub", brief: "Build a University Management Platform with departments, courses, faculty, student enrollments, and GPA analytics." },
+  { name: "NovaStore", brief: "Build a full-stack E-Commerce Storefront with product catalog, inventory stock, cart, and order tracking." },
+  { name: "MedFlow", brief: "Build a Hospital Operations Platform with doctors, patients, appointments, wards, and discharge metrics." },
+];
+
+async function encodeBase64(file: File): Promise<ChatAttachment> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => {
+      const s = String(r.result ?? "");
+      resolve({ name: file.name, content_base64: s.includes(",") ? s.slice(s.indexOf(",") + 1) : s });
+    };
+    r.onerror = () => reject(new Error(`Unable to read ${file.name}`));
+    r.readAsDataURL(file);
+  });
+}
+
+export function WorkflowStudioPage() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const refresh = useAppStore((s) => s.refresh);
+  const setActiveProject = useAppStore((s) => s.setActiveProject);
+  const setCoreState = useCoreStore((s) => s.setCoreState);
+  const triggerKeystrokePulse = useCoreStore((s) => s.triggerKeystrokePulse);
+
+  const [projectName, setProjectName] = useState("");
+  const [brief, setBrief] = useState("");
+  const [files, setFiles] = useState<File[]>([]);
+  const [workflows, setWorkflows] = useState<Json[]>([]);
+  const [launching, setLaunching] = useState(false);
+  const [error, setError] = useState("");
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const n = params.get("name");
+    const b = params.get("brief");
+    if (n) setProjectName(n);
+    if (b) setBrief(b);
+  }, [location.search]);
+
+  const loadWorkflows = async () => {
+    try {
+      const list = await api.autonomousWorkflows?.(40);
+      if (Array.isArray(list)) setWorkflows(list);
+    } catch {
+      // Keep current list on transient offline state
+    }
+  };
+
+  useEffect(() => {
+    void loadWorkflows();
+    const timer = window.setInterval(() => void loadWorkflows(), 4500);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  // Sync active workflow progress directly into the Living Core's outer progress arc!
+  const activeWf = workflows.find((w) => ["RUNNING", "PAUSED", "AWAITING_APPROVAL"].includes(String(w.state ?? ""))) ?? workflows[0];
+  const activePct = Number(activeWf?.progress_percent ?? 0);
+  const activeWfState = String(activeWf?.state ?? "");
+
+  useEffect(() => {
+    if (activeWfState === "RUNNING") {
+      setCoreState(
+        "WORKFLOW_EXECUTION",
+        `${String(activeWf?.project_name ?? "Build")} · ${String(activeWf?.current_stage ?? "Synthesizing")} (${activePct}%)`,
+        activePct,
+      );
+    } else if (activeWfState === "AWAITING_APPROVAL") {
+      setCoreState("AWAITING_APPROVAL", "Workflow paused at verification / approval gate.");
+    }
+  }, [activeWfState, activePct, activeWf?.project_name, activeWf?.current_stage, setCoreState]);
+
+  const handleLaunch = async (e: FormEvent) => {
+    e.preventDefault();
+    const trimmedBrief = brief.trim();
+    const trimmedName = projectName.trim();
+    if ((!trimmedBrief && files.length === 0) || launching) return;
+    setLaunching(true);
+    setError("");
+    setCoreState("WORKFLOW_EXECUTION", `Starting ${trimmedName || "autonomous build"}...`, 8);
+    try {
+      const attachments = files.length ? await Promise.all(files.map(encodeBase64)) : undefined;
+      const created = await api.startAutonomousWorkflow(
+        trimmedBrief || `Build ${trimmedName || "attached specification"}`,
+        {
+          run_async: true,
+          project_name: trimmedName || undefined,
+          project_brief: trimmedBrief || undefined,
+          attachments,
+        },
+      );
+      setProjectName("");
+      setBrief("");
+      setFiles([]);
+      if (created && typeof created === "object") {
+        setWorkflows((prev) => [created, ...prev.filter((w) => w.id !== created.id)]);
+      }
+      await refresh();
+      await loadWorkflows();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to launch workflow.");
+      setCoreState("ERROR", "Workflow launch failed.");
+    } finally {
+      setLaunching(false);
+    }
+  };
+
+  const launchLiveApp = async (projectId: string) => {
+    try {
+      const res = await api.startLiveApp?.(projectId);
+      const url = String((res as Record<string, unknown> | undefined)?.url ?? "");
+      if (url) window.open(url, "_blank", "noopener,noreferrer");
+      await loadWorkflows();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to start live application.");
+    }
+  };
+
+  const stageStatusFor = (index: number): string => {
+    if (!activeWf) return "pending";
+    if (activeWfState === "COMPLETED") return "completed";
+    const threshold = Math.round(((index + 1) / NINE_STAGES.length) * 100);
+    const prevThreshold = Math.round((index / NINE_STAGES.length) * 100);
+    if (activePct >= threshold) return "completed";
+    if (activePct >= prevThreshold && activeWfState === "RUNNING") return "running";
+    if (activeWfState === "FAILED" && activePct >= prevThreshold) return "failed";
+    return "pending";
+  };
+
+  return (
+    <div className="omnis-page-container">
+      <header className="omnis-page-header">
+        <div>
+          <p className="eyebrow">AUTONOMOUS SYNTHESIS ENGINE</p>
+          <h1>Workflow Studio</h1>
+        </div>
+        <div style={{ display: "flex", gap: 8 }}>
+          <span className="badge badge-cyan">{workflows.length} Workflows</span>
+          <span className="badge badge-emerald">
+            {workflows.filter((w) => w.state === "COMPLETED").length} Verified
+          </span>
+        </div>
+      </header>
+
+      {/* 9-Stage Visual Journey Rail */}
+      <section className="omnis-journey-rail" aria-label="9-stage build journey">
+        {NINE_STAGES.map((st, idx) => (
+          <div key={st.key} className={`omnis-journey-node ${stageStatusFor(idx)}`}>
+            <b>{st.num}</b>
+            <span>{st.label}</span>
+          </div>
+        ))}
+      </section>
+
+      <div className="omnis-two-col">
+        {/* Left: Launch New Synthesis Studio */}
+        <section className="glass-panel glass-panel-gold" style={{ padding: 20 }}>
+          <p className="eyebrow">NEW FULL-STACK SYNTHESIS</p>
+          <h3 style={{ margin: "0 0 8px", fontSize: 16 }}>Idea → Verified Live App</h3>
+          <p className="muted" style={{ margin: "0 0 14px", lineHeight: 1.5 }}>
+            OMNIS extracts domain entities, generates SQLAlchemy + FastAPI + Web UI, verifies locked acceptance tests,
+            and launches locally.
+          </p>
+
+          <form onSubmit={(e) => void handleLaunch(e)} style={{ display: "grid", gap: 10 }}>
+            <input
+              className="glass-input"
+              placeholder="Project Name (e.g. FoundryOS, CampusHub)"
+              aria-label="Project Name"
+              value={projectName}
+              onChange={(e) => {
+                setProjectName(e.target.value);
+                triggerKeystrokePulse();
+              }}
+            />
+            <textarea
+              className="glass-textarea"
+              rows={5}
+              placeholder="Describe what you're building, target users, core entities, KPIs, and workflows…"
+              aria-label="Project Brief"
+              value={brief}
+              onChange={(e) => {
+                setBrief(e.target.value);
+                triggerKeystrokePulse();
+              }}
+            />
+
+            <input
+              ref={fileRef}
+              type="file"
+              multiple
+              style={{ display: "none" }}
+              onChange={(e) => {
+                if (e.currentTarget.files) setFiles((p) => [...p, ...Array.from(e.currentTarget.files!)]);
+              }}
+            />
+
+            {files.length > 0 && (
+              <div className="omnis-chip-row">
+                {files.map((f) => (
+                  <span key={f.name} className="badge badge-gold">{f.name}</span>
+                ))}
+              </div>
+            )}
+
+            {error && <p role="alert" style={{ margin: 0, fontSize: 12, color: "var(--crimson)" }}>{error}</p>}
+
+            <div style={{ display: "flex", gap: 8 }}>
+              <button
+                type="button"
+                className="btn-glass"
+                onClick={() => fileRef.current?.click()}
+              >
+                + Attach PRD / Mockup
+              </button>
+              <button
+                type="submit"
+                className="btn-gold"
+                style={{ flex: 1 }}
+                disabled={launching || (!brief.trim() && files.length === 0)}
+              >
+                {launching ? "Synthesizing…" : "Execute Until Complete →"}
+              </button>
+            </div>
+          </form>
+
+          <div style={{ marginTop: 16, paddingTop: 14, borderTop: "1px solid var(--border)" }}>
+            <p className="eyebrow">QUICK BLUEPRINTS</p>
+            <div className="omnis-chip-row">
+              {BLUEPRINTS.map((bp) => (
+                <button
+                  key={bp.name}
+                  type="button"
+                  className="glass-pill"
+                  style={{ padding: "5px 11px", fontSize: 11 }}
+                  onClick={() => {
+                    setProjectName(bp.name);
+                    setBrief(bp.brief);
+                  }}
+                >
+                  {bp.name}
+                </button>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* Right: Active & Historical Workflows */}
+        <section style={{ display: "grid", gap: 14 }}>
+          {workflows.length === 0 ? (
+            <div className="glass-panel" style={{ padding: 36, textAlign: "center" }}>
+              <p className="eyebrow">READY FOR SYNTHESIS</p>
+              <h3 style={{ margin: "4px 0 8px" }}>No workflows launched yet</h3>
+              <p className="muted" style={{ margin: 0 }}>
+                Pick a blueprint or describe your own product on the left to watch all 9 stages run live.
+              </p>
+            </div>
+          ) : (
+            workflows.map((wf) => {
+              const id = String(wf.id ?? "");
+              const state = String(wf.state ?? "PENDING");
+              const pct = Number(wf.progress_percent ?? 0);
+              const projId = String(wf.project_id ?? "");
+              const modelUsed = String(wf.active_model ?? wf.model_used ?? "Local Engine");
+              const badgeTone =
+                state === "COMPLETED"
+                  ? "badge-emerald"
+                  : state === "RUNNING"
+                    ? "badge-cyan"
+                    : state === "AWAITING_APPROVAL"
+                      ? "badge-amber"
+                      : state === "FAILED"
+                        ? "badge-crimson"
+                        : "";
+              return (
+                <motion.article
+                  key={id}
+                  className="glass-panel"
+                  style={{ padding: 18 }}
+                  variants={glassCardVariants}
+                  initial="initial"
+                  animate="animate"
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
+                    <div>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                        <strong style={{ fontSize: 15 }}>
+                          {String(wf.project_name ?? wf.objective ?? "Workflow")}
+                        </strong>
+                        <span className={`badge ${badgeTone}`}>{state}</span>
+                        <span className="badge mono">{modelUsed}</span>
+                      </div>
+                      <p className="muted" style={{ margin: "6px 0 10px" }}>
+                        {String(wf.current_stage ?? "Queued")} · {pct}% · Errors fixed:{" "}
+                        {Number(wf.errors_fixed ?? 0)} / {Number(wf.errors_detected ?? 0)}
+                      </p>
+                    </div>
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                      {state === "RUNNING" && (
+                        <>
+                          <button
+                            type="button"
+                            className="btn-glass"
+                            style={{ padding: "5px 10px" }}
+                            onClick={() => void api.pauseAutonomousWorkflow(id).then(loadWorkflows)}
+                          >
+                            Pause
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-glass btn-danger"
+                            style={{ padding: "5px 10px" }}
+                            onClick={() => void api.cancelAutonomousWorkflow(id).then(loadWorkflows)}
+                          >
+                            Cancel
+                          </button>
+                        </>
+                      )}
+                      {state === "PAUSED" && (
+                        <button
+                          type="button"
+                          className="btn-gold"
+                          style={{ padding: "5px 10px" }}
+                          onClick={() => void api.resumeAutonomousWorkflow(id).then(loadWorkflows)}
+                        >
+                          Resume
+                        </button>
+                      )}
+                      {projId && (
+                        <>
+                          <button
+                            type="button"
+                            className="btn-gold"
+                            style={{ padding: "5px 11px" }}
+                            onClick={() => void launchLiveApp(projId)}
+                          >
+                            ▶ Launch App
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-glass"
+                            style={{ padding: "5px 11px" }}
+                            onClick={() => {
+                              setActiveProject(projId);
+                              navigate("/workspace");
+                            }}
+                          >
+                            Iterate in Chat
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                  <div className="omnis-progress-track">
+                    <div className="omnis-progress-fill" style={{ width: `${Math.max(4, pct)}%` }} />
+                  </div>
+                </motion.article>
+              );
+            })
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}
