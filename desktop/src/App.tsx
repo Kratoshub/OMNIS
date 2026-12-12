@@ -137,6 +137,7 @@ export default function App() {
                 <Route path="/chat" element={<WorkspacePage />} />
                 <Route path="/workflows" element={<WorkflowStudioPage />} />
                 <Route path="/projects" element={<ProjectsPage />} />
+                <Route path="/brain" element={<ProjectsPage />} />
                 <Route path="/architecture" element={<ProjectsPage />} />
                 <Route path="/memory" element={<MemoryPage />} />
                 <Route path="/models" element={<ModelManagerPage />} />

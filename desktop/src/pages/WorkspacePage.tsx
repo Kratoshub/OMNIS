@@ -121,15 +121,22 @@ export function WorkspacePage() {
     return () => window.clearTimeout(t);
   }, [search, refreshConversations]);
 
-  // Auto-populate or run ?ask=... handoff from Home / Command Palette
+  // Seamless Home -> Workspace continuity: auto-send immediately when handed off with &send=1
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     const ask = params.get("ask")?.trim();
-    if (ask && ask !== autoSubmittedAskRef.current) {
-      autoSubmittedAskRef.current = ask;
-      setInput(ask);
+    const shouldSend = params.get("send") === "1";
+    const key = `${ask ?? ""}|${shouldSend ? "1" : "0"}`;
+    if (ask && key !== autoSubmittedAskRef.current) {
+      autoSubmittedAskRef.current = key;
+      if (shouldSend) {
+        navigate("/workspace", { replace: true });
+        void sendMessage(ask, []);
+      } else {
+        setInput(ask);
+      }
     }
-  }, [location.search]);
+  }, [location.search, navigate, sendMessage]);
 
   // Sync streaming/cognition to the Living Core
   useEffect(() => {
@@ -244,8 +251,8 @@ export function WorkspacePage() {
         </aside>
       )}
 
-      {/* Primary Glass AI Workspace Stream */}
-      <section className="glass-panel omnis-chat-main" aria-label="AI Workspace">
+      {/* Open Borderless Obsidian AI Workspace Canvas (Claude / Linear style) */}
+      <section className="omnis-chat-main" aria-label="AI Workspace">
         <header className="omnis-chat-header">
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             <button

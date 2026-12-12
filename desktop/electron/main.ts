@@ -618,7 +618,9 @@ function createWindow(): BrowserWindow {
     height: 900,
     minWidth: 1100,
     minHeight: 700,
-    backgroundColor: "#08111f",
+    backgroundColor: "#050505",
+    titleBarStyle: "hidden",
+    autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
@@ -626,6 +628,7 @@ function createWindow(): BrowserWindow {
       sandbox: true,
     },
   });
+  window.setMenuBarVisibility(false);
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//i.test(url)) {
       void shell.openExternal(url);
@@ -651,6 +654,7 @@ const ALLOWED_IPC_CHANNELS = new Set([
   "omnis:trigger-wakeup-digest",
   "omnis:stream",
   "omnis:cancel",
+  "omnis:window-control",
 ]);
 
 function assertTrustedIpcSender(
@@ -722,6 +726,30 @@ ipcMain.on("omnis:cancel", (event, requestId: string) => {
   assertTrustedIpcSender(event, "omnis:cancel");
   activeRequests.get(requestId)?.abort();
 });
+ipcMain.handle(
+  "omnis:window-control",
+  (event, action: "minimize" | "maximize" | "close" | "isMaximized") => {
+    assertTrustedIpcSender(event, "omnis:window-control");
+    if (!mainWindow || mainWindow.isDestroyed()) return false;
+    if (action === "minimize") {
+      mainWindow.minimize();
+      return true;
+    }
+    if (action === "maximize") {
+      if (mainWindow.isMaximized()) mainWindow.unmaximize();
+      else mainWindow.maximize();
+      return mainWindow.isMaximized();
+    }
+    if (action === "close") {
+      mainWindow.close();
+      return true;
+    }
+    if (action === "isMaximized") {
+      return mainWindow.isMaximized();
+    }
+    throw new Error(`Unsupported window control action: ${String(action)}`);
+  },
+);
 
 app.whenReady().then(async () => {
   await ensureLocalBackendRunning();

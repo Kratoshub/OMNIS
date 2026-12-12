@@ -11,6 +11,7 @@ const TIER_META: Record<string, { label: string; fit: string }> = {
 export function ModelManagerPage() {
   const setCoreState = useCoreStore((s) => s.setCoreState);
   const patchTelemetry = useCoreStore((s) => s.patchTelemetry);
+  const telemetry = useCoreStore((s) => s.telemetry);
 
   const [profile, setProfile] = useState<Json | null>(null);
   const [onlineEnabled, setOnlineEnabled] = useState(false);
@@ -122,12 +123,18 @@ export function ModelManagerPage() {
     ? ollama.installed_models.map(String)
     : Array.isArray(ollama.models)
       ? ollama.models.map(String)
-      : [];
+      : telemetry.installedModels;
+  const displayRam = hw.ram_gb ?? telemetry.ramGb;
+  const displayVram = hw.vram_gb ?? telemetry.vramGb;
+  const displayCpu = hw.cpu_count ?? telemetry.cpuCount;
+  const hwDetected = Boolean(displayRam);
+  const ollamaReady = Boolean(ollama.reachable ?? telemetry.ollamaReachable);
   const hasAnyInstalledModel =
     installed.length > 0
     || Object.values(tiers).some(
       (t) => Array.isArray(t.models) && Array.isArray(t.missing) && t.models.length > t.missing.length,
     );
+  const allReady = ollamaReady && hasAnyInstalledModel;
 
   return (
     <div className="omnis-page-container">
@@ -137,8 +144,8 @@ export function ModelManagerPage() {
           <h1>Model Manager</h1>
         </div>
         <div style={{ display: "flex", gap: 8 }}>
-          <span className={`badge ${ollama.reachable ? "badge-emerald" : "badge-amber"}`}>
-            {ollama.reachable ? "● Ollama Connected" : "○ Ollama Offline"}
+          <span className={`badge ${ollamaReady ? "badge-emerald" : "badge-amber"}`}>
+            {ollamaReady ? "● Ollama Connected" : "○ Ollama Offline"}
           </span>
           <span className={`badge ${onlineEnabled ? "badge-cyan" : ""}`}>
             {onlineEnabled ? "Hybrid Multi-API Active" : "100% Local Mode"}
@@ -151,16 +158,16 @@ export function ModelManagerPage() {
         {[
           { num: "01", label: "Install", status: "done" },
           { num: "02", label: "Launch", status: "done" },
-          { num: "03", label: "Hardware Scan", status: hw.ram_gb ? "done" : "active" },
+          { num: "03", label: "Hardware Scan", status: hwDetected ? "done" : "active" },
           {
             num: "04",
             label: "Model Tier",
-            status: hasAnyInstalledModel ? "done" : hw.ram_gb ? "active" : "pending",
+            status: hasAnyInstalledModel ? "done" : hwDetected ? "active" : "pending",
           },
           {
             num: "05",
             label: "Ready",
-            status: ollama.reachable && hasAnyInstalledModel ? "done" : "active",
+            status: allReady ? "done" : hasAnyInstalledModel ? "active" : "pending",
           },
         ].map((step) => (
           <div key={step.num} className={`omnis-setup-step ${step.status}`}>
@@ -175,19 +182,19 @@ export function ModelManagerPage() {
         <div className="glass-panel" style={{ padding: 16 }}>
           <p className="eyebrow">SYSTEM RAM</p>
           <strong style={{ fontSize: 22 }} className="mono">
-            {hw.ram_gb ? `${String(hw.ram_gb)} GB` : "Detecting…"}
+            {displayRam ? `${String(displayRam)} GB` : "Detecting…"}
           </strong>
         </div>
         <div className="glass-panel" style={{ padding: 16 }}>
           <p className="eyebrow">GPU VRAM</p>
           <strong style={{ fontSize: 22 }} className="mono">
-            {Number(hw.vram_gb ?? 0) > 0 ? `${String(hw.vram_gb)} GB` : "Integrated / CPU"}
+            {Number(displayVram ?? 0) > 0 ? `${String(displayVram)} GB` : "Integrated / CPU"}
           </strong>
         </div>
         <div className="glass-panel" style={{ padding: 16 }}>
           <p className="eyebrow">CPU THREADS</p>
           <strong style={{ fontSize: 22 }} className="mono">
-            {hw.cpu_count ? String(hw.cpu_count) : "—"}
+            {displayCpu ? String(displayCpu) : "—"}
           </strong>
         </div>
         <div className="glass-panel glass-panel-gold" style={{ padding: 16 }}>

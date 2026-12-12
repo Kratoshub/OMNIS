@@ -112,7 +112,8 @@ describe("OMNIS v2 Obsidian Glass OS", () => {
     const routes: Array<[string, RegExp]> = [
       ["/workspace", /Universal AI Workspace/i],
       ["/workflows", /Workflow Studio/i],
-      ["/projects", /Repositories & Architecture/i],
+      ["/projects", /FIRST-CLASS PROJECT INTELLIGENCE/i],
+      ["/brain", /FIRST-CLASS PROJECT INTELLIGENCE/i],
       ["/memory", /Memory Bank/i],
       ["/models", /Model Manager/i],
       ["/activity", /Activity & Approvals/i],

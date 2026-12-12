@@ -396,7 +396,7 @@ export function OmnisCore({
     const initTimer = window.setTimeout(() => {
       if (cancelled || !containerRef.current) return;
       const container = containerRef.current;
-      const pixelDim = size === "hero" ? 268 : 210;
+      const pixelDim = size === "hero" ? 284 : 210;
 
       let renderer: THREE.WebGLRenderer;
       try {
@@ -488,16 +488,30 @@ export function OmnisCore({
       for (const g of geos.labyrinthGeos) {
         labyrinthGroup.add(new THREE.Mesh(g, goldMat));
       }
+      labyrinthGroup.position.z = 0.09;
       root.add(labyrinthGroup);
 
       // 3. Outer Celestial Gold Orbit Hairline + 4 Cardinal Diamond Stars + Micro Particles
       const celestialGroup = new THREE.Group();
+      celestialGroup.position.z = -0.07;
       const orbitMat = new THREE.MeshBasicMaterial({
         color: 0xd8b863,
         transparent: true,
         opacity: 0.55,
       });
       celestialGroup.add(new THREE.Mesh(geos.orbitGeo, orbitMat));
+
+      // Live 3D Workflow Progress Halo Ring (illuminates cleanly during WORKFLOW_EXECUTION)
+      const progArcGeo = new THREE.RingGeometry(1.74, 1.82, 72, 1, Math.PI / 2, Math.PI * 2);
+      const progArcMat = new THREE.MeshBasicMaterial({
+        color: 0x38e8ff,
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
+      });
+      const progArcMesh = new THREE.Mesh(progArcGeo, progArcMat);
+      progArcMesh.position.z = 0.06;
+      root.add(progArcMesh);
 
       const starMat = new THREE.MeshBasicMaterial({ color: 0xf4de9b, side: THREE.DoubleSide });
       for (let i = 0; i < 4; i += 1) {
@@ -520,8 +534,8 @@ export function OmnisCore({
       let targetTiltX = 0;
       let targetTiltY = 0;
       const onPointerMove = (e: PointerEvent) => {
-        const nx = (e.clientX / Math.max(window.innerWidth, 1) - 0.5) * 0.34;
-        const ny = (e.clientY / Math.max(window.innerHeight, 1) - 0.5) * 0.34;
+        const nx = (e.clientX / Math.max(window.innerWidth, 1) - 0.5) * 0.44;
+        const ny = (e.clientY / Math.max(window.innerHeight, 1) - 0.5) * 0.44;
         targetTiltY = nx;
         targetTiltX = ny;
       };
@@ -559,29 +573,52 @@ export function OmnisCore({
         const speed = CORE_STATE_META[cur].ringSpeed;
         const pal = getCorePalette(cur, themeRef.current === "alabaster");
 
+        // Organic dual-beat Living Heartbeat pulse (calm lub-dub cadence in Idle, heightened in cognition)
+        const beatFreq = cur === "IDLE" ? 1.55 : Math.min(3.4, 1.55 * speed);
+        const primaryBeat = Math.pow(0.5 + 0.5 * Math.sin(elapsed * beatFreq), 3.0);
+        const secondaryBeat = Math.pow(0.5 + 0.5 * Math.sin(elapsed * beatFreq - 0.62), 6.0);
+        const heartbeat = primaryBeat * 0.062 + secondaryBeat * 0.036;
+
         plasmaUniforms.uTime.value = elapsed;
-        plasmaUniforms.uEnergy.value = speed + pulseBoost * 1.4;
+        plasmaUniforms.uEnergy.value = speed + heartbeat * 4.5 + pulseBoost * 1.8;
         plasmaUniforms.uCoreColor.value.lerp(new THREE.Color(pal.core), 0.08);
         plasmaUniforms.uGlowColor.value.lerp(new THREE.Color(pal.glow), 0.08);
         goldMat.color.lerp(new THREE.Color(pal.gold), 0.08);
+        goldMat.emissiveIntensity = 0.54 + heartbeat * 1.9 + (cur === "MEMORY_RETRIEVAL" ? 0.28 : 0);
         coreLight.color.lerp(new THREE.Color(pal.core), 0.08);
+        coreLight.intensity = 3.4 + heartbeat * 10.0 + pulseBoost * 2.2;
         haloUniforms.uGlowColor.value.lerp(new THREE.Color(pal.core), 0.08);
-        haloUniforms.uPulse.value = 0.5 + Math.sin(elapsed * 2.2) * 0.35 + pulseBoost * 1.2;
+        haloUniforms.uPulse.value = 0.38 + heartbeat * 4.8 + pulseBoost * 1.4;
 
-        const sweepSpeed = heavyLoad || cur === "MEMORY_RETRIEVAL" ? 1.85 : 0.45;
-        sweepLight.position.x = Math.cos(elapsed * sweepSpeed) * 3.4;
-        sweepLight.position.y = Math.sin(elapsed * sweepSpeed) * 3.4;
+        const sweepSpeed = heavyLoad || cur === "MEMORY_RETRIEVAL" ? 2.1 : 0.52;
+        sweepLight.position.x = Math.cos(elapsed * sweepSpeed) * 3.5;
+        sweepLight.position.y = Math.sin(elapsed * sweepSpeed) * 3.5;
 
-        const breathe = 1 + Math.sin(elapsed * 2.1 * Math.min(speed, 1.8)) * 0.045 + pulseBoost * 0.24;
+        const breathe = 1 + heartbeat + pulseBoost * 0.24;
         coreMesh.scale.setScalar(breathe);
-        coreMesh.rotation.y += dt * 0.35 * speed;
-        haloMesh.scale.setScalar(1 + Math.sin(elapsed * 2.1) * 0.08 + pulseBoost * 0.25);
+        coreMesh.rotation.y += dt * (0.42 + heartbeat * 1.8) * speed;
+        coreMesh.position.x += (targetTiltY * 0.14 - coreMesh.position.x) * 0.08;
+        coreMesh.position.y += (-targetTiltX * 0.14 - coreMesh.position.y) * 0.08;
+        haloMesh.scale.setScalar(1 + heartbeat * 2.1 + pulseBoost * 0.28);
 
-        labyrinthGroup.position.z = Math.sin(elapsed * 1.3) * 0.04;
-        celestialGroup.rotation.z -= dt * 0.11 * speed;
+        // Keep gold labyrinth iconic with living depth parallax & gentle harmonic swing during thinking
+        labyrinthGroup.position.z = 0.09 + Math.sin(elapsed * 1.35) * 0.045;
+        labyrinthGroup.rotation.z = heavyLoad
+          ? Math.sin(elapsed * 1.6) * 0.085
+          : Math.sin(elapsed * 0.55) * 0.018;
+        celestialGroup.rotation.z -= dt * 0.14 * speed;
 
-        root.rotation.x += (targetTiltX + Math.sin(elapsed * 0.7) * 0.04 - root.rotation.x) * 0.06;
-        root.rotation.y += (targetTiltY + Math.cos(elapsed * 0.55) * 0.05 - root.rotation.y) * 0.06;
+        // Live 3D Workflow Execution Progress Ring
+        const targetProgOpacity = cur === "WORKFLOW_EXECUTION" ? 0.78 : 0;
+        progArcMat.opacity += (targetProgOpacity - progArcMat.opacity) * 0.12;
+        if (cur === "WORKFLOW_EXECUTION") {
+          const frac = Math.max(0.08, Math.min(1, progressRef.current / 100));
+          progArcMesh.scale.setScalar(0.99 + heartbeat * 0.35);
+          progArcMesh.rotation.z = -elapsed * 0.35 * (1 - frac * 0.5);
+        }
+
+        root.rotation.x += (targetTiltX + Math.sin(elapsed * 0.7) * 0.04 - root.rotation.x) * 0.08;
+        root.rotation.y += (targetTiltY + Math.cos(elapsed * 0.55) * 0.05 - root.rotation.y) * 0.08;
 
         renderer.render(scene, camera);
       };
@@ -591,6 +628,8 @@ export function OmnisCore({
       cleanupScene = () => {
         window.cancelAnimationFrame(rafId);
         window.removeEventListener("pointermove", onPointerMove);
+        progArcGeo.dispose();
+        progArcMat.dispose();
         coreMat.dispose();
         haloMat.dispose();
         goldMat.dispose();
@@ -627,6 +666,9 @@ export function OmnisCore({
 
   const coreLayers = (
     <>
+      {/* Subtle organic heartbeat pulse ripple radiating behind Hero Core */}
+      {size === "hero" && <span className="omnis-core-heartbeat-ring" aria-hidden="true" />}
+
       {/* Instant-paint SVG Living Core (always frame-0 smooth, active full-time in 2D / Dock / Mini) */}
       <div
         key="svg-layer"

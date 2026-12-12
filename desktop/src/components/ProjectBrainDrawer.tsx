@@ -115,7 +115,16 @@ export function ProjectBrainDrawer() {
   const dependencies = Array.isArray(arch?.dependencies) ? arch.dependencies.map(String).slice(0, 12) : [];
   const entryPoints = Array.isArray(arch?.entry_points) ? arch.entry_points.map(String).slice(0, 4) : [];
   const openTasks = tasks.filter((t) => String(t.status ?? "") !== "completed").slice(0, 5);
-  const projectMemories = memories.slice(0, 4);
+  const meaningfulMemories = memories.filter((m) => {
+    const text = (m.content ?? "").trim();
+    if (!text) return false;
+    return (
+      !text.startsWith("INSUFFICIENT EVIDENCE:")
+      && !text.startsWith("Welcome back. Morning Briefing:")
+      && !text.startsWith("Offline fallback:")
+    );
+  });
+  const projectMemories = meaningfulMemories.slice(0, 5);
   const appRunning = Boolean(liveStatus?.running);
 
   return (
@@ -293,7 +302,7 @@ export function ProjectBrainDrawer() {
             <section className="omnis-brain-section">
               <header>
                 <span>Decisions &amp; Memory</span>
-                <b>{memories.length}</b>
+                <b>{meaningfulMemories.length}</b>
               </header>
               {projectMemories.length > 0 ? (
                 <div style={{ display: "grid", gap: 7 }}>

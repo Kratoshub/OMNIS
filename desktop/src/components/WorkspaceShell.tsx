@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { AnimatePresence, LayoutGroup, motion } from "framer-motion";
-import { api } from "../api/client";
+import { api, health } from "../api/client";
 import { spatialEase } from "../motion";
 import { useAppStore } from "../state/app-store";
 import { CORE_STATE_META, type WorkspaceMode, useCoreStore } from "../state/core-store";
@@ -43,7 +43,12 @@ function DockIcon({ kind }: { kind: string }) {
     case "projects":
       return (
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
-          <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" />
+          <circle cx="12" cy="12" r="2.6" />
+          <circle cx="5.5" cy="6.5" r="1.8" />
+          <circle cx="18.5" cy="6.5" r="1.8" />
+          <circle cx="5.5" cy="17.5" r="1.8" />
+          <circle cx="18.5" cy="17.5" r="1.8" />
+          <path d="M10.1 10.2 6.8 7.7M13.9 10.2l3.3-2.5M10.1 13.8l-3.3 2.5M13.9 13.8l3.3 2.5" />
         </svg>
       );
     case "memory":
@@ -77,14 +82,14 @@ function DockIcon({ kind }: { kind: string }) {
 }
 
 const DOCK_ITEMS = [
-  { to: "/", icon: "home", label: "Home", end: true },
-  { to: "/workspace", icon: "workspace", label: "Chat" },
-  { to: "/workflows", icon: "workflows", label: "Workflows" },
-  { to: "/projects", icon: "projects", label: "Projects" },
-  { to: "/memory", icon: "memory", label: "Memory" },
-  { to: "/models", icon: "models", label: "Models" },
-  { to: "/activity", icon: "activity", label: "Activity" },
-  { to: "/settings", icon: "settings", label: "Settings" },
+  { to: "/", icon: "home", label: "Home", title: "Home — Living Core Hub", end: true },
+  { to: "/workspace", icon: "workspace", label: "Chat", title: "Universal AI Workspace" },
+  { to: "/workflows", icon: "workflows", label: "Studio", title: "Workflow Studio — 9-Stage Build" },
+  { to: "/projects", icon: "projects", label: "Brain", title: "Project Brain — Architecture & Workspaces" },
+  { to: "/memory", icon: "memory", label: "Memory", title: "Second Brain — Long-Term Memory" },
+  { to: "/models", icon: "models", label: "Models", title: "Model Manager — Local & Hybrid AI" },
+  { to: "/activity", icon: "activity", label: "Activity", title: "Activity & Approval Gates" },
+  { to: "/settings", icon: "settings", label: "Settings", title: "Environment Settings" },
 ] as const;
 
 export function WorkspaceShell({ children }: { children: ReactNode }) {
@@ -138,9 +143,33 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
     }
   }, [busy, error, approvals.length]);
 
-  // Global Workspace Mode shortcuts (Ctrl+1/2/3)
+  // Global shortcuts: Ctrl+1/2/3 workspace modes, Esc dismisses popovers/drawers, '/' focuses composer
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (useCoreStore.getState().coreInspectorOpen) {
+          useCoreStore.getState().toggleCoreInspector(false);
+        } else if (useCoreStore.getState().projectBrainOpen) {
+          useCoreStore.getState().toggleProjectBrain(false);
+        }
+        return;
+      }
+      if (
+        e.key === "/"
+        && !e.ctrlKey
+        && !e.metaKey
+        && !e.altKey
+        && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || (e.target as HTMLElement | null)?.isContentEditable)
+      ) {
+        const composer = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+          'input[aria-label="Universal command to OMNIS"], textarea[aria-label="Message to OMNIS"]',
+        );
+        if (composer) {
+          e.preventDefault();
+          composer.focus();
+        }
+        return;
+      }
       if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
       if (e.key === "1") { e.preventDefault(); setWorkspaceMode("focus"); }
       if (e.key === "2") { e.preventDefault(); setWorkspaceMode("builder"); }
@@ -150,22 +179,29 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [setWorkspaceMode]);
 
-  // Hydrate real live telemetry from backend (zero hardcoded fake numbers!)
+  // Hydrate real live telemetry from backend (zero hardcoded fake numbers; true /health ping latency!)
   useEffect(() => {
     let active = true;
     const syncTelemetry = async () => {
-      const t0 = performance.now();
       try {
-        const [profileRes, hybridRes, notifRes, onboardRes] = await Promise.allSettled([
+        // Measure uncontested local /health round-trip before heavier Ollama/system endpoints
+        const pingStart = performance.now();
+        const healthOk = await health().catch(() => false);
+        const measuredLatency = healthOk ? Math.max(1, Math.round(performance.now() - pingStart)) : null;
+
+        const [profileRes, hybridRes, notifRes, onboardRes, wfRes] = await Promise.allSettled([
           api.systemProfile?.(),
           api.hybridStatus?.(),
           api.notificationHub?.(),
           api.onboardingStatus?.(),
+          api.autonomousWorkflows?.(8),
         ]);
         if (!active) return;
-        const latencyMs = Math.max(1, Math.round(performance.now() - t0));
 
-        const patch: Partial<typeof telemetry> = { latencyMs };
+        const patch: Partial<typeof telemetry> = {};
+        if (measuredLatency !== null) {
+          patch.latencyMs = measuredLatency;
+        }
         if (profileRes.status === "fulfilled" && profileRes.value && typeof profileRes.value === "object") {
           const prof = profileRes.value as Record<string, unknown>;
           const ollama = (prof.ollama ?? {}) as Record<string, unknown>;
@@ -191,6 +227,12 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
         }
         if (onboardRes.status === "fulfilled" && onboardRes.value?.owner_profile?.display_name) {
           patch.ownerName = onboardRes.value.owner_profile.display_name;
+        }
+        if (wfRes.status === "fulfilled" && Array.isArray(wfRes.value)) {
+          const activeStates = new Set(["RUNNING", "PLANNING", "GENERATING", "VERIFYING", "REPAIRING", "IN_PROGRESS"]);
+          patch.runningWorkflows = wfRes.value.filter((w) =>
+            activeStates.has(String((w as Record<string, unknown>).state ?? "").toUpperCase()),
+          ).length;
         }
         patchTelemetry(patch);
 
@@ -220,6 +262,9 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
 
   const meta = CORE_STATE_META[coreState];
   const badgeCount = unreadCount + approvals.length;
+  const hasDesktopWindowControls =
+    typeof window !== "undefined" && typeof window.omnisDesktop?.windowControl === "function";
+  const shortModel = telemetry.activeModel ? telemetry.activeModel.split(":")[0] : "";
 
   return (
     <LayoutGroup>
@@ -227,6 +272,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
         <div className="omnis-ambient-aura" aria-hidden="true" />
         <div className="omnis-refraction-orb" aria-hidden="true" />
         <div className="omnis-ambient-backdrop" aria-hidden="true" />
+        <div className="omnis-grain-overlay" aria-hidden="true" />
 
         {/* Signature Gold-Cyan Horizon Light Sweep on Page Transitions */}
         <AnimatePresence mode="wait">
@@ -239,19 +285,17 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           />
         </AnimatePresence>
 
-        {/* Top Hairline Telemetry Bar */}
+        {/* Quiet Draggable Frameless Hairline Top Bar */}
         <header className="omnis-topbar" aria-label="OMNIS System Status">
           <div className="omnis-topbar-left">
-            <span className="omnis-brand-tag">OMNIS v2.0</span>
-            <span className="omnis-topbar-sep">·</span>
-            <span>Personal Intelligence Environment</span>
+            <span className="omnis-brand-tag">OMNIS</span>
             <span className="omnis-topbar-sep">·</span>
             <button
               type="button"
               className="omnis-topbar-action-btn"
               onClick={() => toggleCommandPalette(true)}
             >
-              <kbd>Ctrl K</kbd> Actions
+              <kbd>Ctrl K</kbd> Command
             </button>
           </div>
 
@@ -270,23 +314,25 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
               ))}
             </div>
 
-            <span className="omnis-telemetry-item" title="Local / Online execution mode">
-              MODE:
-              <strong className="cyan">{telemetry.connectivityMode.toUpperCase()}</strong>
-            </span>
-
-            <span className="omnis-telemetry-item">
-              OLLAMA:
-              <strong className={telemetry.ollamaReachable ? "ok" : "warn"}>
-                {telemetry.ollamaReachable ? "ACTIVE" : "OFFLINE"}
-              </strong>
-            </span>
-
-            {telemetry.latencyMs !== null && (
-              <span className="omnis-telemetry-item">
-                LATENCY: <strong>{telemetry.latencyMs}ms</strong>
+            {/* Single Calm Unified Engine Status Pill (opens Core Inspector) */}
+            <button
+              type="button"
+              className="omnis-topbar-status-pill"
+              onClick={() => toggleCoreInspector()}
+              title="Inspect local AI engine, memory & health"
+            >
+              <span className={`live-dot ${telemetry.ollamaReachable ? "emerald" : connected ? "amber" : "crimson"}`} />
+              <span className="mono">
+                {telemetry.ollamaReachable
+                  ? shortModel || "Ollama"
+                  : connected
+                    ? "Local"
+                    : "Offline"}
               </span>
-            )}
+              {telemetry.latencyMs !== null && (
+                <span className="omnis-topbar-ping mono">{telemetry.latencyMs}ms</span>
+              )}
+            </button>
 
             <button
               type="button"
@@ -302,9 +348,39 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
               className="omnis-topbar-action-btn"
               onClick={toggleTheme}
               aria-label={`Switch to ${theme === "obsidian" ? "Alabaster Light" : "Obsidian Dark"} mode`}
+              title={`Switch to ${theme === "obsidian" ? "Alabaster Light" : "Obsidian Dark"} mode`}
             >
-              {theme === "obsidian" ? "☀ Alabaster" : "☾ Obsidian"}
+              {theme === "obsidian" ? "☀" : "☾"}
             </button>
+
+            {hasDesktopWindowControls && (
+              <div className="omnis-window-controls" role="group" aria-label="Window controls">
+                <button
+                  type="button"
+                  className="omnis-win-btn"
+                  aria-label="Minimize window"
+                  onClick={() => void window.omnisDesktop?.windowControl?.("minimize")}
+                >
+                  ─
+                </button>
+                <button
+                  type="button"
+                  className="omnis-win-btn"
+                  aria-label="Maximize window"
+                  onClick={() => void window.omnisDesktop?.windowControl?.("maximize")}
+                >
+                  □
+                </button>
+                <button
+                  type="button"
+                  className="omnis-win-btn close"
+                  aria-label="Close window"
+                  onClick={() => void window.omnisDesktop?.windowControl?.("close")}
+                >
+                  ×
+                </button>
+              </div>
+            )}
           </div>
         </header>
 
@@ -327,7 +403,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                     to={item.to}
                     end={"end" in item ? item.end : false}
                     className={({ isActive }) => `omnis-dock-item ${isActive ? "active" : ""}`}
-                    title={item.label}
+                    title={item.title}
                   >
                     <DockIcon kind={item.icon} />
                     <span>{item.label}</span>

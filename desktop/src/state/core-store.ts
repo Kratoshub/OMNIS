@@ -124,6 +124,7 @@ export interface RuntimeTelemetry {
   connectivityMode: ConnectivityMode;
   onlineProviderName: string;
   runnerActive: boolean;
+  runningWorkflows: number;
 }
 
 interface CoreStoreState {
@@ -188,6 +189,7 @@ export const useCoreStore = create<CoreStoreState>((set, get) => ({
     connectivityMode: "local",
     onlineProviderName: "",
     runnerActive: false,
+    runningWorkflows: 0,
   },
   latestActivity: null,
 

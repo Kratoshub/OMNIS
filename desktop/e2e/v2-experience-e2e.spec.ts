@@ -93,7 +93,7 @@ test.describe("OMNIS v2 Obsidian Glass — Full Live E2E & Visual Audit", () => 
     await page.getByRole("button", { name: "Focus" }).click();
 
     // 6. Navigate to Workflow Studio -> verify Luminous Gold 9-Stage Timeline Beam & Blueprints
-    await page.getByRole("link", { name: "Workflows" }).click();
+    await page.getByRole("link", { name: "Studio", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Workflow Studio" })).toBeVisible();
     const beamStages = page.locator(".omnis-beam-stage");
     await expect(beamStages).toHaveCount(9);
@@ -109,9 +109,11 @@ test.describe("OMNIS v2 Obsidian Glass — Full Live E2E & Visual Audit", () => 
     await page.screenshot({ path: join(SHOTS_DIR, "05-project-brain-drawer.png") });
     await page.getByRole("button", { name: "Close Project Brain" }).click();
 
-    // 8. Navigate to Projects, Memory (create & verify real SQLite memory), Models, Activity, Settings
-    await page.getByRole("link", { name: "Projects" }).click();
-    await expect(page.getByRole("heading", { name: /Repositories & Architecture/i })).toBeVisible();
+    // 8. Navigate to Project Brain (first-class destination), Memory, Models, Activity, Settings
+    await page.getByRole("link", { name: "Brain", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Project Brain" })).toBeVisible();
+    await page.waitForTimeout(350);
+    await page.screenshot({ path: join(SHOTS_DIR, "10-project-brain-page.png") });
 
     await page.getByRole("link", { name: "Memory" }).click();
     await expect(page.getByRole("heading", { name: "Memory Bank" })).toBeVisible();

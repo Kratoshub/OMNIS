@@ -7,6 +7,18 @@ import { useCoreStore } from "../state/core-store";
 import { OmnisCore } from "../components/OmnisCore";
 import { timeOfDayGreeting } from "../components/WorkspaceShell";
 
+function formatOwnerName(raw: string): string {
+  const clean = raw.trim();
+  if (!clean) return "";
+  // Soften ALL-CAPS saved profiles ("SIVA" -> "Siva") while keeping intentional mixed casing
+  if (clean === clean.toUpperCase() && /[A-Z]/.test(clean)) {
+    return clean
+      .toLowerCase()
+      .replace(/\b\w/g, (ch) => ch.toUpperCase());
+  }
+  return clean;
+}
+
 export function HomePage() {
   const navigate = useNavigate();
   const [prompt, setPrompt] = useState("");
@@ -27,8 +39,13 @@ export function HomePage() {
 
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? projects[0] ?? null;
   const openTasks = tasks.filter((t) => String(t.status ?? "") !== "completed");
-  const ownerDisplay = telemetry.ownerName?.trim();
+  const ownerDisplay = formatOwnerName(telemetry.ownerName ?? "");
   const baseGreeting = timeOfDayGreeting();
+  const modelLabel = telemetry.activeModel
+    ? telemetry.activeModel.split(":")[0].replace(/^llama/i, "Llama ").replace(/^qwen/i, "Qwen ")
+    : telemetry.ollamaReachable
+      ? "Local AI"
+      : "Offline";
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -37,7 +54,7 @@ export function HomePage() {
       navigate("/workspace");
       return;
     }
-    navigate(`/workspace?ask=${encodeURIComponent(q)}`);
+    navigate(`/workspace?ask=${encodeURIComponent(q)}&send=1`);
   };
 
   return (
@@ -61,35 +78,35 @@ export function HomePage() {
           {ownerDisplay ? `, ${ownerDisplay}.` : "."}
         </motion.h1>
 
-        {/* Single Compact Real-Time Engine Telemetry Pill (100% Live Data) */}
+        {/* Subtle Live Project Intelligence Summary (100% Real Runtime State) */}
         <motion.div
-          className="omnis-home-telemetry-pill"
+          className="omnis-home-intel-strip"
           initial={{ opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.06, duration: 0.36, ease: spatialEase }}
         >
           <span className={`live-dot ${telemetry.ollamaReachable ? "emerald" : connected ? "amber" : "crimson"}`} />
           <span>
-            {telemetry.connectivityMode === "local" ? "Local Engine:" : "Hybrid Engine:"}{" "}
-            <strong className="mono">
-              {telemetry.activeModel || (telemetry.ollamaReachable ? "Ollama Active" : "Offline Scaffold")}
-            </strong>
+            <strong>{projects.length}</strong> {projects.length === 1 ? "Active Project" : "Active Projects"}
           </span>
-          {telemetry.latencyMs !== null && (
-            <>
-              <span>·</span>
-              <span className="mono">{telemetry.latencyMs}ms</span>
-            </>
-          )}
-          {telemetry.ramGb !== null && (
-            <>
-              <span>·</span>
-              <span className="mono">{telemetry.ramGb} GB RAM</span>
-            </>
-          )}
-          <span>·</span>
+          <span className="omnis-intel-sep">·</span>
           <span>
-            {memories.length} {memories.length === 1 ? "Memory" : "Memories"}
+            {telemetry.runningWorkflows > 0 ? (
+              <>
+                <strong style={{ color: "var(--cyan)" }}>{telemetry.runningWorkflows}</strong>{" "}
+                {telemetry.runningWorkflows === 1 ? "Workflow Running" : "Workflows Running"}
+              </>
+            ) : (
+              <span>Studio Ready</span>
+            )}
+          </span>
+          <span className="omnis-intel-sep">·</span>
+          <span>
+            <strong>{memories.length}</strong> Memory {memories.length === 1 ? "Node" : "Nodes"}
+          </span>
+          <span className="omnis-intel-sep">·</span>
+          <span>
+            <strong>{modelLabel}</strong> {telemetry.ollamaReachable ? "Installed" : ""}
           </span>
         </motion.div>
 

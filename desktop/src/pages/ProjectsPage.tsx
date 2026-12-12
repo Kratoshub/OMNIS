@@ -134,8 +134,8 @@ export function ProjectsPage() {
     <div className="omnis-page-container">
       <header className="omnis-page-header">
         <div>
-          <p className="eyebrow">PROJECT INTELLIGENCE CENTER</p>
-          <h1>Repositories &amp; Architecture</h1>
+          <p className="eyebrow">FIRST-CLASS PROJECT INTELLIGENCE · WORKSPACES &amp; ARCHITECTURE</p>
+          <h1>Project Brain</h1>
         </div>
         <span className="badge badge-gold">{projects.length} Registered Workspaces</span>
       </header>

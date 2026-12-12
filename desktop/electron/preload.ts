@@ -37,4 +37,6 @@ contextBridge.exposeInMainWorld("omnisDesktop", {
   },
   triggerWakeupDigest: (userId?: string, force = true) =>
     ipcRenderer.invoke("omnis:trigger-wakeup-digest", { userId, force }),
+  windowControl: (action: "minimize" | "maximize" | "close" | "isMaximized") =>
+    ipcRenderer.invoke("omnis:window-control", action),
 });

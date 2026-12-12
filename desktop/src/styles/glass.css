@@ -102,8 +102,22 @@ kbd {
     linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
     linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
   background-size: 56px 56px;
-  mask-image: radial-gradient(ellipse 75% 75% at 50% 44%, #000 35%, transparent 92%);
-  -webkit-mask-image: radial-gradient(ellipse 75% 75% at 50% 44%, #000 35%, transparent 92%);
+  mask-image: radial-gradient(ellipse 64% 64% at 50% 42%, #000 18%, transparent 82%);
+  -webkit-mask-image: radial-gradient(ellipse 64% 64% at 50% 42%, #000 18%, transparent 82%);
+}
+
+/* Ultra-fine anti-banding obsidian film grain for luxury display depth */
+.omnis-grain-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  opacity: 0.028;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+[data-theme="alabaster"] .omnis-grain-overlay {
+  opacity: 0.018;
 }
 
 .omnis-ambient-aura {
@@ -270,6 +284,7 @@ kbd {
   color: var(--gold-bright);
 }
 
+/* Gold-as-Jewelry primary action: smoked obsidian-gold liquid glass with specular champagne edge */
 .btn-gold {
   display: inline-flex;
   align-items: center;
@@ -277,19 +292,41 @@ kbd {
   gap: 7px;
   padding: 9px 16px;
   border-radius: var(--radius-sm);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: linear-gradient(135deg, var(--gold-bright), var(--gold));
-  color: #07080a;
+  border: 1px solid var(--border-gold-strong);
+  background: linear-gradient(155deg, rgba(236, 210, 137, 0.2), rgba(184, 146, 58, 0.1));
+  backdrop-filter: var(--glass-blur);
+  color: var(--gold-bright);
   font-size: 12.5px;
-  font-weight: 650;
+  font-weight: 600;
+  letter-spacing: 0.01em;
   text-decoration: none;
-  box-shadow: 0 8px 24px var(--gold-glow);
-  transition: transform 160ms var(--ease-spatial), box-shadow 160ms var(--ease-spatial);
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.35),
+    0 0 18px rgba(216, 184, 99, 0.12),
+    inset 0 1px 0 rgba(255, 241, 198, 0.34);
+  transition: transform 160ms var(--ease-spatial), box-shadow 180ms var(--ease-spatial), background 180ms var(--ease-spatial), color 160ms var(--ease-spatial);
 }
 
 .btn-gold:hover:not(:disabled) {
   transform: translateY(-1px);
-  box-shadow: 0 12px 30px var(--gold-glow);
+  background: linear-gradient(145deg, rgba(236, 210, 137, 0.32), rgba(216, 184, 99, 0.18));
+  color: #fff5d6;
+  box-shadow:
+    0 12px 28px rgba(0, 0, 0, 0.42),
+    0 0 26px rgba(236, 210, 137, 0.24),
+    inset 0 1px 0 rgba(255, 245, 210, 0.55);
+}
+
+[data-theme="alabaster"] .btn-gold {
+  background: linear-gradient(155deg, rgba(184, 140, 43, 0.16), rgba(156, 117, 30, 0.08));
+  color: #7c5b10;
+  border-color: rgba(156, 117, 30, 0.45);
+  box-shadow: 0 4px 14px rgba(156, 117, 30, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
+[data-theme="alabaster"] .btn-gold:hover:not(:disabled) {
+  background: linear-gradient(145deg, rgba(184, 140, 43, 0.26), rgba(156, 117, 30, 0.14));
+  color: #5a4109;
 }
 
 .btn-glass {
@@ -458,13 +495,82 @@ kbd {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 0 18px;
-  background: var(--glass-bg-strong);
+  padding: 0 14px 0 18px;
+  background: rgba(6, 8, 13, 0.72);
   backdrop-filter: var(--glass-blur);
   -webkit-backdrop-filter: var(--glass-blur);
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
   font-size: 11px;
   color: var(--text-secondary);
+  -webkit-app-region: drag;
+  user-select: none;
+}
+
+[data-theme="alabaster"] .omnis-topbar {
+  background: rgba(250, 248, 242, 0.82);
+  border-bottom-color: rgba(15, 23, 36, 0.08);
+}
+
+.omnis-topbar button,
+.omnis-topbar a,
+.omnis-topbar input {
+  -webkit-app-region: no-drag;
+}
+
+.omnis-topbar-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.025);
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  transition: all 160ms var(--ease-spatial);
+}
+
+.omnis-topbar-status-pill:hover {
+  border-color: var(--border-cyan);
+  color: var(--text-primary);
+  background: var(--glass-bg-hover);
+}
+
+.omnis-topbar-ping {
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+.omnis-window-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 4px;
+  padding-left: 8px;
+  border-left: 1px solid var(--border);
+}
+
+.omnis-win-btn {
+  width: 28px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  display: inline-grid;
+  place-items: center;
+  transition: background 140ms var(--ease-spatial), color 140ms var(--ease-spatial);
+}
+
+.omnis-win-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-primary);
+}
+
+.omnis-win-btn.close:hover {
+  background: rgba(239, 68, 68, 0.85);
+  color: #ffffff;
 }
 
 .omnis-topbar-left,
@@ -582,32 +688,47 @@ kbd {
 .omnis-dock-wrap {
   position: relative;
   z-index: 30;
-  width: 92px;
-  flex: 0 0 92px;
+  width: 98px;
+  flex: 0 0 98px;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 14px 0 14px 14px;
+  padding: 16px 0 16px 20px;
   pointer-events: none;
 }
 
 .omnis-dock {
   pointer-events: auto;
-  width: 68px;
-  max-height: calc(100vh - 82px);
-  padding: 10px 7px;
+  width: 64px;
+  max-height: calc(100vh - 86px);
+  padding: 10px 6px;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 6px;
-  border-radius: 22px;
-  background: var(--glass-bg);
+  border-radius: 24px;
+  background: linear-gradient(175deg, rgba(16, 21, 31, 0.72), rgba(8, 11, 16, 0.62));
   backdrop-filter: var(--glass-blur-heavy);
   -webkit-backdrop-filter: var(--glass-blur-heavy);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-lg), inset 0 1px 0 rgba(236, 210, 137, 0.22);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow:
+    0 26px 68px rgba(0, 0, 0, 0.78),
+    0 0 34px rgba(56, 232, 255, 0.055),
+    inset 0 1px 0 rgba(236, 210, 137, 0.3),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.04);
   overflow-y: auto;
   scrollbar-width: none;
+  transition: transform 240ms var(--ease-spatial), border-color 240ms var(--ease-spatial);
+}
+
+.omnis-dock:hover {
+  border-color: rgba(236, 210, 137, 0.24);
+}
+
+[data-theme="alabaster"] .omnis-dock {
+  background: linear-gradient(175deg, rgba(255, 255, 255, 0.88), rgba(246, 243, 236, 0.78));
+  border-color: rgba(15, 23, 36, 0.1);
+  box-shadow: 0 22px 54px rgba(15, 23, 36, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.96);
 }
 
 .omnis-dock::-webkit-scrollbar {
@@ -740,8 +861,47 @@ kbd {
 }
 
 .omnis-core-btn.hero {
-  width: 268px;
-  height: 268px;
+  width: 284px;
+  height: 284px;
+  transition: transform 260ms var(--ease-spatial), filter 260ms var(--ease-spatial);
+}
+
+.omnis-core-btn.hero:hover {
+  transform: scale(1.022);
+  filter: drop-shadow(0 0 28px rgba(56, 232, 255, 0.18));
+}
+
+.omnis-core-heartbeat-ring {
+  position: absolute;
+  inset: 22px;
+  border-radius: 50%;
+  border: 1px solid rgba(56, 232, 255, 0.22);
+  box-shadow: 0 0 36px rgba(56, 232, 255, 0.1);
+  pointer-events: none;
+  animation: omnis-heartbeat-echo 4.2s var(--ease-spatial) infinite;
+}
+
+[data-core-state="MEMORY_RETRIEVAL"] .omnis-core-heartbeat-ring,
+[data-core-state="AWAITING_APPROVAL"] .omnis-core-heartbeat-ring {
+  border-color: rgba(236, 210, 137, 0.34);
+  box-shadow: 0 0 36px rgba(236, 210, 137, 0.16);
+}
+
+[data-core-state="SUCCESS"] .omnis-core-heartbeat-ring {
+  border-color: rgba(34, 197, 94, 0.36);
+}
+
+[data-core-state="AI_THINKING"] .omnis-core-heartbeat-ring,
+[data-core-state="STREAMING_RESPONSE"] .omnis-core-heartbeat-ring {
+  animation-duration: 1.9s;
+}
+
+@keyframes omnis-heartbeat-echo {
+  0% { transform: scale(0.86); opacity: 0; }
+  18% { transform: scale(0.98); opacity: 0.42; }
+  34% { transform: scale(1.04); opacity: 0.14; }
+  48% { transform: scale(1.09); opacity: 0.32; }
+  100% { transform: scale(1.24); opacity: 0; }
 }
 
 .omnis-core-btn.dock {
@@ -887,32 +1047,32 @@ kbd {
 }
 
 .omnis-home-greeting {
-  margin: 10px 0 10px;
-  font-size: 36px;
-  font-weight: 560;
-  letter-spacing: -0.03em;
+  margin: 8px 0 8px;
+  font-size: 26px;
+  font-weight: 430;
+  letter-spacing: -0.025em;
   color: var(--text-primary);
 }
 
-.omnis-home-telemetry-pill {
+.omnis-home-intel-strip {
   display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
   justify-content: center;
   gap: 8px;
-  padding: 6px 14px;
+  padding: 4px 12px;
   margin-bottom: 22px;
-  border-radius: var(--radius-pill);
-  background: var(--glass-bg);
-  backdrop-filter: var(--glass-blur);
-  border: 1px solid var(--border);
-  font-size: 11.5px;
-  color: var(--text-secondary);
+  font-size: 12px;
+  color: var(--text-muted);
 }
 
-.omnis-home-telemetry-pill strong {
-  color: var(--text-primary);
-  font-weight: 600;
+.omnis-home-intel-strip strong {
+  color: var(--text-secondary);
+  font-weight: 560;
+}
+
+.omnis-intel-sep {
+  opacity: 0.38;
 }
 
 /* Universal Smoked-Glass Command Composer */
@@ -1280,6 +1440,7 @@ kbd {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  background: transparent;
 }
 
 .omnis-chat-header {
@@ -1287,8 +1448,8 @@ kbd {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 18px;
-  border-bottom: 1px solid var(--border);
+  padding: 10px 20px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
 }
 
 .omnis-chat-stream {
@@ -1352,8 +1513,7 @@ kbd {
 }
 
 .omnis-chat-composer-wrap {
-  padding: 12px 20px 16px;
-  border-top: 1px solid var(--border);
+  padding: 10px 24px 18px;
 }
 
 .omnis-chat-composer-inner {
@@ -2086,7 +2246,9 @@ kbd {
 
 @media (prefers-reduced-motion: reduce) {
   .omnis-core-celestial,
-  .omnis-core-plasma-layer {
+  .omnis-core-plasma-layer,
+  .omnis-core-plasma-arcs,
+  .omnis-core-heartbeat-ring {
     animation: none !important;
   }
 }
