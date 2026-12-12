@@ -37,7 +37,16 @@ def _is_port_in_use_error(exc: BaseException) -> bool:
 
 
 def run(port: int, host: str = "127.0.0.1") -> None:
+    from pathlib import Path
+
     import uvicorn
+
+    if not getattr(sys, "frozen", False):
+        repo_root = str(Path(__file__).resolve().parent.parent)
+        if sys.path[:1] != [repo_root]:
+            if repo_root in sys.path:
+                sys.path.remove(repo_root)
+            sys.path.insert(0, repo_root)
 
     print(f"[omnis-backend] starting on http://{host}:{port}", flush=True)
     config = uvicorn.Config(
@@ -50,6 +59,9 @@ def run(port: int, host: str = "127.0.0.1") -> None:
     try:
         with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
             runner.run(server.serve())
+    except KeyboardInterrupt:
+        print("[omnis-backend] stopped cleanly.", flush=True)
+        return
     except SystemExit as exc:
         if exc.code not in (0, None):
             sys.stderr.write(f"[omnis-backend] server exited with code {exc.code}\n")

@@ -80,7 +80,11 @@ def _publish_approval_changes(
     user_id: str,
     before: dict[tuple[str, str], str],
 ) -> None:
-    after = _approval_snapshot(request, user_id)
+    try:
+        after = _approval_snapshot(request, user_id)
+    except RuntimeError:
+        # Ignore generator teardown races after FastAPI lifespan has closed SQLite on shutdown.
+        return
     added = [
         {"kind": kind, "id": item_id, "state": state}
         for (kind, item_id), state in after.items()
