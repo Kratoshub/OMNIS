@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, getApiBaseUrl, type Json } from "../api/client";
+import { ProjectConstellation } from "../components/ProjectConstellation";
 import { useAppStore } from "../state/app-store";
 import { useCoreStore } from "../state/core-store";
 
@@ -8,6 +9,7 @@ export function ProjectsPage() {
   const navigate = useNavigate();
   const {
     projects,
+    memories,
     activeProjectId,
     setActiveProject,
     addProjectToState,
@@ -252,27 +254,62 @@ export function ProjectsPage() {
                 </div>
               </div>
 
-              {/* Interactive Knowledge Graph Preview */}
+              {/* Interactive Luminous Project Brain Constellation */}
               <div className="omnis-brain-section">
                 <header>
-                  <span>Architecture Knowledge Graph</span>
-                  <b>{nodes.length} nodes</b>
+                  <span>Project Brain Neural Constellation</span>
+                  <b>{nodes.length} indexed nodes</b>
                 </header>
-                {nodes.length > 0 ? (
-                  <div className="omnis-chip-row">
-                    {nodes.map((n, i) => (
-                      <span key={String(n.id ?? i)} className="omnis-chip">
-                        <strong style={{ color: "var(--gold-bright)" }}>{String(n.type ?? "node")}</strong>:{" "}
-                        {String(n.label ?? n.id ?? "")}
-                      </span>
+                <ProjectConstellation
+                  projectName={activeProject.name ?? "Workspace"}
+                  graph={graph}
+                  architecture={arch}
+                  memoryCount={memories.length}
+                />
+              </div>
+
+              {/* Frosted Glass Workspace Gallery Wall */}
+              {projects.length > 0 && (
+                <div>
+                  <p className="eyebrow" style={{ marginBottom: 10 }}>GENERATED &amp; REGISTERED WORKSPACE GALLERY</p>
+                  <div className="omnis-gallery-grid">
+                    {projects.slice(0, 6).map((proj) => (
+                      <div key={proj.id} className="omnis-app-tile">
+                        <div className="omnis-app-tile-preview">
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                            <span className="live-dot cyan" />
+                            <span className="mono" style={{ fontSize: 9.5, color: "var(--gold-bright)" }}>
+                              {proj.id === selectedId ? "ACTIVE" : "LOCAL"}
+                            </span>
+                          </div>
+                          <strong style={{ fontSize: 13 }}>{proj.name}</strong>
+                        </div>
+                        <div style={{ display: "flex", gap: 6 }}>
+                          <button
+                            type="button"
+                            className="btn-glass"
+                            style={{ flex: 1, padding: "5px 8px", fontSize: 11 }}
+                            onClick={() => setActiveProject(proj.id)}
+                          >
+                            Inspect
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-gold"
+                            style={{ flex: 1, padding: "5px 8px", fontSize: 11 }}
+                            onClick={() => {
+                              setActiveProject(proj.id);
+                              navigate("/workspace");
+                            }}
+                          >
+                            Open
+                          </button>
+                        </div>
+                      </div>
                     ))}
                   </div>
-                ) : (
-                  <p className="muted" style={{ margin: 0 }}>
-                    Click Analyze Architecture to generate the live dependency &amp; symbol map.
-                  </p>
-                )}
-              </div>
+                </div>
+              )}
             </div>
           )}
         </section>

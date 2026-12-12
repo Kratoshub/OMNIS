@@ -68,12 +68,17 @@ test.describe("OMNIS v2 Obsidian Glass — Full Live E2E & Visual Audit", () => 
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("omnis-command-palette")).toBeHidden();
 
-    // 5. Navigate to AI Workspace -> verify Shared-Element Core Morph into Dock!
+    // 5. Navigate to AI Workspace -> verify Shared-Element Core Morph & Builder Mode Multi-Pane Deck!
     await page.getByRole("link", { name: "Chat" }).click();
     await expect(page.getByText("Universal AI Workspace")).toBeVisible();
     await expect(page.getByTestId("omnis-core-dock")).toBeVisible();
+    await page.getByRole("button", { name: "Builder" }).click();
+    await expect(page.getByTestId("builder-mode-deck")).toBeVisible();
+    await expect(page.getByTestId("project-constellation")).toBeVisible();
+    await page.getByRole("button", { name: "Close Project Brain" }).click();
     await page.waitForTimeout(450);
     await page.screenshot({ path: join(SHOTS_DIR, "03-workspace-chat.png") });
+    await page.getByRole("button", { name: "Focus" }).click();
 
     // 6. Navigate to Workflow Studio -> verify Luminous Gold 9-Stage Timeline Beam & Blueprints
     await page.getByRole("link", { name: "Workflows" }).click();

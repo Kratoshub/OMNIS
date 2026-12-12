@@ -118,7 +118,16 @@ export function ModelManagerPage() {
   const ollama = (profile?.ollama ?? {}) as Record<string, unknown>;
   const tiers = (profile?.tiers ?? {}) as Record<string, Record<string, unknown>>;
   const recommended = String(profile?.recommended_tier ?? "standard");
-  const installed = Array.isArray(ollama.installed_models) ? ollama.installed_models.map(String) : [];
+  const installed = Array.isArray(ollama.installed_models)
+    ? ollama.installed_models.map(String)
+    : Array.isArray(ollama.models)
+      ? ollama.models.map(String)
+      : [];
+  const hasAnyInstalledModel =
+    installed.length > 0
+    || Object.values(tiers).some(
+      (t) => Array.isArray(t.models) && Array.isArray(t.missing) && t.models.length > t.missing.length,
+    );
 
   return (
     <div className="omnis-page-container">
@@ -136,6 +145,30 @@ export function ModelManagerPage() {
           </span>
         </div>
       </header>
+
+      {/* 5-Step Luminous Setup Rail (Install -> Launch -> Hardware Detection -> Model Recommendation -> Ready) */}
+      <section className="glass-panel omnis-setup-rail" aria-label="Setup readiness steps">
+        {[
+          { num: "01", label: "Install", status: "done" },
+          { num: "02", label: "Launch", status: "done" },
+          { num: "03", label: "Hardware Scan", status: hw.ram_gb ? "done" : "active" },
+          {
+            num: "04",
+            label: "Model Tier",
+            status: hasAnyInstalledModel ? "done" : hw.ram_gb ? "active" : "pending",
+          },
+          {
+            num: "05",
+            label: "Ready",
+            status: ollama.reachable && hasAnyInstalledModel ? "done" : "active",
+          },
+        ].map((step) => (
+          <div key={step.num} className={`omnis-setup-step ${step.status}`}>
+            <small>{step.num}</small>
+            <strong>{step.label}</strong>
+          </div>
+        ))}
+      </section>
 
       {/* Hardware Telemetry Strip */}
       <div className="omnis-grid-4" style={{ marginBottom: 18 }}>

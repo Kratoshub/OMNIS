@@ -97,22 +97,28 @@ export function StartupExperience({ forceMode, onComplete }: StartupExperiencePr
           ) : (
             <motion.div
               className="omnis-micro-boot"
-              initial={{ opacity: 0, scale: 0.88 }}
+              initial={{ opacity: 0, scale: 0.86 }}
               animate={{ opacity: 1, scale: 1 }}
-              transition={{ duration: 0.55, ease: spatialEase }}
+              transition={{ duration: 0.6, ease: spatialEase }}
             >
+              <motion.div
+                className="omnis-boot-flare"
+                initial={{ opacity: 0, scale: 0.4 }}
+                animate={{ opacity: [0, 0.95, 0.4], scale: [0.4, 1.15, 1] }}
+                transition={{ duration: 1.1, ease: spatialEase }}
+              />
               <OmnisCore size="boot" stateOverride="AI_THINKING" ariaLabel="OMNIS activating" />
               <motion.h2
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.18, duration: 0.45, ease: spatialEase }}
+                initial={{ opacity: 0, y: 10, letterSpacing: "0.48em" }}
+                animate={{ opacity: 1, y: 0, letterSpacing: "0.36em" }}
+                transition={{ delay: 0.2, duration: 0.5, ease: spatialEase }}
               >
                 OMNIS
               </motion.h2>
               <motion.p
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
-                transition={{ delay: 0.34, duration: 0.4 }}
+                transition={{ delay: 0.36, duration: 0.45 }}
               >
                 Personal Intelligence Environment
               </motion.p>

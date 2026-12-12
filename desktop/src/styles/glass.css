@@ -1832,6 +1832,173 @@ kbd {
 }
 
 /* ==========================================================================
+   PROJECT BRAIN NEURAL CONSTELLATION + 5-STEP SETUP RAIL + BUILDER DECK
+   ========================================================================== */
+.omnis-constellation-wrap {
+  position: relative;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: radial-gradient(circle at 50% 50%, rgba(56, 232, 255, 0.06), rgba(5, 7, 11, 0.45));
+  padding: 10px 10px 8px;
+}
+
+[data-theme="alabaster"] .omnis-constellation-wrap {
+  background: radial-gradient(circle at 50% 50%, rgba(8, 137, 163, 0.07), rgba(255, 255, 255, 0.72));
+}
+
+.omnis-constellation-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.omnis-constellation-node {
+  cursor: pointer;
+  transition: opacity 160ms var(--ease-spatial);
+}
+
+.omnis-constellation-node:hover {
+  opacity: 0.92;
+}
+
+.omnis-filament-pulse {
+  stroke-dasharray: 8 60;
+  stroke-dashoffset: 68;
+  animation: omnis-filament-flow 3.2s linear infinite;
+}
+
+@keyframes omnis-filament-flow {
+  from { stroke-dashoffset: 68; }
+  to { stroke-dashoffset: 0; }
+}
+
+.omnis-constellation-detail {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border-gold);
+  background: var(--glass-bg);
+  font-size: 11.5px;
+}
+
+/* Builder Mode Multi-Pane Right VisionOS Deck */
+.omnis-builder-deck {
+  width: 344px;
+  flex: 0 0 344px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+}
+
+.omnis-sparkline-svg {
+  width: 100%;
+  height: 54px;
+  display: block;
+}
+
+/* 5-Step Luminous Setup Rail (Matching Video 00:17) */
+.omnis-setup-rail {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  padding: 16px 20px;
+  margin-bottom: 18px;
+}
+
+.omnis-setup-step {
+  position: relative;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.025);
+  text-align: center;
+  transition: all 220ms var(--ease-spatial);
+}
+
+.omnis-setup-step small {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--text-muted);
+  margin-bottom: 3px;
+}
+
+.omnis-setup-step strong {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.omnis-setup-step.done {
+  border-color: rgba(34, 197, 94, 0.32);
+  background: var(--emerald-soft);
+}
+.omnis-setup-step.done strong { color: var(--emerald); }
+
+.omnis-setup-step.active {
+  border-color: var(--border-cyan);
+  background: var(--cyan-soft);
+  box-shadow: 0 0 18px var(--cyan-glow);
+}
+.omnis-setup-step.active strong { color: var(--cyan); }
+
+/* Frosted Glass App Gallery Wall Cards */
+.omnis-gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 12px;
+}
+
+.omnis-app-tile {
+  padding: 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.04), rgba(5, 7, 11, 0.4));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: transform 180ms var(--ease-spatial), border-color 180ms var(--ease-spatial);
+}
+
+[data-theme="alabaster"] .omnis-app-tile {
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.9), rgba(244, 240, 232, 0.72));
+}
+
+.omnis-app-tile:hover {
+  transform: translateY(-2px);
+  border-color: var(--border-gold);
+}
+
+.omnis-app-tile-preview {
+  height: 74px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background:
+    radial-gradient(circle at 25% 30%, rgba(56, 232, 255, 0.14), transparent 55%),
+    radial-gradient(circle at 80% 70%, rgba(216, 184, 99, 0.14), transparent 55%),
+    rgba(6, 9, 14, 0.8);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+/* Micro-boot Cyan Plasma Ignition Flare */
+.omnis-boot-flare {
+  position: absolute;
+  width: 340px;
+  height: 340px;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(circle, rgba(56, 232, 255, 0.42) 0%, rgba(236, 210, 137, 0.16) 45%, transparent 72%);
+  filter: blur(24px);
+}
+
+/* ==========================================================================
    RESPONSIVE ADJUSTMENTS
    ========================================================================== */
 @media (max-width: 1220px) {

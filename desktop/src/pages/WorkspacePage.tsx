@@ -1,8 +1,9 @@
 import { FormEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
-import { type ChatAttachment } from "../api/client";
+import { api, type ChatAttachment, type Json } from "../api/client";
 import { glassCardVariants } from "../motion";
+import { ProjectConstellation } from "../components/ProjectConstellation";
 import { useAppStore } from "../state/app-store";
 import { useCoreStore } from "../state/core-store";
 
@@ -46,6 +47,10 @@ export function WorkspacePage() {
   const [showThreads, setShowThreads] = useState(true);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [attachError, setAttachError] = useState("");
+  const [builderGraph, setBuilderGraph] = useState<Json | null>(null);
+  const [builderArch, setBuilderArch] = useState<Json | null>(null);
+  const [latestWorkflow, setLatestWorkflow] = useState<Json | null>(null);
+  const [latencyHistory, setLatencyHistory] = useState<number[]>([]);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -59,6 +64,7 @@ export function WorkspacePage() {
     cognitiveProgress,
     memorySuggestions = [],
     projects,
+    memories,
     activeProjectId,
     initializeConversations,
     refreshConversations,
@@ -76,7 +82,35 @@ export function WorkspacePage() {
   const telemetry = useCoreStore((s) => s.telemetry);
   const workspaceMode = useCoreStore((s) => s.workspaceMode);
 
-  const activeProject = projects.find((p) => p.id === activeProjectId);
+  const activeProject = projects.find((p) => p.id === activeProjectId) ?? projects[0] ?? null;
+
+  // Track real live latency samples for the Builder telemetry sparkline
+  useEffect(() => {
+    if (telemetry.latencyMs === null) return;
+    setLatencyHistory((prev) => [...prev.slice(-11), telemetry.latencyMs!]);
+  }, [telemetry.latencyMs]);
+
+  // Load real Project Constellation & active Workflow snapshot when in Builder Mode
+  useEffect(() => {
+    if (workspaceMode !== "builder") return;
+    let active = true;
+    const pid = activeProject?.id;
+    void Promise.allSettled([
+      pid ? api.projectGraph?.(pid) : Promise.resolve(null),
+      pid ? api.projectArchitecture?.(pid) : Promise.resolve(null),
+      api.autonomousWorkflows?.(5),
+    ]).then(([gRes, aRes, wfRes]) => {
+      if (!active) return;
+      setBuilderGraph(gRes.status === "fulfilled" ? (gRes.value ?? null) : null);
+      setBuilderArch(aRes.status === "fulfilled" ? (aRes.value ?? null) : null);
+      if (wfRes.status === "fulfilled" && Array.isArray(wfRes.value) && wfRes.value[0]) {
+        setLatestWorkflow(wfRes.value[0]);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [workspaceMode, activeProject?.id]);
 
   useEffect(() => {
     void initializeConversations();
@@ -436,6 +470,85 @@ export function WorkspacePage() {
           </div>
         </form>
       </section>
+
+      {/* Builder Mode (Ctrl+2): Multi-Pane VisionOS Glass Telemetry & Constellation Deck */}
+      {workspaceMode === "builder" && (
+        <aside className="omnis-builder-deck" aria-label="Builder Intelligence Deck" data-testid="builder-mode-deck">
+          <section className="glass-panel glass-panel-gold" style={{ padding: 14 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+              <p className="eyebrow" style={{ margin: 0 }}>PROJECT BRAIN CONSTELLATION</p>
+              <Link to="/projects" className="muted" style={{ fontSize: 10.5, textDecoration: "none", color: "var(--gold-bright)" }}>
+                Expand →
+              </Link>
+            </div>
+            <ProjectConstellation
+              projectName={activeProject?.name ?? "OMNIS Workspace"}
+              graph={builderGraph}
+              architecture={builderArch}
+              memoryCount={memories.length}
+              compact
+            />
+          </section>
+
+          <section className="glass-panel" style={{ padding: 14 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+              <p className="eyebrow" style={{ margin: 0 }}>ACTIVE BUILD PROGRESS</p>
+              <span className="mono" style={{ fontSize: 10.5, color: "var(--cyan)" }}>
+                {latestWorkflow ? `${Number(latestWorkflow.progress_percent ?? 0)}%` : "IDLE"}
+              </span>
+            </div>
+            <p className="muted" style={{ margin: "0 0 8px", fontSize: 11.5 }}>
+              {latestWorkflow
+                ? `${String(latestWorkflow.project_name ?? "Build")} · ${String(latestWorkflow.current_stage ?? latestWorkflow.state ?? "")}`
+                : "Describe an app in chat or open Workflow Studio to launch a 9-stage build."}
+            </p>
+            <div className="omnis-progress-track">
+              <div
+                className="omnis-progress-fill"
+                style={{ width: `${latestWorkflow ? Math.max(6, Number(latestWorkflow.progress_percent ?? 0)) : 0}%` }}
+              />
+            </div>
+          </section>
+
+          <section className="glass-panel" style={{ padding: 14 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+              <p className="eyebrow" style={{ margin: 0 }}>REAL-TIME ENGINE LATENCY</p>
+              <span className="mono" style={{ fontSize: 11, color: "var(--emerald)" }}>
+                {telemetry.latencyMs !== null ? `${telemetry.latencyMs}ms` : "—"}
+              </span>
+            </div>
+            <svg viewBox="0 0 280 54" className="omnis-sparkline-svg" aria-hidden="true">
+              <defs>
+                <linearGradient id="sparkFill" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#38e8ff" stopOpacity="0.35" />
+                  <stop offset="100%" stopColor="#38e8ff" stopOpacity="0" />
+                </linearGradient>
+              </defs>
+              {(() => {
+                const pts = latencyHistory.length >= 2 ? latencyHistory : [telemetry.latencyMs ?? 40, telemetry.latencyMs ?? 40];
+                const max = Math.max(...pts, 100);
+                const coords = pts.map((v, i) => {
+                  const x = (i / Math.max(pts.length - 1, 1)) * 280;
+                  const y = 48 - (v / max) * 40;
+                  return `${x.toFixed(1)},${y.toFixed(1)}`;
+                });
+                const polyline = coords.join(" ");
+                const area = `0,54 ${polyline} 280,54`;
+                return (
+                  <>
+                    <polygon points={area} fill="url(#sparkFill)" />
+                    <polyline points={polyline} fill="none" stroke="#38e8ff" strokeWidth="1.8" strokeLinejoin="round" />
+                  </>
+                );
+              })()}
+            </svg>
+            <div className="muted mono" style={{ fontSize: 10.5, display: "flex", justifyContent: "space-between", marginTop: 4 }}>
+              <span>{telemetry.activeModel || "Local Ollama"}</span>
+              <span>{telemetry.ramGb ? `${telemetry.ramGb} GB RAM` : ""}</span>
+            </div>
+          </section>
+        </aside>
+      )}
     </div>
   );
 }
