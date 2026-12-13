@@ -195,27 +195,33 @@ test.describe("OMNIS v2 Living Intelligence OS — Every-Page & Every-Button E2E
     await page.request.get(`${apiBase}/system/google/oauth/callback?code=pw-live-code&state=${encodeURIComponent(oauthStart.state)}`);
     await page.reload({ waitUntil: "networkidle" });
     await page.getByRole("link", { name: "Google", exact: true }).click();
-    await expect(page.getByTestId("google-executive-briefing")).toBeVisible({ timeout: 8000 });
-    await expect(page.getByTestId("google-memory-candidates")).toBeVisible();
+    // Verify Emails AND Files/Docs are BOTH visible immediately on the unified Workspace view (zero tab hopping!)
+    await expect(page.getByTestId("google-unified-workspace")).toBeVisible({ timeout: 8000 });
+    await expect(page.getByTestId("google-inbox-panel")).toBeVisible();
+    await expect(page.getByTestId("google-files-panel")).toBeVisible();
+    await expect(page.getByTestId("google-inbox-panel")).toContainText("Production Rollout Signoff");
+    await expect(page.getByTestId("google-files-panel")).toContainText("OMNIS Live Engineering Roadmap");
     await page.waitForTimeout(450);
-    await page.screenshot({ path: join(SHOTS_DIR, "13-google-workspace-constellation.png") });
+    await page.screenshot({ path: join(SHOTS_DIR, "13-google-workspace-unified.png") });
 
-    // Audit Email Intelligence + 'Reply with OMNIS' 5-tone studio (with Mandatory Approval Gate)
-    await page.getByRole("tab", { name: "Email Intelligence" }).click();
-    await expect(page.getByTestId("email-intelligence-card").first()).toBeVisible();
+    // Open full Email Reader inline on click, then switch to 'Reply with OMNIS' 5-tone studio
+    await page.getByRole("button", { name: "Read", exact: true }).first().click();
+    await expect(page.getByTestId("google-email-reader")).toBeVisible({ timeout: 8000 });
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: join(SHOTS_DIR, "14a-google-email-reader.png") });
+
     await page.getByRole("button", { name: /Reply with OMNIS/i }).first().click();
     await expect(page.getByTestId("reply-with-omnis-studio")).toBeVisible();
-    await expect(page.getByRole("button", { name: /Queue Mandatory Approval to Send/i })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole("button", { name: /Queue Approval to Send/i })).toBeVisible({ timeout: 15_000 });
     await page.waitForTimeout(350);
-    await page.screenshot({ path: join(SHOTS_DIR, "14-google-email-smart-reply.png") });
+    await page.screenshot({ path: join(SHOTS_DIR, "14b-google-email-smart-reply.png") });
 
-    // Audit Calendar Intelligence, Document Intelligence, Task Intelligence, Workspace Health & Security tabs
-    await page.getByRole("tab", { name: "Calendar Intelligence" }).click();
-    await page.getByRole("tab", { name: "Document Intelligence" }).click();
-    await expect(page.getByTestId("document-intelligence-card").first()).toBeVisible();
-    await page.getByRole("tab", { name: "Task Intelligence" }).click();
-    await page.getByRole("tab", { name: "Workspace Health" }).click();
+    // Audit Insights & Health + Permissions & Security views
+    await page.getByRole("tab", { name: "Insights & Health" }).click();
     await expect(page.getByTestId("workspace-health-panel")).toBeVisible();
+    await expect(page.getByTestId("google-memory-candidates")).toBeVisible();
+    await page.waitForTimeout(350);
+    await page.screenshot({ path: join(SHOTS_DIR, "15-google-insights-health.png") });
     await page.getByRole("tab", { name: "Permissions & Security" }).click();
 
     // 11. ACTIVITY & APPROVALS: Click all 4 tabs

@@ -825,6 +825,14 @@ def get_google_workspace_security(request: Request, user_id: str = "desktop-user
     return request.app.state.google_suite.security_summary(user_id)
 
 
+@router.get("/google/gmail/messages/{message_id}")
+@_handle_google_errors
+def get_google_gmail_message_detail(
+    request: Request, message_id: str, user_id: str = "desktop-user",
+) -> dict:
+    return request.app.state.google_suite.get_gmail_message_detail(user_id, message_id)
+
+
 @router.post("/google/gmail/smart-reply")
 @_handle_google_errors
 def generate_google_smart_reply(request: Request, payload: dict) -> dict:

@@ -435,6 +435,7 @@ export interface ApiClient {
   switchGoogleAccount(accountEmail: string): Promise<Json>;
   purgeGoogleCache(): Promise<Json>;
   googleSecuritySummary(): Promise<Json>;
+  googleGmailMessage(messageId: string): Promise<Json>;
   googleSmartReply(payload: { email_id: string; tone?: string; custom_instruction?: string; use_llm?: boolean }): Promise<Json>;
   approveGoogleMemoryCandidate(payload: { candidate_id: string; content: string; source_service?: string; source_id?: string; project_id?: string | null }): Promise<Json>;
   dismissGoogleMemoryCandidate(candidateId: string): Promise<Json>;
@@ -957,6 +958,7 @@ export const api: ApiClient = {
   switchGoogleAccount: (accountEmail) => post<Json>("/system/google/accounts/switch", { user_id: userId(), account_email: accountEmail }),
   purgeGoogleCache: () => post<Json>("/system/google/cache/purge", { user_id: userId() }),
   googleSecuritySummary: () => get<Json>(`/system/google/security?user_id=${encodeURIComponent(userId())}`),
+  googleGmailMessage: (messageId) => get<Json>(`/system/google/gmail/messages/${encodeURIComponent(messageId)}?user_id=${encodeURIComponent(userId())}`),
   googleSmartReply: (payload) => post<Json>("/system/google/gmail/smart-reply", { user_id: userId(), ...payload }),
   approveGoogleMemoryCandidate: (payload) => post<Json>("/system/google/memory-candidates/approve", { user_id: userId(), ...payload }),
   dismissGoogleMemoryCandidate: (candidateId) => post<Json>("/system/google/memory-candidates/dismiss", { user_id: userId(), candidate_id: candidateId }),

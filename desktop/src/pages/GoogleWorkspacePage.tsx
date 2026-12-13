@@ -1,23 +1,15 @@
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { api } from "../api/client";
 import { glassCardVariants, spatialEase } from "../motion";
-import { useAppStore } from "../state/app-store";
 import { useCoreStore } from "../state/core-store";
 import { OmnisCore } from "../components/OmnisCore";
 import { timeOfDayGreeting } from "../components/WorkspaceShell";
 
-type IntelLens =
-  | "overview"
-  | "email"
-  | "calendar"
-  | "documents"
-  | "tasks"
-  | "health"
-  | "security";
-
+type WorkspaceView = "workspace" | "insights" | "security";
 type ReplyTone = "professional" | "friendly" | "executive" | "technical" | "custom";
+type MailFilterMode = "all" | "unread" | "action";
+type FileFilterMode = "all" | "Google Doc" | "Google Sheet" | "Google Form" | "other";
 
 interface ServiceCatalogItem {
   id: string;
@@ -34,7 +26,7 @@ const DEFAULT_CATALOG: ServiceCatalogItem[] = [
   {
     id: "gmail",
     label: "Gmail",
-    description: "Analyze intent, deadlines, sentiment, commitments & draft context-aware replies.",
+    description: "Read messages cleanly, highlight action items & draft approval-gated replies.",
     read_scopes: ["gmail.readonly"],
     write_scopes: ["gmail.modify"],
     supports_write: true,
@@ -43,7 +35,7 @@ const DEFAULT_CATALOG: ServiceCatalogItem[] = [
   {
     id: "calendar",
     label: "Google Calendar",
-    description: "Detect meeting conflicts, prepare living briefs & link events to Project Brain.",
+    description: "View upcoming schedule, detect time overlaps & prepare meeting briefs.",
     read_scopes: ["calendar.readonly"],
     write_scopes: ["calendar"],
     supports_write: true,
@@ -52,7 +44,7 @@ const DEFAULT_CATALOG: ServiceCatalogItem[] = [
   {
     id: "drive",
     label: "Google Drive",
-    description: "Transform Drive files into searchable knowledge linked to active OMNIS projects.",
+    description: "Browse and search recent workspace files directly inside OMNIS.",
     read_scopes: ["drive.readonly"],
     write_scopes: ["drive"],
     supports_write: true,
@@ -61,7 +53,7 @@ const DEFAULT_CATALOG: ServiceCatalogItem[] = [
   {
     id: "docs",
     label: "Google Docs",
-    description: "Extract specifications, decisions, entities & action items from workspace docs.",
+    description: "Access your documents and optionally draft new docs with approval.",
     read_scopes: ["documents.readonly"],
     write_scopes: ["documents"],
     supports_write: true,
@@ -70,7 +62,7 @@ const DEFAULT_CATALOG: ServiceCatalogItem[] = [
   {
     id: "sheets",
     label: "Google Sheets",
-    description: "Surface spreadsheet tabs, dimensions & KPI signals inside Project Brain.",
+    description: "View spreadsheet tabs, dimensions & recent updates at a glance.",
     read_scopes: ["spreadsheets.readonly"],
     write_scopes: ["spreadsheets"],
     supports_write: true,
@@ -79,7 +71,7 @@ const DEFAULT_CATALOG: ServiceCatalogItem[] = [
   {
     id: "forms",
     label: "Google Forms",
-    description: "Monitor active forms, question schemas & real-time survey/intake responses.",
+    description: "Track active forms, question counts & live incoming responses.",
     read_scopes: ["forms.body.readonly", "forms.responses.readonly"],
     write_scopes: [],
     supports_write: false,
@@ -88,7 +80,7 @@ const DEFAULT_CATALOG: ServiceCatalogItem[] = [
   {
     id: "tasks",
     label: "Google Tasks",
-    description: "Merge personal Google Tasks into the unified OMNIS Task Intelligence stream.",
+    description: "View and manage your Google Tasks alongside upcoming commitments.",
     read_scopes: ["tasks.readonly"],
     write_scopes: ["tasks"],
     supports_write: true,
@@ -97,7 +89,7 @@ const DEFAULT_CATALOG: ServiceCatalogItem[] = [
   {
     id: "contacts",
     label: "Google Contacts",
-    description: "Resolve attendees & stakeholders across emails, meetings, and documents.",
+    description: "Resolve meeting attendees & sender details accurately.",
     read_scopes: ["contacts.readonly"],
     write_scopes: [],
     supports_write: false,
@@ -106,22 +98,18 @@ const DEFAULT_CATALOG: ServiceCatalogItem[] = [
   {
     id: "meet",
     label: "Google Meet",
-    description: "Surface Meet rooms, attendee lists & 1-click Pre-Meeting Living Briefs.",
+    description: "Surface Meet links and 1-click Pre-Meeting Briefs from Calendar.",
     read_scopes: ["calendar.readonly"],
     write_scopes: [],
     supports_write: false,
     default_mode: "read",
-    note: "Meet links & prep work on all accounts via Calendar; live transcripts require Workspace Enterprise.",
+    note: "Meet links & briefs work on all accounts via Calendar.",
   },
 ];
 
-const INTEL_LENSES: { id: IntelLens; label: string }[] = [
-  { id: "overview", label: "Overview" },
-  { id: "email", label: "Email Intelligence" },
-  { id: "calendar", label: "Calendar Intelligence" },
-  { id: "documents", label: "Document Intelligence" },
-  { id: "tasks", label: "Task Intelligence" },
-  { id: "health", label: "Workspace Health" },
+const WORKSPACE_VIEWS: { id: WorkspaceView; label: string }[] = [
+  { id: "workspace", label: "Workspace" },
+  { id: "insights", label: "Insights & Health" },
   { id: "security", label: "Permissions & Security" },
 ];
 
@@ -133,7 +121,7 @@ const REPLY_TONES: { id: ReplyTone; label: string }[] = [
   { id: "custom", label: "Custom" },
 ];
 
-// Stale-while-revalidate module cache so revisiting /google renders frame-0 instantaneously (< 1ms)
+// Stale-while-revalidate module cache so revisiting /google renders frame-0 instantaneously
 let cachedWorkspaceDash: Record<string, unknown> | null = null;
 
 function shortScope(url: string): string {
@@ -154,14 +142,53 @@ function formatName(raw: string): string {
   return clean;
 }
 
+function formatShortDate(raw: unknown): string {
+  const s = String(raw ?? "").trim();
+  if (!s) return "";
+  const dt = new Date(s);
+  if (!Number.isNaN(dt.getTime())) {
+    return dt.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  }
+  return s.slice(0, 10);
+}
+
+function formatDateTime(raw: unknown): string {
+  const s = String(raw ?? "").trim();
+  if (!s) return "";
+  const dt = new Date(s);
+  if (!Number.isNaN(dt.getTime())) {
+    return dt.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  }
+  return s.replace("T", " ").slice(0, 16);
+}
+
+function fileBadge(kind: string, title: string): { label: string; cls: string } {
+  const k = kind.toLowerCase();
+  const t = title.toLowerCase();
+  if (k.includes("doc") && !k.includes("drive")) return { label: "DOC", cls: "is-doc" };
+  if (k.includes("sheet")) return { label: "SHEET", cls: "is-sheet" };
+  if (k.includes("form")) return { label: "FORM", cls: "is-form" };
+  if (k.includes("slide") || t.endsWith(".pptx") || t.endsWith(".ppt")) return { label: "SLIDES", cls: "is-slides" };
+  if (t.endsWith(".pdf") || k.includes("pdf")) return { label: "PDF", cls: "is-pdf" };
+  return { label: "FILE", cls: "is-file" };
+}
+
+function actionableIntentBadge(intent: string): { label: string; cls: string } | null {
+  const low = intent.toLowerCase();
+  if (low.includes("approval")) return { label: "Approval", cls: "is-gold" };
+  if (low.includes("deadline")) return { label: "Deadline", cls: "is-gold" };
+  if (low.includes("meeting") || low.includes("schedule")) return { label: "Schedule", cls: "is-cyan" };
+  if (low.includes("question") || low.includes("review")) return { label: "Action", cls: "is-cyan" };
+  if (low.includes("support")) return { label: "Support", cls: "is-muted" };
+  if (low.includes("billing")) return { label: "Billing", cls: "is-muted" };
+  return null;
+}
+
 export function GoogleWorkspacePage() {
-  const navigate = useNavigate();
-  const projects = useAppStore((s) => s.projects);
-  const activeProjectId = useAppStore((s) => s.activeProjectId);
   const setCoreState = useCoreStore((s) => s.setCoreState);
   const ownerName = useCoreStore((s) => s.telemetry.ownerName);
 
-  const [lens, setLens] = useState<IntelLens>("overview");
+  const [view, setView] = useState<WorkspaceView>("workspace");
   const [dash, setDash] = useState<Record<string, unknown> | null>(() => cachedWorkspaceDash);
   const [loading, setLoading] = useState(!cachedWorkspaceDash);
   const [syncing, setSyncing] = useState(false);
@@ -182,10 +209,15 @@ export function GoogleWorkspacePage() {
   const [customClientId, setCustomClientId] = useState("");
   const [customClientSecret, setCustomClientSecret] = useState("");
 
-  // Filters & interactive intelligence drawers
-  const [mailFilter, setMailFilter] = useState("");
-  const [docFilter, setDocFilter] = useState<"all" | "Google Doc" | "Google Sheet" | "Google Form">("all");
-  const [taskSourceFilter, setTaskSourceFilter] = useState<"all" | "google_tasks" | "gmail_action" | "meeting_prep" | "omnis_task">("all");
+  // Clean unified Workspace filters
+  const [searchQuery, setSearchQuery] = useState("");
+  const [mailFilter, setMailFilter] = useState<MailFilterMode>("all");
+  const [fileFilter, setFileFilter] = useState<FileFilterMode>("all");
+
+  // On-demand Full Email Reader state
+  const [readerEmailId, setReaderEmailId] = useState<string | null>(null);
+  const [readerLoading, setReaderLoading] = useState(false);
+  const [readerData, setReaderData] = useState<Record<string, unknown> | null>(null);
 
   // 'Reply with OMNIS' Smart Reply Studio state
   const [replyTargetId, setReplyTargetId] = useState<string | null>(null);
@@ -196,16 +228,19 @@ export function GoogleWorkspacePage() {
   const [editSubject, setEditSubject] = useState("");
   const [editBody, setEditBody] = useState("");
 
-  // Pre-Meeting Living Brief & Approval-Gated Proposal forms
-  const [meetingBrief, setMeetingBrief] = useState<Record<string, unknown> | null>(null);
-  const [briefLoadingId, setBriefLoadingId] = useState("");
-  const [propEventTitle, setPropEventTitle] = useState("");
-  const [propEventStart, setPropEventStart] = useState("");
+  // Optional inline creation drawers (closed by default so screen stays clean!)
+  const [showNewDoc, setShowNewDoc] = useState(false);
+  const [showNewTask, setShowNewTask] = useState(false);
+  const [showNewEvent, setShowNewEvent] = useState(false);
   const [propDocTitle, setPropDocTitle] = useState("");
   const [propDocContent, setPropDocContent] = useState("");
   const [propTaskTitle, setPropTaskTitle] = useState("");
+  const [propEventTitle, setPropEventTitle] = useState("");
+  const [propEventStart, setPropEventStart] = useState("");
 
-  const activeProject = projects.find((p) => p.id === activeProjectId) ?? projects[0] ?? null;
+  // Pre-Meeting Living Brief state
+  const [meetingBrief, setMeetingBrief] = useState<Record<string, unknown> | null>(null);
+  const [briefLoadingId, setBriefLoadingId] = useState("");
 
   const loadDashboard = useCallback(async (silent = false) => {
     if (!silent && !cachedWorkspaceDash) setLoading(true);
@@ -230,7 +265,7 @@ export function GoogleWorkspacePage() {
       if (typeof st.briefing_enabled === "boolean") setBriefingEnabled(st.briefing_enabled);
       return data;
     } catch (err) {
-      setErrorText(cleanUiError(err, "Could not load Google Workspace intelligence."));
+      setErrorText(cleanUiError(err, "Could not load Google Workspace."));
       return null;
     } finally {
       if (!silent) setLoading(false);
@@ -251,12 +286,12 @@ export function GoogleWorkspacePage() {
         if (st.signed_in) {
           setAwaitingOAuth(false);
           setSyncing(true);
-          setCoreState("MEMORY_RETRIEVAL", "Google Workspace connected — weaving intelligence graph…");
+          setCoreState("MEMORY_RETRIEVAL", "Google Workspace connected — syncing services…");
           window.setTimeout(() => {
             setSyncing(false);
             setCoreState("SUCCESS", `Connected Google Workspace (${String(st.account_email ?? "")}).`);
             setNotice(`Connected ${String(st.account_email ?? "Google Workspace")} — tokens & local cache encrypted at rest.`);
-          }, 1400);
+          }, 1200);
         }
       })();
     }, 1500);
@@ -279,9 +314,8 @@ export function GoogleWorkspacePage() {
   const syncPaused = Boolean(status.sync_paused);
   const accountEmail = String(status.account_email ?? "");
   const encryptionLabel = String(status.encryption_backend ?? "Windows DPAPI");
-  const lastSynced = status.last_synced_at ? String(status.last_synced_at).replace("T", " ").slice(0, 16) : "Not synced yet";
+  const lastSynced = status.last_synced_at ? formatDateTime(status.last_synced_at) : "Not synced yet";
   const grantedScopes = Array.isArray(status.granted_scopes) ? status.granted_scopes.map(String) : [];
-  const analysisMs = Number(dash?.analysis_ms ?? 0);
 
   const catalog = Array.isArray(dash?.service_catalog) && dash.service_catalog.length > 0
     ? (dash.service_catalog as ServiceCatalogItem[])
@@ -300,7 +334,7 @@ export function GoogleWorkspacePage() {
     }
     return rawGmail.map((m) => {
       const meta = (m.metadata ?? {}) as Record<string, unknown>;
-      const sender = String(meta.sender ?? m.subtitle ?? "").replace(/^From:\s*/i, "");
+      const sender = String(meta.from ?? meta.sender ?? m.subtitle ?? "").replace(/^From:\s*/i, "");
       const unread = Boolean(meta.unread || m.status === "unread" || m.status === "action_required");
       return {
         id: String(m.id ?? ""),
@@ -308,20 +342,17 @@ export function GoogleWorkspacePage() {
         subject: String(m.title ?? "(No subject)"),
         sender_name: sender || "Unknown Sender",
         sender_email: sender,
+        date: String(meta.date ?? m.updated_at ?? ""),
         unread,
         status: String(m.status ?? "read"),
-        intent: m.status === "action_required" ? "Approval Required" : unread ? "Review Needed" : "Update / FYI",
+        intent: m.status === "action_required" ? "Approval Required" : "Update / FYI",
         priority: String(m.priority ?? (unread ? "high" : "normal")),
         deadline: null,
-        sentiment: m.priority === "critical" ? "urgent" : "neutral",
         referenced_project: null,
-        required_action: "Review thread or draft a reply with OMNIS.",
-        summary: String(m.summary ?? m.title ?? ""),
-        action_items: m.status === "action_required" ? ["Review and respond to this thread."] : [],
+        summary: String(m.summary ?? ""),
         related_documents: [],
         related_memories: [],
         related_meetings: [],
-        confidence: 0.82,
       };
     });
   }, [dash, rawGmail]);
@@ -337,24 +368,33 @@ export function GoogleWorkspacePage() {
     for (const d of rawDrive) { if (!seen.has(String(d.id))) combined.push(["drive", d]); }
     return combined.map(([svc, item]) => {
       const meta = (item.metadata ?? {}) as Record<string, unknown>;
-      const mime = String(meta.mime_type ?? "");
+      const mime = String(meta.mime_type ?? "").toLowerCase();
+      const title = String(item.title ?? "Untitled");
       const kind = svc === "forms" || mime.includes("form")
         ? "Google Form"
         : svc === "sheets" || mime.includes("spreadsheet")
           ? "Google Sheet"
           : mime.includes("document")
             ? "Google Doc"
-            : "Drive File";
+            : mime.includes("presentation") || title.toLowerCase().endsWith(".pptx")
+              ? "Google Slides"
+              : "Drive File";
+      const summaryRaw = String(item.summary ?? "");
+      const webLink = String(meta.web_link ?? (summaryRaw.startsWith("http") ? summaryRaw : ""));
       return {
         id: String(item.id ?? ""),
         service: svc,
         kind,
-        title: String(item.title ?? "Untitled"),
-        summary: String(item.subtitle ?? item.summary ?? ""),
+        title,
+        subtitle: String(item.subtitle ?? ""),
+        summary: summaryRaw.startsWith("http") ? String(item.subtitle ?? kind) : summaryRaw || String(item.subtitle ?? kind),
+        web_link: webLink,
+        modified_at: String(meta.modified_time ?? item.updated_at ?? ""),
         referenced_project: null,
-        entities: [],
         sheet_tabs: Array.isArray(meta.tabs) ? meta.tabs : [],
-        form_metrics: kind === "Google Form" ? { question_count: Number(meta.question_count ?? 0), response_count: Number(meta.response_count ?? 0) } : null,
+        form_metrics: kind === "Google Form"
+          ? { question_count: Number(meta.question_count ?? 0), response_count: Number(meta.response_count ?? 0) }
+          : null,
       };
     });
   }, [dash, rawForms, rawSheets, rawDrive]);
@@ -373,9 +413,6 @@ export function GoogleWorkspacePage() {
         meet_link: String(meta.hangout_link ?? ""),
         importance: ev.priority === "high" ? "high" : "normal",
         has_conflict: false,
-        preparation_requirements: [`Review agenda for '${String(ev.title ?? "meeting")}'.`],
-        related_emails: [],
-        related_documents: [],
       };
     });
   }, [dash, rawCalendar]);
@@ -404,30 +441,67 @@ export function GoogleWorkspacePage() {
   const accounts = (Array.isArray(dash?.accounts) ? dash.accounts : []) as Record<string, unknown>[];
   const auditLog = (Array.isArray(dash?.audit) ? dash.audit : []) as Record<string, unknown>[];
 
-  // Reflect pending approvals visually on the Living Core (warm gold glow)
   useEffect(() => {
     if (signedIn && awaitingActions.length > 0) {
       setCoreState("AWAITING_APPROVAL", `${awaitingActions.length} Google Workspace action(s) awaiting your approval.`);
     }
   }, [signedIn, awaitingActions.length, setCoreState]);
 
+  const qNorm = searchQuery.trim().toLowerCase();
+
   const filteredEmails = useMemo(() => {
-    const q = mailFilter.trim().toLowerCase();
-    if (!q) return emailIntel;
-    return emailIntel.filter((e) =>
-      `${e.subject ?? ""} ${e.sender_name ?? ""} ${e.intent ?? ""} ${e.summary ?? ""}`.toLowerCase().includes(q),
-    );
-  }, [emailIntel, mailFilter]);
+    return emailIntel.filter((e) => {
+      if (mailFilter === "unread" && !e.unread) return false;
+      if (mailFilter === "action") {
+        const intent = String(e.intent ?? "").toLowerCase();
+        const isAction = intent.includes("approval") || intent.includes("deadline") || intent.includes("question") || intent.includes("meeting") || e.priority === "critical";
+        if (!isAction) return false;
+      }
+      if (!qNorm) return true;
+      return `${e.subject ?? ""} ${e.sender_name ?? ""} ${e.sender_email ?? ""} ${e.summary ?? ""}`.toLowerCase().includes(qNorm);
+    });
+  }, [emailIntel, mailFilter, qNorm]);
+
+  const fileCounts = useMemo(() => {
+    let docs = 0;
+    let sheets = 0;
+    let forms = 0;
+    let other = 0;
+    for (const d of docIntel) {
+      const k = String(d.kind ?? "");
+      if (k === "Google Doc") docs += 1;
+      else if (k === "Google Sheet") sheets += 1;
+      else if (k === "Google Form") forms += 1;
+      else other += 1;
+    }
+    return { all: docIntel.length, docs, sheets, forms, other };
+  }, [docIntel]);
 
   const filteredDocs = useMemo(() => {
-    if (docFilter === "all") return docIntel;
-    return docIntel.filter((d) => String(d.kind) === docFilter);
-  }, [docIntel, docFilter]);
+    return docIntel.filter((d) => {
+      const k = String(d.kind ?? "");
+      if (fileFilter === "other") {
+        if (k === "Google Doc" || k === "Google Sheet" || k === "Google Form") return false;
+      } else if (fileFilter !== "all" && k !== fileFilter) {
+        return false;
+      }
+      if (!qNorm) return true;
+      return `${d.title ?? ""} ${d.kind ?? ""} ${d.summary ?? ""}`.toLowerCase().includes(qNorm);
+    });
+  }, [docIntel, fileFilter, qNorm]);
+
+  const filteredMeetings = useMemo(() => {
+    if (!qNorm) return calIntel;
+    return calIntel.filter((ev) => `${ev.title ?? ""} ${ev.location ?? ""}`.toLowerCase().includes(qNorm));
+  }, [calIntel, qNorm]);
 
   const filteredTasks = useMemo(() => {
-    if (taskSourceFilter === "all") return unifiedTasks;
-    return unifiedTasks.filter((t) => String(t.source) === taskSourceFilter);
-  }, [unifiedTasks, taskSourceFilter]);
+    const openFirst = [...unifiedTasks].sort((a, b) => (a.status === "completed" ? 1 : 0) - (b.status === "completed" ? 1 : 0));
+    if (!qNorm) return openFirst;
+    return openFirst.filter((t) => `${t.title ?? ""} ${t.detail ?? ""}`.toLowerCase().includes(qNorm));
+  }, [unifiedTasks, qNorm]);
+
+  const unreadCount = useMemo(() => emailIntel.filter((e) => Boolean(e.unread)).length, [emailIntel]);
 
   const toggleService = (id: string) => {
     setSelectedServices((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
@@ -489,29 +563,70 @@ export function GoogleWorkspacePage() {
     setErrorText("");
     setNotice("");
     setSyncing(true);
-    setCoreState("MEMORY_RETRIEVAL", "Parallel Google Workspace sync active…");
+    setCoreState("MEMORY_RETRIEVAL", "Syncing Google Workspace…");
     try {
       const res = await api.syncGoogleSuite();
       const syncedList = Array.isArray(res.synced_live_services) ? res.synced_live_services.map(String) : [];
       const ms = Number(res.sync_ms ?? 0);
       await loadDashboard(true);
-      setCoreState("SUCCESS", `Synchronized ${syncedList.length} Workspace service(s)${ms ? ` in ${Math.round(ms)}ms` : ""}.`);
-      setNotice(`Synced ${syncedList.join(", ") || "ready"}${ms ? ` in ${Math.round(ms)}ms` : ""}.`);
+      setCoreState("SUCCESS", `Synced ${syncedList.length} service(s)${ms ? ` in ${Math.round(ms)}ms` : ""}.`);
+      setNotice(`Synced ${syncedList.join(", ") || "Workspace"}${ms ? ` (${Math.round(ms)}ms)` : ""}.`);
     } catch (err) {
       const msg = cleanUiError(err, "Google sync failed.");
       setErrorText(msg);
       setCoreState("ERROR", msg);
     } finally {
-      window.setTimeout(() => setSyncing(false), 400);
+      window.setTimeout(() => setSyncing(false), 360);
+    }
+  };
+
+  const handleReadEmail = async (emailItem: Record<string, unknown>) => {
+    const emailId = String(emailItem.id ?? "");
+    if (!emailId) return;
+    setReplyTargetId(null);
+    setReplyData(null);
+    setReaderEmailId(emailId);
+    setReaderLoading(true);
+    setErrorText("");
+    // Show cached metadata immediately while full message loads
+    setReaderData({
+      id: emailId,
+      subject: String(emailItem.subject ?? "(No subject)"),
+      sender: String(emailItem.sender_name ?? emailItem.sender_email ?? ""),
+      date: String(emailItem.date ?? ""),
+      body: String(emailItem.summary ?? ""),
+      unread: Boolean(emailItem.unread),
+      gmail_url: `https://mail.google.com/mail/u/0/#inbox/${encodeURIComponent(emailId)}`,
+    });
+    try {
+      const full = await api.googleGmailMessage(emailId);
+      setReaderData(full);
+    } catch {
+      // Keep clean cached snippet preview if backend hasn't been restarted yet
+    } finally {
+      setReaderLoading(false);
+    }
+  };
+
+  const handleMarkEmailRead = async (emailId: string) => {
+    try {
+      await api.modifyGoogleEmail(emailId, { mark_read: true });
+      setReaderData((prev) => (prev ? { ...prev, unread: false } : prev));
+      setNotice("Marked message as read.");
+      await loadDashboard(true);
+    } catch (err) {
+      setErrorText(cleanUiError(err, "Could not mark message as read."));
     }
   };
 
   const handleOpenSmartReply = async (emailId: string, tone: ReplyTone = replyTone, customHint = replyCustomHint) => {
+    setReaderEmailId(null);
+    setReaderData(null);
     setReplyTargetId(emailId);
     setReplyTone(tone);
     setReplyLoading(true);
     setErrorText("");
-    setCoreState("AI_THINKING", "Analyzing thread, Project Brain, Second Brain & docs for reply…");
+    setCoreState("AI_THINKING", "Drafting reply with OMNIS…");
     try {
       const res = await api.googleSmartReply({
         email_id: emailId,
@@ -522,7 +637,7 @@ export function GoogleWorkspacePage() {
       setReplyData(res);
       setEditSubject(String(res.draft_subject ?? ""));
       setEditBody(String(res.draft_body ?? ""));
-      setCoreState("AWAITING_APPROVAL", "Reply draft ready — review and explicitly approve before sending.");
+      setCoreState("AWAITING_APPROVAL", "Reply draft ready — review and approve before sending.");
     } catch (err) {
       const msg = cleanUiError(err, "Could not generate OMNIS reply draft.");
       setErrorText(msg);
@@ -537,7 +652,7 @@ export function GoogleWorkspacePage() {
     const to = String(replyData.to ?? "").trim();
     const threadId = String(replyData.thread_id ?? "") || undefined;
     if (!to || !editBody.trim()) {
-      setErrorText("Recipient and draft text are required.");
+      setErrorText("Recipient and reply body are required.");
       return;
     }
     setErrorText("");
@@ -545,104 +660,95 @@ export function GoogleWorkspacePage() {
       if (mode === "draft") {
         await api.createGmailDraft({ to, subject: editSubject, body: editBody, thread_id: threadId });
         setNotice(`Saved draft in Gmail for ${to} (never sent automatically).`);
-        setCoreState("SUCCESS", "Saved safe Gmail draft.");
+        setCoreState("SUCCESS", "Saved Gmail draft.");
       } else {
         await api.proposeGmailReply({ to, subject: editSubject, body: editBody, thread_id: threadId });
-        setNotice("Queued in Mandatory Approval Gate — click 'Approve & Execute' to send.");
-        setCoreState("AWAITING_APPROVAL", "Email send queued — explicit approval required.");
+        setNotice("Queued for your final approval — click Approve & Execute above to send.");
+        setCoreState("AWAITING_APPROVAL", "Email send queued — approval required.");
       }
       setReplyTargetId(null);
       setReplyData(null);
       await loadDashboard(true);
     } catch (err) {
-      setErrorText(cleanUiError(err, "Failed to save or queue email."));
+      setErrorText(cleanUiError(err, "Failed to save or queue reply."));
     }
   };
 
-  const handleProposeAction = async (
-    service: string,
-    actionType: string,
-    title: string,
-    payload: Record<string, unknown>,
-  ) => {
+  const handleProposeAction = async (service: string, actionType: string, title: string, payload: Record<string, unknown>) => {
     setErrorText("");
     try {
       await api.proposeGoogleAction({ service, action_type: actionType, title, payload });
-      setCoreState("AWAITING_APPROVAL", `Queued approval: ${title}`);
-      setNotice(`Queued in Approval Gate: "${title}". Approve explicitly to execute.`);
+      setNotice(`Queued "${title}" in the Approval Gate — approve it to execute.`);
+      setCoreState("AWAITING_APPROVAL", `Approval required: ${title}`);
       await loadDashboard(true);
     } catch (err) {
-      setErrorText(cleanUiError(err, "Could not queue approval action."));
+      setErrorText(cleanUiError(err, "Could not queue approval-gated action."));
+    }
+  };
+
+  const handleResolveApproval = async (actionId: string, approve: boolean) => {
+    setErrorText("");
+    try {
+      if (approve) {
+        await api.approveGoogleAction(actionId);
+        setNotice("Approved and executed action.");
+        setCoreState("SUCCESS", "Approved Google Workspace action executed.");
+      } else {
+        await api.rejectGoogleAction(actionId);
+        setNotice("Rejected pending action.");
+        setCoreState("IDLE", "Pending action rejected.");
+      }
+      await loadDashboard(true);
+    } catch (err) {
+      setErrorText(cleanUiError(err, "Could not resolve approval."));
     }
   };
 
   const handleApproveMemory = async (cand: Record<string, unknown>) => {
-    setCoreState("MEMORY_RETRIEVAL", "Committing approved Workspace insight to Second Brain…");
+    setErrorText("");
     try {
       await api.approveGoogleMemoryCandidate({
         candidate_id: String(cand.id),
-        content: String(cand.content),
+        content: String(cand.content ?? ""),
         source_service: String(cand.source_service ?? "google"),
         source_id: String(cand.source_id ?? ""),
-        project_id: cand.project_id ? String(cand.project_id) : activeProject?.id ?? null,
+        project_id: cand.project_id ? String(cand.project_id) : null,
       });
+      setNotice("Saved approved insight into Second Brain Memory.");
+      setCoreState("MEMORY_RETRIEVAL", "Stored approved insight into Second Brain.");
       await loadDashboard(true);
-      setCoreState("SUCCESS", "Approved insight saved into Second Brain Memory.");
-      setNotice(`Approved into Second Brain Memory: "${String(cand.title)}".`);
     } catch (err) {
-      setErrorText(cleanUiError(err, "Could not save memory candidate."));
+      setErrorText(cleanUiError(err, "Could not save memory."));
     }
   };
 
   const handleDismissMemory = async (candidateId: string) => {
-    await api.dismissGoogleMemoryCandidate(candidateId);
-    await loadDashboard(true);
-  };
-
-  const handleAttach = async (
-    service: string,
-    itemId: string,
-    target: "project_brain" | "memory" | "workflow",
-  ) => {
-    setCoreState("MEMORY_RETRIEVAL", `Sanitizing & linking Google ${service} context…`);
     try {
-      const res = await api.attachGoogleItem({
-        service,
-        item_id: itemId,
-        target,
-        project_id: activeProject?.id,
-      });
-      if (target === "workflow") {
-        navigate("/workflows", { state: { googleContext: res.prompt_context } });
-        return;
-      }
-      setCoreState("SUCCESS", `Linked sanitized context to ${target === "project_brain" ? "Project Brain" : "Second Brain"}.`);
-      setNotice(
-        target === "project_brain"
-          ? `Linked into Project Brain${activeProject ? ` (${activeProject.name})` : ""}.`
-          : "Saved into Second Brain Memory.",
-      );
+      await api.dismissGoogleMemoryCandidate(candidateId);
       await loadDashboard(true);
     } catch (err) {
-      setErrorText(cleanUiError(err, "Could not attach Google item."));
+      setErrorText(cleanUiError(err, "Could not dismiss suggestion."));
     }
   };
 
-  const handlePrepareBrief = async (eventId: string) => {
+  const handleLoadBrief = async (eventId: string) => {
     setBriefLoadingId(eventId);
-    setCoreState("WORKFLOW_EXECUTION", "Synthesizing Pre-Meeting Living Brief…", 68);
+    setErrorText("");
+    setCoreState("AI_THINKING", "Preparing Pre-Meeting Brief…");
     try {
-      const brief = await api.googleMeetingBrief(eventId);
-      setMeetingBrief(brief);
-      setCoreState("SUCCESS", "Pre-Meeting Living Brief ready.");
+      const res = await api.googleMeetingBrief(eventId);
+      setMeetingBrief(res);
+      setCoreState("SUCCESS", "Pre-Meeting Brief ready.");
     } catch (err) {
-      setErrorText(cleanUiError(err, "Could not prepare meeting brief."));
+      setErrorText(cleanUiError(err, "Could not build meeting brief."));
     } finally {
       setBriefLoadingId("");
     }
   };
 
   const handleSavePermissions = async () => {
+    setErrorText("");
+    setNotice("");
     try {
       await api.configureGoogleSuite({
         enabled_services: selectedServices,
@@ -652,205 +758,253 @@ export function GoogleWorkspacePage() {
         briefing_enabled: briefingEnabled,
       });
       await loadDashboard(true);
-      setCoreState("SUCCESS", "Updated Workspace scope & sync boundaries.");
-      setNotice("Permissions & sync boundaries saved. Reconnect if you enabled new Google scopes.");
+      setNotice("Permissions saved. Re-authorize below to apply updated scopes.");
     } catch (err) {
-      setErrorText(cleanUiError(err, "Could not save permissions."));
+      setErrorText(cleanUiError(err, "Failed to update settings."));
+    }
+  };
+
+  const handleTogglePause = async () => {
+    try {
+      await api.configureGoogleSuite({ sync_paused: !syncPaused });
+      await loadDashboard(true);
+      setNotice(!syncPaused ? "Background sync paused." : "Background sync resumed.");
+    } catch (err) {
+      setErrorText(cleanUiError(err, "Could not toggle sync."));
+    }
+  };
+
+  const handlePurgeCache = async () => {
+    try {
+      const res = await api.purgeGoogleCache();
+      await loadDashboard(true);
+      setNotice(`Cleared ${Number(res.purged_items ?? 0)} locally cached item(s).`);
+    } catch (err) {
+      setErrorText(cleanUiError(err, "Could not clear local cache."));
+    }
+  };
+
+  const handleSwitchAccount = async (email: string) => {
+    setErrorText("");
+    setSyncing(true);
+    setCoreState("MEMORY_RETRIEVAL", `Switching to ${email}…`);
+    try {
+      await api.switchGoogleAccount(email);
+      await loadDashboard(true);
+      setNotice(`Active account switched to ${email}.`);
+      setCoreState("SUCCESS", `Switched to ${email}.`);
+    } catch (err) {
+      setErrorText(cleanUiError(err, "Could not switch account."));
+    } finally {
+      setSyncing(false);
     }
   };
 
   const handleDisconnect = async (revoke: boolean) => {
+    setErrorText("");
     try {
       await api.logoutGoogleSuite({ revoke, remove_account: revoke });
       cachedWorkspaceDash = null;
-      setMeetingBrief(null);
-      setReplyTargetId(null);
       await loadDashboard(true);
+      setNotice(revoke ? "Revoked Google OAuth token and cleared local encrypted cache." : "Disconnected session.");
       setCoreState("IDLE", "Google Workspace disconnected.");
-      setNotice(
-        revoke
-          ? "Revoked remote Google OAuth access and wiped local encrypted tokens & cache."
-          : "Disconnected Google Workspace session.",
-      );
     } catch (err) {
-      setErrorText(cleanUiError(err, "Failed to disconnect Google Workspace."));
+      setErrorText(cleanUiError(err, "Failed to disconnect Google account."));
     }
   };
 
-  const ownerDisplay = formatName(ownerName ?? "");
-  const healthScore = Number(health.overall_score ?? 0);
+  const handleToggleGoogleTask = async (rawId: string, done: boolean) => {
+    try {
+      await api.updateGoogleTask(rawId, { completed: !done });
+      await loadDashboard(true);
+    } catch (err) {
+      setErrorText(cleanUiError(err, "Could not update Google Task."));
+    }
+  };
+
+  const displayOwner = formatName(ownerName || "Siva");
 
   return (
-    <div className="omnis-page-container" data-testid="google-workspace-page">
-      {/* Compact Spatial Header */}
-      <div className="omnis-page-header">
+    <motion.div
+      className="omnis-page-container omnis-gws-page"
+      data-testid="google-workspace-page"
+      initial={{ opacity: 0, y: 12 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.34, ease: spatialEase }}
+    >
+      {/* Compact Header */}
+      <div className="omnis-page-header" style={{ alignItems: "center", flexWrap: "wrap", gap: 14 }}>
         <div>
-          <div className="eyebrow">LIVING GOOGLE WORKSPACE INTELLIGENCE LAYER</div>
+          <div className="eyebrow">GOOGLE WORKSPACE</div>
           <h1 className="omnis-page-title">Google Workspace</h1>
+          <p className="omnis-gws-subtitle">
+            {signedIn
+              ? `${accountEmail || "Connected Account"} · Synced ${lastSynced}`
+              : "Connect your Google account privately with least-privilege permissions and local encryption."}
+          </p>
         </div>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-          {signedIn && accounts.length > 1 && (
-            <select
-              className="glass-select"
-              aria-label="Switch Google account"
-              value={accountEmail}
-              onChange={(e) => void api.switchGoogleAccount(e.target.value).then(() => loadDashboard(true))}
-            >
-              {accounts.map((a) => (
-                <option key={String(a.account_email)} value={String(a.account_email)}>
-                  {String(a.account_email)}
-                </option>
-              ))}
-            </select>
-          )}
-          {signedIn ? (
+
+        <div className="omnis-gws-header-controls">
+          {signedIn && (
             <>
-              <span className="pill-badge emerald" title={`DPAPI Encrypted · Analyzed in ${analysisMs}ms`}>
-                <span className="live-dot emerald" />
-                {accountEmail || "Connected"}
-              </span>
-              <span className="pill-badge gold" title="Real-time Workspace Health Score">
-                Health {healthScore}%
-              </span>
-              <button type="button" className="btn-gold" disabled={syncing} onClick={() => void handleSyncNow()}>
+              <div className="omnis-tabs" role="tablist" aria-label="Google Workspace views" style={{ margin: 0 }}>
+                {WORKSPACE_VIEWS.map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={view === tab.id}
+                    className={`omnis-tab ${view === tab.id ? "active" : ""}`}
+                    onClick={() => setView(tab.id)}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                className="btn-gold"
+                onClick={() => void handleSyncNow()}
+                disabled={syncing || !online}
+              >
                 {syncing ? "Syncing…" : "↻ Sync"}
               </button>
-              <button type="button" className="btn-glass" onClick={() => void handleConnectGoogle(true)}>
-                + Account
-              </button>
             </>
-          ) : (
-            <span className={`pill-badge ${!online ? "amber" : oneClickReady ? "gold" : "amber"}`}>
-              <span className={`live-dot ${!online ? "amber" : oneClickReady ? "gold" : "amber"}`} />
-              {!online ? "Device Offline" : oneClickReady ? "One-Click OAuth Ready" : "OAuth Setup Needed"}
+          )}
+          {!signedIn && (
+            <span className={`pill-badge ${oneClickReady ? "gold" : ""}`}>
+              <span className={`omnis-dot ${oneClickReady ? "is-gold" : ""}`} />
+              {oneClickReady ? "Ready to Connect" : "Setup Needed"}
             </span>
           )}
         </div>
       </div>
 
-      {notice && (
-        <div className="glass-panel glass-panel-gold" style={{ padding: "10px 16px", marginBottom: 14, fontSize: 12.5 }}>
-          <span style={{ color: "var(--gold-bright)", marginRight: 8 }}>✦</span>
-          {notice}
-        </div>
-      )}
-      {errorText && (
-        <div className="glass-panel" style={{ padding: "10px 16px", marginBottom: 14, fontSize: 12.5, borderColor: "rgba(239,68,68,0.45)", color: "#fca5a5" }}>
-          {errorText}
+      {notice && <div className="omnis-gws-banner is-info" role="status">{notice}</div>}
+      {errorText && <div className="omnis-gws-banner is-danger" role="alert">{errorText}</div>}
+      {!online && (
+        <div className="omnis-gws-banner is-danger">
+          Device is offline. Google Workspace sync requires an internet connection.
         </div>
       )}
 
-      {/* Living Core Synchronization Wave Banner */}
+      {/* Compact Sync Progress Strip */}
       <AnimatePresence>
-        {(syncing || awaitingOAuth) && (
+        {syncing && (
           <motion.div
             className="glass-panel glass-panel-gold omnis-gws-sync-banner"
-            data-testid="google-sync-banner"
             initial={{ opacity: 0, y: -8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
-            transition={{ duration: 0.28, ease: spatialEase }}
+            transition={{ duration: 0.25, ease: spatialEase }}
           >
-            <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
               <OmnisCore size="dock" stateOverride="MEMORY_RETRIEVAL" decorative />
-              <div>
-                <div className="eyebrow" style={{ color: "var(--cyan)" }}>
-                  {awaitingOAuth ? "AWAITING GOOGLE LOOPBACK AUTHORIZATION" : "LIVING WORKSPACE SYNCHRONIZATION"}
+              <div style={{ flex: 1 }}>
+                <div style={{ fontSize: 13.5, fontWeight: 560, color: "var(--gold-bright)" }}>
+                  Synchronizing Google Workspace…
                 </div>
-                <p style={{ margin: "4px 0 0", fontSize: 13, color: "var(--text-primary)" }}>
-                  {awaitingOAuth
-                    ? "Complete sign-in in your system browser. OMNIS encrypts tokens & cache via Windows DPAPI and illuminates Workspace Intelligence automatically."
-                    : "Gold knowledge pulses active — cross-linking Gmail, Calendar, Drive, Docs, Sheets, Forms & Tasks with Project Brain."}
-                </p>
+                <div className="omnis-gws-sync-chips" style={{ marginTop: 6 }}>
+                  {selectedServices.map((svcId, idx) => (
+                    <span key={svcId} className={`pill-badge ${idx <= syncStageIndex ? "cyan" : ""}`}>
+                      {idx < syncStageIndex ? "✓ " : ""}{svcId}
+                    </span>
+                  ))}
+                </div>
               </div>
-            </div>
-            <div className="omnis-gws-sync-chips">
-              {selectedServices.map((svc, idx) => (
-                <span key={svc} className={`pill-badge ${!awaitingOAuth && idx <= syncStageIndex ? "cyan" : ""}`}>
-                  {!awaitingOAuth && idx <= syncStageIndex ? "✓ " : "○ "}
-                  {svc}
-                </span>
-              ))}
             </div>
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* ====================================================================
-          STATE A: NATIVE OMNIS ONBOARDING & TRUST SURFACE (BEFORE SIGN-IN)
-         ==================================================================== */}
-      {!loading && !signedIn ? (
-        <motion.div
-          className="omnis-gws-onboarding"
-          data-testid="google-workspace-onboarding"
-          variants={glassCardVariants}
-          initial="initial"
-          animate="animate"
-        >
-          <div className="glass-panel glass-panel-gold omnis-gws-hero">
+      {loading && !dash ? (
+        <div className="glass-panel" style={{ padding: 28 }}>
+          <div className="omnis-muted">Loading Google Workspace…</div>
+        </div>
+      ) : !signedIn ? (
+        /* =====================================================================
+           PRE-CONNECTION ONBOARDING & TRUST SURFACE
+           ===================================================================== */
+        <div className="omnis-stack" data-testid="google-workspace-onboarding">
+          <motion.div
+            className="glass-panel glass-panel-gold omnis-gws-hero"
+            variants={glassCardVariants}
+            initial="hidden"
+            animate="visible"
+          >
             <div className="omnis-gws-hero-core">
-              <OmnisCore size="dock" decorative />
-              <div>
-                <div className="eyebrow">NOT A GMAIL CLONE — A LIVING INTELLIGENCE LAYER</div>
-                <h2 style={{ margin: "4px 0 6px", fontSize: 21, fontWeight: 520, color: "var(--text-primary)" }}>
-                  Let OMNIS Understand Your Google Workspace
-                </h2>
-                <p className="muted" style={{ margin: 0, maxWidth: 700, lineHeight: 1.55 }}>
-                  Connect Gmail, Calendar, Drive, Docs, Sheets, Forms, Tasks, Contacts, and Meet directly into
-                  Project Brain, Second Brain Memory Candidates, 5-tone Reply with OMNIS, Unified Tasks, and
-                  Executive Daily Briefings — with encrypted local storage and mandatory approval before every action.
-                </p>
+              <OmnisCore size="mini" stateOverride={awaitingOAuth ? "AI_THINKING" : "IDLE"} decorative />
+            </div>
+            <div className="omnis-gws-hero-copy">
+              <div className="eyebrow">PRIVATE GOOGLE WORKSPACE ACCESS</div>
+              <h2>Connect Your Google Account in One Click</h2>
+              <p>
+                View your Gmail, Drive, Docs, Sheets, Forms, Calendar, and Tasks directly in OMNIS — encrypted locally via{" "}
+                {encryptionLabel}, with zero automatic sending.
+              </p>
+              <div className="omnis-gws-actions-row" style={{ marginTop: 14 }}>
+                <button
+                  type="button"
+                  data-testid="google-one-click-connect"
+                  className="btn-gold"
+                  style={{ padding: "10px 20px", fontSize: 13.5 }}
+                  disabled={awaitingOAuth || !online}
+                  onClick={() => void handleConnectGoogle(false)}
+                >
+                  {awaitingOAuth ? "Waiting for Browser Sign-In…" : "✦ Connect with Google"}
+                </button>
+                <span className="omnis-muted" style={{ fontSize: 12 }}>
+                  {oneClickReady
+                    ? "Opens official Google OAuth 2.0 loopback flow in your browser"
+                    : "Open Advanced below to add your Google Cloud Desktop OAuth client"}
+                </span>
               </div>
             </div>
-            <div className="omnis-gws-cta-row">
-              <button
-                type="button"
-                className="btn-gold"
-                data-testid="google-one-click-connect"
-                disabled={!online || awaitingOAuth}
-                onClick={() => void handleConnectGoogle(false)}
-                style={{ padding: "10px 22px", fontSize: 13.5 }}
-              >
-                ✦ {awaitingOAuth ? "Waiting for Google Sign-In…" : "Connect with Google"}
-              </button>
-              <span className="muted" style={{ fontSize: 12 }}>
-                {oneClickReady
-                  ? "One-click OAuth 2.0 PKCE loopback via system browser · Tokens & cache DPAPI-encrypted"
-                  : "Set OMNIS_GOOGLE_CLIENT_ID or open Advanced below to link your Google Cloud Desktop client"}
-              </span>
-            </div>
-          </div>
+          </motion.div>
 
-          <div className="omnis-grid-2">
+          {/* Trust Guarantees */}
+          <div className="omnis-grid-2" data-testid="google-trust-screen">
             <div className="glass-panel">
-              <div className="eyebrow" style={{ color: "var(--cyan)" }}>WHAT OMNIS UNDERSTANDS</div>
+              <div className="eyebrow" style={{ color: "var(--cyan)" }}>WHAT OMNIS CAN ACCESS</div>
               <ul className="omnis-trust-list">
-                <li><strong>Only checked services below</strong> — disabled scopes are never requested or synced.</li>
-                <li>Email intent, deadlines, sentiment, project links &amp; context-aware draft replies.</li>
-                <li>Drive, Docs, Sheets &amp; Forms as Knowledge Sources + Pre-Meeting Living Briefs.</li>
+                <li><strong>Only the services you check below</strong> — unchecked services are never queried.</li>
+                <li>Your recent emails, Drive files, Docs, Sheets, Forms, meetings, and tasks in one clean view.</li>
               </ul>
             </div>
             <div className="glass-panel">
-              <div className="eyebrow" style={{ color: "var(--gold-bright)" }}>STRICT OMNIS TRUST GUARANTEES</div>
+              <div className="eyebrow" style={{ color: "var(--gold)" }}>WHAT OMNIS NEVER DOES</div>
               <ul className="omnis-trust-list">
-                <li><strong>Zero automatic sending or external mutations</strong> — every action requires approval.</li>
-                <li><strong>Zero silent memory saves</strong> — insights appear as approval-gated Memory Candidates.</li>
-                <li><strong>Full local encryption</strong> ({encryptionLabel}) + Prompt-Injection Firewall.</li>
+                <li><strong>Never sends emails or edits files automatically</strong> — every write requires explicit approval.</li>
+                <li><strong>Never stores plaintext tokens or cache</strong> — encrypted via {encryptionLabel}.</li>
               </ul>
             </div>
           </div>
 
+          {/* 9-Service Permission Checklist */}
           <div className="glass-panel">
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 14, flexWrap: "wrap" }}>
+            <div className="omnis-gws-panel-head" style={{ marginBottom: 14 }}>
               <div>
-                <div className="eyebrow">GRANULAR PERMISSION CHECKLIST</div>
-                <h3 style={{ margin: "2px 0 0", fontSize: 15 }}>Enable Individual Google Workspace Services</h3>
+                <div className="eyebrow">PERMISSION CHECKLIST</div>
+                <div style={{ fontSize: 15, fontWeight: 540 }}>Choose Which Google Services to Connect</div>
               </div>
-              <div style={{ display: "flex", gap: 8 }}>
-                <button type="button" className="btn-glass" onClick={() => setSelectedServices(catalog.map((c) => c.id))}>Select All</button>
-                <button type="button" className="btn-glass" onClick={() => setSelectedServices(["gmail", "calendar", "drive", "docs", "forms"])}>Core Intelligence</button>
+              <div className="omnis-gws-actions-row">
+                <button
+                  type="button"
+                  className="btn-glass"
+                  onClick={() => setSelectedServices(catalog.map((c) => c.id))}
+                >
+                  Select All
+                </button>
+                <button
+                  type="button"
+                  className="btn-glass"
+                  onClick={() => setSelectedServices(["gmail", "calendar", "drive", "docs", "sheets", "forms"])}
+                >
+                  Core Essentials
+                </button>
               </div>
             </div>
+
             <div className="omnis-gws-perm-grid" data-testid="google-permission-checklist">
               {catalog.map((svc) => {
                 const checked = selectedServices.includes(svc.id);
@@ -859,18 +1013,29 @@ export function GoogleWorkspacePage() {
                   <div key={svc.id} className={`omnis-gws-perm-card ${checked ? "active" : ""}`}>
                     <label className="omnis-gws-perm-head">
                       <input type="checkbox" checked={checked} onChange={() => toggleService(svc.id)} />
-                      <strong>{svc.label}</strong>
+                      <span className="omnis-gws-perm-title">{svc.label}</span>
                     </label>
-                    <p className="muted" style={{ fontSize: 12, margin: "6px 0 10px", lineHeight: 1.45 }}>{svc.description}</p>
-                    {svc.note && <p style={{ fontSize: 11, color: "var(--gold)", margin: "0 0 8px" }}>{svc.note}</p>}
+                    <p className="omnis-gws-perm-desc">{svc.description}</p>
                     <div className="omnis-gws-perm-foot">
-                      <span className="pill-badge" style={{ fontSize: 10 }}>
-                        {checked ? (mode === "write" && svc.supports_write ? "Read + Approval Actions" : "Read-Only") : "Disabled"}
+                      <span className="omnis-muted" style={{ fontSize: 11 }}>
+                        {svc.supports_write ? (mode === "write" ? "Read + Approval Actions" : "Read-Only") : "Read-Only"}
                       </span>
-                      {checked && svc.supports_write && (
+                      {svc.supports_write && checked && (
                         <div className="omnis-seg-mini">
-                          <button type="button" className={mode === "read" ? "active" : ""} onClick={() => toggleAccessMode(svc.id, "read")}>Read</button>
-                          <button type="button" className={mode === "write" ? "active" : ""} onClick={() => toggleAccessMode(svc.id, "write")}>+ Actions</button>
+                          <button
+                            type="button"
+                            className={mode === "read" ? "active" : ""}
+                            onClick={() => toggleAccessMode(svc.id, "read")}
+                          >
+                            Read
+                          </button>
+                          <button
+                            type="button"
+                            className={mode === "write" ? "active" : ""}
+                            onClick={() => toggleAccessMode(svc.id, "write")}
+                          >
+                            + Actions
+                          </button>
                         </div>
                       )}
                     </div>
@@ -880,199 +1045,832 @@ export function GoogleWorkspacePage() {
             </div>
           </div>
 
-          <div className="glass-panel omnis-gws-trust-strip" data-testid="google-trust-screen">
-            <div className="eyebrow">OMNIS PRIVACY &amp; ENCRYPTION ARCHITECTURE</div>
-            <div className="omnis-gws-trust-pills">
-              <span>◆ Tokens, Identity &amp; Local Cache Encrypted ({encryptionLabel})</span>
-              <span>◆ Revoke Access Anytime in 1 Click</span>
-              <span>◆ Mandatory Approval Before Every Send/Edit</span>
-              <span>◆ Prompt-Injection Firewall Active</span>
-            </div>
-          </div>
-
+          {/* Collapsed Advanced Custom Credentials */}
           <details className="glass-panel omnis-gws-advanced">
-            <summary>Advanced · Self-Hosted Google Cloud Desktop Credentials (Optional)</summary>
-            <form onSubmit={(e) => void handleSaveCustomOAuth(e)} style={{ marginTop: 14, display: "grid", gap: 10 }}>
+            <summary>Advanced · Custom Google Cloud OAuth Credentials (Optional)</summary>
+            <form onSubmit={(e) => void handleSaveCustomOAuth(e)} className="omnis-stack" style={{ marginTop: 12 }}>
               <textarea
-                className="glass-input mono"
+                className="glass-input"
                 rows={3}
-                placeholder="Paste Google Cloud Desktop client_secret.json (optional)"
+                placeholder="Paste Google Cloud Desktop client_secret_*.json here..."
                 value={clientSecretJson}
                 onChange={(e) => setClientSecretJson(e.target.value)}
               />
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: 8 }}>
-                <input className="glass-input mono" placeholder="Or Desktop Client ID" value={customClientId} onChange={(e) => setCustomClientId(e.target.value)} />
-                <input className="glass-input mono" type="password" placeholder="Client Secret (optional)" value={customClientSecret} onChange={(e) => setCustomClientSecret(e.target.value)} />
-                <button type="submit" className="btn-gold">Save Credentials</button>
+              <div className="omnis-grid-2">
+                <input
+                  className="glass-input"
+                  placeholder="Or OAuth Desktop Client ID"
+                  value={customClientId}
+                  onChange={(e) => setCustomClientId(e.target.value)}
+                />
+                <input
+                  className="glass-input"
+                  type="password"
+                  placeholder="OAuth Client Secret (optional)"
+                  value={customClientSecret}
+                  onChange={(e) => setCustomClientSecret(e.target.value)}
+                />
+              </div>
+              <div>
+                <button type="submit" className="btn-gold">Save & Encrypt Credentials</button>
               </div>
             </form>
           </details>
-        </motion.div>
+        </div>
       ) : (
-        /* ====================================================================
-           STATE B: SPATIAL LIVING GOOGLE WORKSPACE INTELLIGENCE CENTER
-           ==================================================================== */
+        /* =====================================================================
+           CONNECTED GOOGLE WORKSPACE — CLEAN 3-VIEW DESIGN
+           ===================================================================== */
         <div className="omnis-stack">
-          {/* 7 Clean Spatial Intelligence Lenses */}
-          <div className="omnis-tabs" role="tablist" aria-label="Google Workspace Intelligence lenses">
-            {INTEL_LENSES.map((l) => (
-              <button
-                key={l.id}
-                type="button"
-                role="tab"
-                aria-selected={lens === l.id}
-                className={`omnis-tab ${lens === l.id ? "active" : ""}`}
-                onClick={() => setLens(l.id)}
-              >
-                {l.label}
-              </button>
-            ))}
-          </div>
-
-          {/* ===================== LENS 1: OVERVIEW ===================== */}
-          {lens === "overview" && (
-            <div className="omnis-stack">
-              {/* Spatial Living Workspace Constellation + Executive Daily Briefing */}
-              <div className="omnis-grid-2">
-                <div className="glass-panel glass-panel-gold omnis-gws-constellation-card">
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <div className="eyebrow">WORKSPACE INTELLIGENCE CONSTELLATION</div>
-                    <span className="muted mono" style={{ fontSize: 10.5 }}>
-                      {analysisMs}ms · {syncPaused ? "Paused" : `Synced ${lastSynced}`}
-                    </span>
+          {/* Pending Approvals Banner (only visible when an action truly needs approval) */}
+          {awaitingActions.length > 0 && (
+            <div className="glass-panel glass-panel-gold" style={{ padding: "14px 18px" }}>
+              <div className="omnis-gws-panel-head" style={{ marginBottom: 10 }}>
+                <div>
+                  <div className="eyebrow" style={{ color: "var(--gold-bright)" }}>APPROVAL REQUIRED</div>
+                  <div style={{ fontSize: 13.5, fontWeight: 540 }}>
+                    {awaitingActions.length} external action(s) waiting for your confirmation
                   </div>
-                  <div className="omnis-gws-constellation">
-                    <svg viewBox="0 0 420 220" className="omnis-gws-constellation-svg" aria-hidden="true">
-                      <defs>
-                        <linearGradient id="gwsSynGold" x1="0%" y1="0%" x2="100%" y2="0%">
-                          <stop offset="0%" stopColor="#38e8ff" stopOpacity="0.6" />
-                          <stop offset="100%" stopColor="#ecd289" stopOpacity="0.65" />
-                        </linearGradient>
-                      </defs>
-                      <line x1="210" y1="110" x2="72" y2="42" stroke="url(#gwsSynGold)" strokeWidth="1.2" strokeDasharray="3 4" />
-                      <line x1="210" y1="110" x2="348" y2="42" stroke="url(#gwsSynGold)" strokeWidth="1.2" strokeDasharray="3 4" />
-                      <line x1="210" y1="110" x2="58" y2="112" stroke="url(#gwsSynGold)" strokeWidth="1.2" strokeDasharray="3 4" />
-                      <line x1="210" y1="110" x2="362" y2="112" stroke="url(#gwsSynGold)" strokeWidth="1.2" strokeDasharray="3 4" />
-                      <line x1="210" y1="110" x2="88" y2="180" stroke="url(#gwsSynGold)" strokeWidth="1.2" strokeDasharray="3 4" />
-                      <line x1="210" y1="110" x2="332" y2="180" stroke="url(#gwsSynGold)" strokeWidth="1.2" strokeDasharray="3 4" />
-                    </svg>
-                    <div className="omnis-gws-constellation-core">
-                      <OmnisCore size="dock" decorative />
+                </div>
+              </div>
+              <div className="omnis-list">
+                {awaitingActions.map((act) => (
+                  <div key={String(act.id)} className="omnis-list-row">
+                    <div>
+                      <div style={{ fontSize: 13.5, fontWeight: 540 }}>{String(act.title ?? act.action_type)}</div>
+                      <div className="omnis-muted" style={{ fontSize: 11.5 }}>
+                        {String(act.service ?? "google").toUpperCase()} · {String(act.action_type ?? "")}
+                      </div>
                     </div>
-                    <button type="button" className="omnis-const-node pos-tl" onClick={() => setLens("email")}>
-                      <strong>Gmail</strong><span>{emailIntel.length} analyzed</span>
-                    </button>
-                    <button type="button" className="omnis-const-node pos-tr" onClick={() => setLens("calendar")}>
-                      <strong>Calendar</strong><span>{calIntel.length} upcoming</span>
-                    </button>
-                    <button type="button" className="omnis-const-node pos-ml" onClick={() => setLens("documents")}>
-                      <strong>Docs &amp; Forms</strong><span>{docIntel.length} sources</span>
-                    </button>
-                    <button type="button" className="omnis-const-node pos-mr" onClick={() => setLens("tasks")}>
-                      <strong>Tasks</strong><span>{unifiedTasks.length} unified</span>
-                    </button>
-                    <button type="button" className="omnis-const-node pos-bl" onClick={() => navigate("/brain")}>
-                      <strong>Project Brain</strong><span>{Number(health.project_impact_pct ?? 0)}% linked</span>
-                    </button>
-                    <button type="button" className="omnis-const-node pos-br" onClick={() => navigate("/memory")}>
-                      <strong>Second Brain</strong><span>{memoryCandidates.length} pending</span>
-                    </button>
+                    <div className="omnis-gws-actions-row">
+                      <button
+                        type="button"
+                        className="btn-gold"
+                        onClick={() => void handleResolveApproval(String(act.id), true)}
+                      >
+                        ✓ Approve & Execute
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-glass"
+                        onClick={() => void handleResolveApproval(String(act.id), false)}
+                      >
+                        Reject
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* =================================================================
+              VIEW 1: WORKSPACE (ALL-IN-ONE UNIFIED MAIL + DOCS + SCHEDULE/TASKS)
+              ================================================================= */}
+          {view === "workspace" && (
+            <div className="omnis-stack" data-testid="google-unified-workspace">
+              {/* Unified Search + Clean Summary Bar */}
+              <div className="omnis-gws-toolbar">
+                <input
+                  className="glass-input omnis-gws-search"
+                  placeholder="Search emails, docs, sheets, forms, meetings, or tasks…"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                />
+                <div className="omnis-gws-quick-counts">
+                  <span className="pill-badge cyan">{emailIntel.length} Emails{unreadCount > 0 ? ` · ${unreadCount} unread` : ""}</span>
+                  <span className="pill-badge gold">{docIntel.length} Files</span>
+                  {calIntel.length > 0 && <span className="pill-badge">{calIntel.length} Meetings</span>}
+                  {unifiedTasks.length > 0 && <span className="pill-badge">{unifiedTasks.length} Tasks</span>}
+                </div>
+              </div>
+
+              {/* Clean Full Email Reader Panel (opens inline when an email is clicked) */}
+              <AnimatePresence>
+                {readerEmailId && readerData && (
+                  <motion.div
+                    className="glass-panel omnis-gws-reader"
+                    data-testid="google-email-reader"
+                    initial={{ opacity: 0, y: -8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -8 }}
+                    transition={{ duration: 0.22, ease: spatialEase }}
+                  >
+                    <div className="omnis-gws-panel-head" style={{ alignItems: "flex-start", gap: 12 }}>
+                      <div style={{ minWidth: 0 }}>
+                        <div className="eyebrow" style={{ color: "var(--cyan)" }}>EMAIL READER</div>
+                        <h3 className="omnis-gws-reader-subject">{String(readerData.subject ?? "(No Subject)")}</h3>
+                        <div className="omnis-gws-reader-meta">
+                          <span><strong>From:</strong> {String(readerData.sender ?? "")}</span>
+                          {Boolean(readerData.to) && <span><strong>To:</strong> {String(readerData.to)}</span>}
+                          {Boolean(readerData.date) && <span>{formatDateTime(readerData.date)}</span>}
+                        </div>
+                      </div>
+                      <div className="omnis-gws-actions-row" style={{ flexShrink: 0 }}>
+                        <button
+                          type="button"
+                          className="btn-gold"
+                          onClick={() => void handleOpenSmartReply(readerEmailId, "professional")}
+                        >
+                          ✦ Reply with OMNIS
+                        </button>
+                        {Boolean(readerData.unread) && (
+                          <button
+                            type="button"
+                            className="btn-glass"
+                            onClick={() => void handleMarkEmailRead(readerEmailId)}
+                          >
+                            Mark Read
+                          </button>
+                        )}
+                        {Boolean(readerData.gmail_url) && (
+                          <a
+                            className="btn-glass"
+                            href={String(readerData.gmail_url)}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            Gmail ↗
+                          </a>
+                        )}
+                        <button
+                          type="button"
+                          className="btn-glass"
+                          onClick={() => { setReaderEmailId(null); setReaderData(null); }}
+                        >
+                          Close
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="omnis-gws-reader-body">
+                      {readerLoading ? (
+                        <div className="omnis-muted">Loading full email content…</div>
+                      ) : (
+                        String(readerData.body ?? "No body text available.")
+                      )}
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              {/* Clean Smart Reply Studio Panel (opens when user clicks ✦ Reply) */}
+              <AnimatePresence>
+                {replyTargetId && (
+                  <motion.div
+                    className="glass-panel glass-panel-gold omnis-gws-reply-studio"
+                    data-testid="reply-with-omnis-studio"
+                    initial={{ opacity: 0, y: -8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -8 }}
+                    transition={{ duration: 0.22, ease: spatialEase }}
+                  >
+                    <div className="omnis-gws-panel-head" style={{ flexWrap: "wrap", gap: 10 }}>
+                      <div>
+                        <div className="eyebrow" style={{ color: "var(--gold-bright)" }}>
+                          REPLY WITH OMNIS · APPROVAL REQUIRED
+                        </div>
+                        <div style={{ fontSize: 14.5, fontWeight: 560 }}>
+                          {replyData ? `To: ${String(replyData.to ?? "")}` : "Drafting reply…"}
+                        </div>
+                      </div>
+                      <div className="omnis-gws-actions-row" style={{ flexWrap: "wrap" }}>
+                        {REPLY_TONES.map((t) => (
+                          <button
+                            key={t.id}
+                            type="button"
+                            className={replyTone === t.id ? "btn-gold" : "btn-glass"}
+                            onClick={() => void handleOpenSmartReply(replyTargetId, t.id, replyCustomHint)}
+                            disabled={replyLoading}
+                          >
+                            {t.label}
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          className="btn-glass"
+                          onClick={() => { setReplyTargetId(null); setReplyData(null); }}
+                        >
+                          Close
+                        </button>
+                      </div>
+                    </div>
+
+                    {replyTone === "custom" && (
+                      <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+                        <input
+                          className="glass-input"
+                          placeholder="Add guidance (e.g., ask for status update by tomorrow morning)…"
+                          value={replyCustomHint}
+                          onChange={(e) => setReplyCustomHint(e.target.value)}
+                        />
+                        <button
+                          type="button"
+                          className="btn-gold"
+                          onClick={() => void handleOpenSmartReply(replyTargetId, "custom", replyCustomHint)}
+                          disabled={replyLoading}
+                        >
+                          Regenerate
+                        </button>
+                      </div>
+                    )}
+
+                    {replyLoading ? (
+                      <div className="omnis-muted" style={{ padding: "18px 0" }}>
+                        Drafting a clean {replyTone} reply…
+                      </div>
+                    ) : replyData ? (
+                      <div style={{ marginTop: 12, display: "grid", gap: 10 }}>
+                        {/* Only show genuinely verified context sources as clean inline pills */}
+                        {Array.isArray(replyData.context_used) && replyData.context_used.length > 0 && (
+                          <div className="omnis-gws-context-strip">
+                            <span className="omnis-muted" style={{ fontSize: 11.5 }}>Grounded in:</span>
+                            {(replyData.context_used as { source: string; detail: string }[]).map((c, idx) => (
+                              <span key={idx} className="pill-badge" title={c.detail}>
+                                {c.source}: {c.detail.length > 46 ? `${c.detail.slice(0, 45)}…` : c.detail}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+
+                        <input
+                          className="glass-input"
+                          value={editSubject}
+                          onChange={(e) => setEditSubject(e.target.value)}
+                          placeholder="Subject"
+                        />
+                        <textarea
+                          className="glass-input"
+                          rows={6}
+                          value={editBody}
+                          onChange={(e) => setEditBody(e.target.value)}
+                        />
+                        <div className="omnis-gws-panel-head" style={{ flexWrap: "wrap", gap: 10 }}>
+                          <div className="omnis-gws-actions-row">
+                            <button
+                              type="button"
+                              className="btn-glass"
+                              onClick={() => void handleCommitSmartReply("draft")}
+                            >
+                              Save as Gmail Draft
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-gold"
+                              onClick={() => void handleCommitSmartReply("queue_send")}
+                            >
+                              ✦ Queue Approval to Send
+                            </button>
+                          </div>
+                          <span className="omnis-muted" style={{ fontSize: 11.5 }}>
+                            OMNIS never sends without your final approval · {String(replyData.model_used ?? "")}
+                          </span>
+                        </div>
+                      </div>
+                    ) : null}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              {/* Pre-Meeting Brief Drawer (only when user opens Prep Brief on a meeting) */}
+              <AnimatePresence>
+                {meetingBrief && (
+                  <motion.div
+                    className="glass-panel glass-panel-gold"
+                    initial={{ opacity: 0, y: -8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -8 }}
+                  >
+                    <div className="omnis-gws-panel-head" style={{ marginBottom: 10 }}>
+                      <div>
+                        <div className="eyebrow" style={{ color: "var(--gold-bright)" }}>PRE-MEETING BRIEF</div>
+                        <div style={{ fontSize: 15, fontWeight: 560 }}>
+                          {String((meetingBrief.event as Record<string, unknown> | undefined)?.title ?? "Meeting")}
+                        </div>
+                      </div>
+                      <button type="button" className="btn-glass" onClick={() => setMeetingBrief(null)}>Close</button>
+                    </div>
+                    <ul className="omnis-trust-list">
+                      {((meetingBrief.talking_points as string[]) ?? []).map((pt, i) => <li key={i}>{pt}</li>)}
+                    </ul>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              {/* MAIN 2-COLUMN UNIFIED WORKSPACE (INBOX + FILES/DOCS + SCHEDULE/TASKS) */}
+              <div className="omnis-gws-unified-grid">
+                {/* LEFT COLUMN: GMAIL INBOX */}
+                <div className="glass-panel omnis-gws-panel" data-testid="google-inbox-panel">
+                  <div className="omnis-gws-panel-head">
+                    <div>
+                      <div className="eyebrow" style={{ color: "var(--cyan)" }}>GMAIL</div>
+                      <h2 className="omnis-gws-panel-title">Inbox ({filteredEmails.length})</h2>
+                    </div>
+                    <div className="omnis-seg-mini" role="group" aria-label="Filter emails">
+                      {(["all", "unread", "action"] as MailFilterMode[]).map((mode) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          className={mailFilter === mode ? "active" : ""}
+                          onClick={() => setMailFilter(mode)}
+                        >
+                          {mode === "all" ? "All" : mode === "unread" ? `Unread (${unreadCount})` : "Action"}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="omnis-gws-scroll-list is-mail">
+                    {filteredEmails.length === 0 ? (
+                      <div className="omnis-gws-empty">
+                        {searchQuery ? "No emails match your search." : "No synced inbox messages yet."}
+                      </div>
+                    ) : (
+                      filteredEmails.map((em) => {
+                        const id = String(em.id ?? "");
+                        const unread = Boolean(em.unread);
+                        const active = readerEmailId === id || replyTargetId === id;
+                        const badge = actionableIntentBadge(String(em.intent ?? ""));
+                        const proj = em.referenced_project as { name: string } | null;
+                        const gmailUrl = `https://mail.google.com/mail/u/0/#inbox/${encodeURIComponent(id)}`;
+                        return (
+                          <div
+                            key={id}
+                            className={`omnis-mail-row ${unread ? "is-unread" : ""} ${active ? "is-selected" : ""}`}
+                          >
+                            <div
+                              className="omnis-mail-main"
+                              role="button"
+                              tabIndex={0}
+                              onClick={() => void handleReadEmail(em)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter" || e.key === " ") {
+                                  e.preventDefault();
+                                  void handleReadEmail(em);
+                                }
+                              }}
+                            >
+                              <div className="omnis-mail-top">
+                                <div className="omnis-mail-sender">
+                                  {unread && <span className="omnis-mail-dot" aria-label="Unread" />}
+                                  <span>{String(em.sender_name ?? "Unknown Sender")}</span>
+                                  {badge && <span className={`omnis-gws-tag ${badge.cls}`}>{badge.label}</span>}
+                                  {proj && <span className="omnis-gws-tag is-gold">◆ {proj.name}</span>}
+                                </div>
+                                <span className="omnis-mail-date">{formatShortDate(em.date)}</span>
+                              </div>
+                              <div className="omnis-mail-subject">{String(em.subject ?? "(No Subject)")}</div>
+                              {Boolean(em.summary) && (
+                                <div className="omnis-mail-snippet">{String(em.summary)}</div>
+                              )}
+                            </div>
+
+                            <div className="omnis-mail-actions">
+                              <button
+                                type="button"
+                                className="omnis-btn-subtle"
+                                onClick={() => void handleReadEmail(em)}
+                              >
+                                Read
+                              </button>
+                              <button
+                                type="button"
+                                className="omnis-btn-subtle is-gold"
+                                onClick={() => void handleOpenSmartReply(id, "professional")}
+                              >
+                                ✦ Reply
+                              </button>
+                              <a
+                                className="omnis-btn-subtle"
+                                href={gmailUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                              >
+                                Gmail ↗
+                              </a>
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
                   </div>
                 </div>
 
-                {/* Executive Daily Intelligence Briefing */}
-                <div className="glass-panel" data-testid="google-executive-briefing">
-                  <div className="eyebrow" style={{ color: "var(--gold-bright)" }}>EXECUTIVE DAILY INTELLIGENCE BRIEFING</div>
-                  <h2 style={{ margin: "6px 0 12px", fontSize: 19, fontWeight: 480 }}>
-                    {timeOfDayGreeting()}{ownerDisplay ? `, ${ownerDisplay}` : ""}.
-                  </h2>
-                  {execLines.length === 0 ? (
-                    <p className="muted" style={{ fontSize: 13 }}>
-                      Your Workspace is calm and synchronized. Click <strong>↻ Sync</strong> to pull the latest emails, meetings, docs, and form responses.
-                    </p>
-                  ) : (
-                    <div className="omnis-briefing-bullets">
-                      {execLines.map((line, i) => (
-                        <div key={i} className="omnis-briefing-line">
-                          <span className={`live-dot ${line.tone}`} />
-                          <span>{line.text}</span>
-                        </div>
+                {/* RIGHT COLUMN: FILES & DOCS + SCHEDULE & TASKS */}
+                <div className="omnis-gws-right-stack">
+                  {/* PANEL A: DRIVE, DOCS, SHEETS, FORMS */}
+                  <div className="glass-panel omnis-gws-panel" data-testid="google-files-panel">
+                    <div className="omnis-gws-panel-head">
+                      <div>
+                        <div className="eyebrow" style={{ color: "var(--gold)" }}>DRIVE · DOCS · SHEETS · FORMS</div>
+                        <h2 className="omnis-gws-panel-title">Files & Documents ({filteredDocs.length})</h2>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn-glass"
+                        style={{ padding: "5px 10px", fontSize: 11.5 }}
+                        onClick={() => setShowNewDoc((v) => !v)}
+                      >
+                        {showNewDoc ? "Cancel" : "+ New Doc"}
+                      </button>
+                    </div>
+
+                    {/* Optional Quick Doc Form */}
+                    {showNewDoc && (
+                      <div className="omnis-gws-inline-form">
+                        <input
+                          className="glass-input"
+                          placeholder="New Google Doc title…"
+                          value={propDocTitle}
+                          onChange={(e) => setPropDocTitle(e.target.value)}
+                        />
+                        <textarea
+                          className="glass-input"
+                          rows={2}
+                          placeholder="Initial content (optional)…"
+                          value={propDocContent}
+                          onChange={(e) => setPropDocContent(e.target.value)}
+                        />
+                        <button
+                          type="button"
+                          className="btn-gold"
+                          disabled={!propDocTitle.trim()}
+                          onClick={() => {
+                            void handleProposeAction("docs", "create_doc", `Create Google Doc: ${propDocTitle}`, {
+                              title: propDocTitle,
+                              content: propDocContent,
+                            });
+                            setPropDocTitle("");
+                            setPropDocContent("");
+                            setShowNewDoc(false);
+                          }}
+                        >
+                          Queue Doc Creation (Approval)
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Clean Type Filter Pills */}
+                    <div className="omnis-gws-filter-pills">
+                      {(
+                        [
+                          ["all", `All (${fileCounts.all})`],
+                          ["Google Doc", `Docs (${fileCounts.docs})`],
+                          ["Google Sheet", `Sheets (${fileCounts.sheets})`],
+                          ["Google Form", `Forms (${fileCounts.forms})`],
+                          ["other", `Other (${fileCounts.other})`],
+                        ] as [FileFilterMode, string][]
+                      ).map(([key, label]) => (
+                        <button
+                          key={key}
+                          type="button"
+                          className={`omnis-gws-filter-chip ${fileFilter === key ? "active" : ""}`}
+                          onClick={() => setFileFilter(key)}
+                        >
+                          {label}
+                        </button>
                       ))}
                     </div>
-                  )}
-                  <div style={{ display: "flex", gap: 8, marginTop: 16, flexWrap: "wrap" }}>
-                    <button type="button" className="btn-gold" onClick={() => setLens("email")}>Open Email Intelligence</button>
-                    <button type="button" className="btn-glass" onClick={() => setLens("health")}>Workspace Health ({healthScore}%)</button>
+
+                    <div className="omnis-gws-scroll-list is-files">
+                      {filteredDocs.length === 0 ? (
+                        <div className="omnis-gws-empty">
+                          {searchQuery ? "No files match your search." : "No files in this category."}
+                        </div>
+                      ) : (
+                        filteredDocs.map((doc) => {
+                          const id = String(doc.id ?? "");
+                          const title = String(doc.title ?? "Untitled");
+                          const kind = String(doc.kind ?? "Drive File");
+                          const badge = fileBadge(kind, title);
+                          const webLink = String(doc.web_link ?? "");
+                          const tabs = Array.isArray(doc.sheet_tabs) ? (doc.sheet_tabs as string[]) : [];
+                          const formM = doc.form_metrics as { question_count?: number; response_count?: number } | null;
+                          const modLabel = formatShortDate(doc.modified_at);
+                          const detailLine = formM
+                            ? `${formM.question_count ?? 0} questions · ${formM.response_count ?? 0} responses`
+                            : tabs.length > 0
+                              ? `${tabs.length} tab${tabs.length === 1 ? "" : "s"}${modLabel ? ` · Updated ${modLabel}` : ""}`
+                              : modLabel
+                                ? `${kind} · Updated ${modLabel}`
+                                : kind;
+                          return (
+                            <div key={`${String(doc.service)}-${id}`} className="omnis-file-row">
+                              <span className={`omnis-file-badge ${badge.cls}`}>{badge.label}</span>
+                              <div className="omnis-file-info">
+                                <div className="omnis-file-title" title={title}>{title}</div>
+                                <div className="omnis-file-meta">{detailLine}</div>
+                              </div>
+                              {webLink ? (
+                                <a
+                                  className="omnis-btn-subtle"
+                                  href={webLink}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                >
+                                  Open ↗
+                                </a>
+                              ) : (
+                                <span className="omnis-muted" style={{ fontSize: 11 }}>Synced</span>
+                              )}
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+
+                  {/* PANEL B: SCHEDULE & TASKS */}
+                  <div className="glass-panel omnis-gws-panel">
+                    <div className="omnis-gws-panel-head">
+                      <div>
+                        <div className="eyebrow">CALENDAR · MEET · TASKS</div>
+                        <h2 className="omnis-gws-panel-title">Schedule & Tasks</h2>
+                      </div>
+                      <div className="omnis-gws-actions-row" style={{ gap: 6 }}>
+                        <button
+                          type="button"
+                          className="btn-glass"
+                          style={{ padding: "5px 10px", fontSize: 11.5 }}
+                          onClick={() => { setShowNewEvent((v) => !v); setShowNewTask(false); }}
+                        >
+                          {showNewEvent ? "Cancel" : "+ Event"}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-glass"
+                          style={{ padding: "5px 10px", fontSize: 11.5 }}
+                          onClick={() => { setShowNewTask((v) => !v); setShowNewEvent(false); }}
+                        >
+                          {showNewTask ? "Cancel" : "+ Task"}
+                        </button>
+                      </div>
+                    </div>
+
+                    {showNewEvent && (
+                      <div className="omnis-gws-inline-form">
+                        <input
+                          className="glass-input"
+                          placeholder="Meeting title…"
+                          value={propEventTitle}
+                          onChange={(e) => setPropEventTitle(e.target.value)}
+                        />
+                        <input
+                          className="glass-input"
+                          type="datetime-local"
+                          value={propEventStart}
+                          onChange={(e) => setPropEventStart(e.target.value)}
+                        />
+                        <button
+                          type="button"
+                          className="btn-gold"
+                          disabled={!propEventTitle.trim() || !propEventStart}
+                          onClick={() => {
+                            void handleProposeAction("calendar", "create_calendar_event", `Schedule: ${propEventTitle}`, {
+                              title: propEventTitle,
+                              start_iso: new Date(propEventStart).toISOString(),
+                              duration_minutes: 45,
+                            });
+                            setPropEventTitle("");
+                            setShowNewEvent(false);
+                          }}
+                        >
+                          Queue Event (Approval)
+                        </button>
+                      </div>
+                    )}
+
+                    {showNewTask && (
+                      <div className="omnis-gws-inline-form">
+                        <input
+                          className="glass-input"
+                          placeholder="New Google Task…"
+                          value={propTaskTitle}
+                          onChange={(e) => setPropTaskTitle(e.target.value)}
+                        />
+                        <button
+                          type="button"
+                          className="btn-gold"
+                          disabled={!propTaskTitle.trim()}
+                          onClick={() => {
+                            void handleProposeAction("tasks", "create_task", `Add Task: ${propTaskTitle}`, {
+                              title: propTaskTitle,
+                            });
+                            setPropTaskTitle("");
+                            setShowNewTask(false);
+                          }}
+                        >
+                          Queue Task (Approval)
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Meetings Subsection */}
+                    <div className="omnis-gws-subblock">
+                      <div className="omnis-gws-sublabel">Upcoming Meetings ({filteredMeetings.length})</div>
+                      {filteredMeetings.length === 0 ? (
+                        <div className="omnis-muted" style={{ fontSize: 12.5 }}>No upcoming meetings scheduled.</div>
+                      ) : (
+                        <div className="omnis-list" style={{ gap: 8 }}>
+                          {filteredMeetings.slice(0, 6).map((ev) => (
+                            <div key={String(ev.id)} className="omnis-file-row">
+                              <div className="omnis-file-info">
+                                <div className="omnis-file-title">
+                                  {String(ev.title ?? "Meeting")}
+                                  {Boolean(ev.has_conflict) && (
+                                    <span className="omnis-gws-tag is-gold" style={{ marginLeft: 8 }}>Overlap</span>
+                                  )}
+                                </div>
+                                <div className="omnis-file-meta">
+                                  {formatDateTime(ev.scheduled_at)}
+                                  {Boolean(ev.location) ? ` · ${String(ev.location)}` : ""}
+                                </div>
+                              </div>
+                              <div className="omnis-gws-actions-row" style={{ gap: 6 }}>
+                                {Boolean(ev.meet_link) && (
+                                  <a className="omnis-btn-subtle is-cyan" href={String(ev.meet_link)} target="_blank" rel="noreferrer">
+                                    Meet ↗
+                                  </a>
+                                )}
+                                <button
+                                  type="button"
+                                  className="omnis-btn-subtle is-gold"
+                                  disabled={briefLoadingId === String(ev.id)}
+                                  onClick={() => void handleLoadBrief(String(ev.id))}
+                                >
+                                  {briefLoadingId === String(ev.id) ? "…" : "Brief"}
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Tasks Subsection */}
+                    <div className="omnis-gws-subblock" style={{ marginTop: 14 }}>
+                      <div className="omnis-gws-sublabel">Open Tasks ({filteredTasks.filter((t) => t.status !== "completed").length})</div>
+                      {filteredTasks.length === 0 ? (
+                        <div className="omnis-muted" style={{ fontSize: 12.5 }}>All clear — no open tasks.</div>
+                      ) : (
+                        <div className="omnis-list" style={{ gap: 6 }}>
+                          {filteredTasks.slice(0, 8).map((t) => {
+                            const done = String(t.status) === "completed";
+                            const isGTask = String(t.source) === "google_tasks" && Boolean(t.raw_id);
+                            return (
+                              <div key={String(t.id)} className="omnis-file-row">
+                                {isGTask ? (
+                                  <input
+                                    type="checkbox"
+                                    checked={done}
+                                    onChange={() => void handleToggleGoogleTask(String(t.raw_id), done)}
+                                  />
+                                ) : (
+                                  <span className="omnis-dot is-gold" />
+                                )}
+                                <div className="omnis-file-info">
+                                  <div
+                                    className="omnis-file-title"
+                                    style={{
+                                      textDecoration: done ? "line-through" : "none",
+                                      opacity: done ? 0.6 : 1,
+                                    }}
+                                  >
+                                    {String(t.title ?? "Task")}
+                                  </div>
+                                  <div className="omnis-file-meta">
+                                    {String(t.source_label ?? "Task")}{t.due ? ` · Due ${formatShortDate(t.due)}` : ""}
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* =================================================================
+              VIEW 2: INSIGHTS & HEALTH
+              ================================================================= */}
+          {view === "insights" && (
+            <div className="omnis-stack">
+              <div className="omnis-grid-2">
+                {/* Daily Executive Summary */}
+                <div className="glass-panel glass-panel-gold">
+                  <div className="eyebrow" style={{ color: "var(--gold-bright)" }}>DAILY SUMMARY</div>
+                  <h2 style={{ margin: "4px 0 12px", fontSize: 20, fontWeight: 520 }}>
+                    {timeOfDayGreeting()}, {displayOwner}.
+                  </h2>
+                  <div className="omnis-briefing-bullets">
+                    {execLines.length > 0 ? execLines.map((line, i) => (
+                      <div key={i} className="omnis-briefing-line">
+                        <span className={`omnis-dot ${line.tone === "gold" ? "is-gold" : line.tone === "cyan" ? "is-cyan" : "is-emerald"}`} />
+                        <span>{line.text}</span>
+                      </div>
+                    )) : (
+                      <div className="omnis-muted">Your Workspace is calm and up to date.</div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Compact Living Workspace Constellation */}
+                <div className="glass-panel omnis-gws-constellation-card">
+                  <div className="eyebrow" style={{ color: "var(--cyan)" }}>CONNECTED SERVICES</div>
+                  <div className="omnis-gws-constellation">
+                    <svg className="omnis-gws-constellation-svg" viewBox="0 0 420 220" preserveAspectRatio="none">
+                      <line x1="210" y1="110" x2="72" y2="48" stroke="rgba(56,232,255,0.34)" strokeWidth="1.2" strokeDasharray="3 4" />
+                      <line x1="210" y1="110" x2="348" y2="48" stroke="rgba(216,184,99,0.42)" strokeWidth="1.2" strokeDasharray="3 4" />
+                      <line x1="210" y1="110" x2="58" y2="122" stroke="rgba(56,232,255,0.32)" strokeWidth="1.2" strokeDasharray="3 4" />
+                      <line x1="210" y1="110" x2="362" y2="122" stroke="rgba(216,184,99,0.38)" strokeWidth="1.2" strokeDasharray="3 4" />
+                      <line x1="210" y1="110" x2="96" y2="184" stroke="rgba(216,184,99,0.32)" strokeWidth="1.2" strokeDasharray="3 4" />
+                      <line x1="210" y1="110" x2="324" y2="184" stroke="rgba(56,232,255,0.34)" strokeWidth="1.2" strokeDasharray="3 4" />
+                    </svg>
+                    <div className="omnis-gws-constellation-core">
+                      <OmnisCore size="mini" stateOverride={awaitingActions.length > 0 ? "AWAITING_APPROVAL" : "IDLE"} decorative />
+                    </div>
+                    <button type="button" className="omnis-const-node pos-tl" onClick={() => setView("workspace")}>
+                      <strong>Gmail</strong>
+                      <span>{emailIntel.length} synced</span>
+                    </button>
+                    <button type="button" className="omnis-const-node pos-tr" onClick={() => setView("workspace")}>
+                      <strong>Calendar</strong>
+                      <span>{calIntel.length} upcoming</span>
+                    </button>
+                    <button type="button" className="omnis-const-node pos-ml" onClick={() => { setFileFilter("Google Doc"); setView("workspace"); }}>
+                      <strong>Drive & Docs</strong>
+                      <span>{fileCounts.docs} docs · {fileCounts.all} total</span>
+                    </button>
+                    <button type="button" className="omnis-const-node pos-mr" onClick={() => { setFileFilter("Google Sheet"); setView("workspace"); }}>
+                      <strong>Sheets & Forms</strong>
+                      <span>{fileCounts.sheets} sheets · {fileCounts.forms} forms</span>
+                    </button>
+                    <button type="button" className="omnis-const-node pos-bl" onClick={() => setView("workspace")}>
+                      <strong>Tasks</strong>
+                      <span>{unifiedTasks.length} open</span>
+                    </button>
+                    <button type="button" className="omnis-const-node pos-br" onClick={() => setView("security")}>
+                      <strong>Security</strong>
+                      <span>DPAPI Encrypted</span>
+                    </button>
                   </div>
                 </div>
               </div>
 
-              {/* Mandatory Approval Gate Queue (if any pending external actions) */}
-              {awaitingActions.length > 0 && (
-                <div className="glass-panel glass-panel-gold" style={{ borderColor: "rgba(245,158,11,0.48)" }} data-testid="google-approval-gate">
-                  <div className="eyebrow" style={{ color: "var(--amber)" }}>MANDATORY EXTERNAL ACTION APPROVAL GATE ({awaitingActions.length})</div>
-                  <p className="muted" style={{ margin: "4px 0 10px", fontSize: 12 }}>
-                    Nothing executes externally until you explicitly inspect and approve below.
-                  </p>
-                  <div className="omnis-list">
-                    {awaitingActions.map((act) => (
-                      <div key={String(act.id)} className="omnis-list-row">
-                        <div>
-                          <strong>{String(act.title)}</strong>
-                          <div className="muted mono" style={{ fontSize: 11 }}>
-                            {String(act.service)} · {String(act.action_type)}
-                          </div>
-                        </div>
-                        <div style={{ display: "flex", gap: 8 }}>
-                          <button
-                            type="button"
-                            className="btn-gold"
-                            onClick={() => void api.approveGoogleAction(String(act.id)).then(() => { setCoreState("SUCCESS", "Approved external action executed."); setNotice(`Executed approved action: ${String(act.title)}`); return loadDashboard(true); })}
-                          >
-                            ✓ Approve &amp; Execute
-                          </button>
-                          <button
-                            type="button"
-                            className="btn-glass"
-                            onClick={() => void api.rejectGoogleAction(String(act.id)).then(() => loadDashboard(true))}
-                          >
-                            Reject
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+              {/* Workspace Health Metrics */}
+              <div className="omnis-kpi-grid" data-testid="workspace-health-panel">
+                <div className="glass-panel">
+                  <div className="eyebrow">OVERALL HEALTH</div>
+                  <div className="omnis-kpi-value">{Number(health.overall_score ?? 92)}%</div>
+                  <div className="omnis-health-bar"><span style={{ width: `${Number(health.overall_score ?? 92)}%` }} /></div>
                 </div>
-              )}
+                <div className="glass-panel">
+                  <div className="eyebrow">INBOX HEALTH</div>
+                  <div className="omnis-kpi-value">{Number(health.inbox_health ?? 90)}%</div>
+                  <div className="omnis-health-bar cyan"><span style={{ width: `${Number(health.inbox_health ?? 90)}%` }} /></div>
+                </div>
+                <div className="glass-panel">
+                  <div className="eyebrow">MEETING LOAD</div>
+                  <div className="omnis-kpi-value" style={{ textTransform: "capitalize" }}>{String(health.meeting_load ?? "light")}</div>
+                  <div className="omnis-muted" style={{ fontSize: 12 }}>{calIntel.length} upcoming</div>
+                </div>
+                <div className="glass-panel">
+                  <div className="eyebrow">TOKEN HEALTH</div>
+                  <div className="omnis-kpi-value" style={{ fontSize: 18 }}>
+                    {String(health.token_health ?? "valid") === "valid" ? "Healthy (DPAPI)" : String(health.token_health ?? "Healthy")}
+                  </div>
+                  <div className="omnis-muted" style={{ fontSize: 12 }}>Auto-refresh enabled</div>
+                </div>
+              </div>
 
-              {/* Approval-Gated Second Brain Memory Candidates (NEVER saved automatically!) */}
+              {/* Approval-Gated Memory Suggestions (only truly high-signal items) */}
               <div className="glass-panel" data-testid="google-memory-candidates">
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-                  <div>
-                    <div className="eyebrow" style={{ color: "var(--cyan)" }}>SECOND BRAIN MEMORY CANDIDATES (APPROVAL REQUIRED)</div>
-                    <p className="muted" style={{ margin: "2px 0 0", fontSize: 12 }}>
-                      Extracted commitments, document decisions, and form insights — OMNIS never saves external content automatically.
-                    </p>
-                  </div>
-                  <span className="pill-badge gold">{memoryCandidates.length} awaiting review</span>
-                </div>
+                <div className="eyebrow" style={{ color: "var(--gold)" }}>OPTIONAL SECOND BRAIN SUGGESTIONS</div>
+                <div style={{ fontSize: 15, fontWeight: 540, marginBottom: 4 }}>High-Signal Commitments & Decisions</div>
+                <p className="omnis-muted" style={{ fontSize: 12.5, margin: "0 0 12px" }}>
+                  OMNIS never saves your personal emails or files into Memory automatically. Only high-signal commitments or project-linked items appear here for your optional approval.
+                </p>
                 {memoryCandidates.length === 0 ? (
-                  <p className="muted" style={{ fontSize: 12.5 }}>All extracted Workspace insights have been reviewed.</p>
+                  <div className="omnis-muted" style={{ fontSize: 12.5 }}>
+                    No new memory suggestions right now — your personal inbox and unrelated files stay cleanly separate.
+                  </div>
                 ) : (
-                  <div className="omnis-grid-2">
+                  <div className="omnis-list">
                     {memoryCandidates.map((cand) => (
-                      <div key={String(cand.id)} className="omnis-list-row" style={{ flexDirection: "column", alignItems: "stretch", gap: 8 }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-                          <span className="pill-badge cyan" style={{ fontSize: 10 }}>{String(cand.category)}</span>
-                          <span className="muted mono" style={{ fontSize: 10.5 }}>{Math.round(Number(cand.confidence ?? 0.85) * 100)}% conf</span>
+                      <div key={String(cand.id)} className="omnis-list-row" style={{ alignItems: "flex-start" }}>
+                        <div style={{ flex: 1 }}>
+                          <div style={{ fontSize: 13.5, fontWeight: 540 }}>{String(cand.title ?? "")}</div>
+                          <div className="omnis-muted" style={{ fontSize: 12, marginTop: 2 }}>{String(cand.content ?? "")}</div>
                         </div>
-                        <strong style={{ fontSize: 13 }}>{String(cand.title)}</strong>
-                        <p className="muted" style={{ margin: 0, fontSize: 12, lineHeight: 1.45 }}>{String(cand.content)}</p>
-                        <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
-                          <button type="button" className="btn-gold" style={{ padding: "5px 11px", fontSize: 11.5 }} onClick={() => void handleApproveMemory(cand)}>
-                            ✓ Approve → Second Brain
+                        <div className="omnis-gws-actions-row">
+                          <button type="button" className="btn-gold" onClick={() => void handleApproveMemory(cand)}>
+                            Save to Memory
                           </button>
-                          <button type="button" className="btn-glass" style={{ padding: "5px 11px", fontSize: 11.5 }} onClick={() => void handleDismissMemory(String(cand.id))}>
+                          <button type="button" className="btn-glass" onClick={() => void handleDismissMemory(String(cand.id))}>
                             Dismiss
                           </button>
                         </div>
@@ -1084,567 +1882,101 @@ export function GoogleWorkspacePage() {
             </div>
           )}
 
-          {/* ===================== LENS 2: EMAIL INTELLIGENCE ===================== */}
-          {lens === "email" && (
+          {/* =================================================================
+              VIEW 3: PERMISSIONS & SECURITY
+              ================================================================= */}
+          {view === "security" && (
             <div className="omnis-stack">
-              <div className="glass-panel" style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
-                <input
-                  className="glass-input"
-                  style={{ maxWidth: 440 }}
-                  placeholder="Filter Email Intelligence by sender, intent, deadline, or project…"
-                  value={mailFilter}
-                  onChange={(e) => setMailFilter(e.target.value)}
-                />
-                <span className="muted" style={{ fontSize: 12 }}>
-                  {filteredEmails.length} analyzed · Zero automatic sends — every reply requires explicit approval
-                </span>
-              </div>
-
-              {/* Active 'Reply with OMNIS' 5-Tone Studio */}
-              {replyTargetId && (
-                <div className="glass-panel glass-panel-gold" data-testid="reply-with-omnis-studio">
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
-                    <div>
-                      <div className="eyebrow" style={{ color: "var(--cyan)" }}>REPLY WITH OMNIS · MANDATORY APPROVAL STUDIO</div>
-                      <h3 style={{ margin: "2px 0 0", fontSize: 15 }}>
-                        {replyData ? `Drafting to ${String(replyData.to)}` : "Analyzing Workspace Context…"}
-                      </h3>
-                    </div>
-                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                      {REPLY_TONES.map((t) => (
-                        <button
-                          key={t.id}
-                          type="button"
-                          className={replyTone === t.id ? "btn-gold" : "btn-glass"}
-                          style={{ padding: "4px 10px", fontSize: 11.5 }}
-                          onClick={() => void handleOpenSmartReply(replyTargetId, t.id, replyCustomHint)}
-                        >
-                          {t.label}
-                        </button>
-                      ))}
-                      <button type="button" className="btn-glass" style={{ padding: "4px 10px", fontSize: 11.5 }} onClick={() => { setReplyTargetId(null); setReplyData(null); }}>
-                        Close
-                      </button>
-                    </div>
-                  </div>
-
-                  {replyTone === "custom" && (
-                    <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
-                      <input
-                        className="glass-input"
-                        placeholder="Custom guidance (e.g. 'Confirm Friday 3pm and ask for API schema')…"
-                        value={replyCustomHint}
-                        onChange={(e) => setReplyCustomHint(e.target.value)}
-                      />
-                      <button type="button" className="btn-gold" onClick={() => void handleOpenSmartReply(replyTargetId, "custom", replyCustomHint)}>
-                        Regenerate
-                      </button>
-                    </div>
-                  )}
-
-                  {replyLoading ? (
-                    <p className="muted" style={{ marginTop: 12, fontSize: 12.5 }}>Synthesizing grounded draft from thread, Project Brain, and Second Brain…</p>
-                  ) : replyData ? (
-                    <div style={{ display: "grid", gap: 12, marginTop: 12 }}>
-                      {/* Context Used & Reasoning Summary */}
-                      <div className="omnis-grid-2">
-                        <div className="omnis-list-row" style={{ flexDirection: "column", alignItems: "flex-start", gap: 6 }}>
-                          <div className="eyebrow">CONTEXT USED ({((replyData.context_used as unknown[]) ?? []).length})</div>
-                          {((replyData.context_used as { source: string; detail: string }[]) ?? []).map((c, idx) => (
-                            <div key={idx} style={{ fontSize: 11.5 }}>
-                              <strong style={{ color: "var(--gold-bright)" }}>{c.source}:</strong>{" "}
-                              <span className="muted">{c.detail}</span>
-                            </div>
-                          ))}
-                        </div>
-                        <div className="omnis-list-row" style={{ flexDirection: "column", alignItems: "flex-start", gap: 6 }}>
-                          <div className="eyebrow">REASONING SUMMARY</div>
-                          <p className="muted" style={{ margin: 0, fontSize: 12, lineHeight: 1.5 }}>
-                            {String(replyData.reasoning_summary ?? "")}
-                          </p>
-                          <span className="muted mono" style={{ fontSize: 10.5 }}>
-                            Engine: {String(replyData.model_used)} · {String(replyData.generation_ms)}ms
-                          </span>
-                        </div>
-                      </div>
-
-                      <input className="glass-input" value={editSubject} onChange={(e) => setEditSubject(e.target.value)} aria-label="Reply subject" />
-                      <textarea className="glass-input" rows={5} value={editBody} onChange={(e) => setEditBody(e.target.value)} aria-label="Editable OMNIS reply draft" />
-
-                      <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-                        <button type="button" className="btn-glass" onClick={() => void handleCommitSmartReply("draft")}>
-                          Save as Gmail Draft
-                        </button>
-                        <button type="button" className="btn-gold" onClick={() => void handleCommitSmartReply("queue_send")}>
-                          ✦ Queue Mandatory Approval to Send
-                        </button>
-                        <span className="muted" style={{ fontSize: 11.5 }}>
-                          OMNIS never sends without your final approval click.
-                        </span>
-                      </div>
-                    </div>
-                  ) : null}
-                </div>
-              )}
-
-              {/* Structured Email Intelligence Summary Cards */}
-              {filteredEmails.length === 0 ? (
-                <div className="glass-panel"><p className="muted">No analyzed emails yet. Click ↻ Sync to refresh.</p></div>
-              ) : (
-                filteredEmails.map((em) => {
-                  const refProj = em.referenced_project as { id: string; name: string } | null;
-                  const relDocs = (em.related_documents as { id: string; title: string }[]) ?? [];
-                  const relMems = (em.related_memories as { id: string; content: string }[]) ?? [];
-                  const relMeetings = (em.related_meetings as { id: string; title: string }[]) ?? [];
-                  const actionItems = (em.action_items as string[]) ?? [];
-                  return (
-                    <div key={String(em.id)} className="glass-panel omnis-intel-card" data-testid="email-intelligence-card">
-                      <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", alignItems: "flex-start" }}>
-                        <div>
-                          <div style={{ display: "flex", gap: 7, flexWrap: "wrap", alignItems: "center", marginBottom: 6 }}>
-                            <span className={`pill-badge ${em.priority === "critical" ? "amber" : em.priority === "high" ? "cyan" : ""}`}>
-                              {String(em.intent)}
-                            </span>
-                            <span className="pill-badge">{String(em.sentiment)}</span>
-                            {Boolean(em.deadline) && (
-                              <span className="pill-badge amber">Deadline: {String(em.deadline)}</span>
-                            )}
-                            {refProj && (
-                              <span className="pill-badge gold">◈ {refProj.name}</span>
-                            )}
-                            <span className="muted mono" style={{ fontSize: 10.5 }}>
-                              {Math.round(Number(em.confidence ?? 0.8) * 100)}% confidence
-                            </span>
-                          </div>
-                          <h3 style={{ margin: "0 0 3px", fontSize: 15.5 }}>{String(em.subject)}</h3>
-                          <div className="muted" style={{ fontSize: 12 }}>
-                            {String(em.sender_name)}{em.sender_email ? ` · ${String(em.sender_email)}` : ""}
-                          </div>
-                        </div>
-
-                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                          <button type="button" className="btn-gold" onClick={() => void handleOpenSmartReply(String(em.id), "professional")}>
-                            ✦ Reply with OMNIS
-                          </button>
-                          <button
-                            type="button"
-                            className="btn-glass"
-                            onClick={() => void handleProposeAction("gmail", "gmail.archive_message", `Archive email "${String(em.subject).slice(0, 48)}"`, { message_id: String(em.id) })}
-                          >
-                            Queue Archive
-                          </button>
-                          <button type="button" className="btn-glass" onClick={() => void handleAttach("gmail", String(em.id), "project_brain")}>
-                            → Project Brain
-                          </button>
-                        </div>
-                      </div>
-
-                      <p style={{ margin: "10px 0 8px", fontSize: 13, color: "var(--text-secondary)", lineHeight: 1.5 }}>
-                        {String(em.summary)}
-                      </p>
-
-                      {actionItems.length > 0 && (
-                        <div style={{ marginBottom: 8 }}>
-                          <span className="eyebrow" style={{ color: "var(--gold-bright)" }}>REQUIRED ACTION: </span>
-                          <span style={{ fontSize: 12.5 }}>{actionItems[0]}</span>
-                        </div>
-                      )}
-
-                      {(relDocs.length > 0 || relMems.length > 0 || relMeetings.length > 0) && (
-                        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
-                          {relDocs.map((d) => <span key={d.id} className="pill-badge">Doc: {d.title}</span>)}
-                          {relMeetings.map((mt) => <span key={mt.id} className="pill-badge">Meet: {mt.title}</span>)}
-                          {relMems.length > 0 && <span className="pill-badge gold">{relMems.length} Memory link(s)</span>}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          )}
-
-          {/* ===================== LENS 3: CALENDAR INTELLIGENCE ===================== */}
-          {lens === "calendar" && (
-            <div className="omnis-stack">
-              {meetingBrief && (
-                <div className="glass-panel glass-panel-gold" data-testid="google-meeting-brief">
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <div>
-                      <div className="eyebrow" style={{ color: "var(--cyan)" }}>PRE-MEETING LIVING BRIEF</div>
-                      <h3 style={{ margin: "4px 0 0" }}>{String(((meetingBrief.event as Record<string, unknown>)?.title) ?? "Meeting")}</h3>
-                    </div>
-                    <button type="button" className="btn-glass" onClick={() => setMeetingBrief(null)}>Close</button>
-                  </div>
-                  <div className="omnis-grid-2" style={{ marginTop: 12 }}>
-                    <div>
-                      <div className="eyebrow">PREPARATION CHECKLIST</div>
-                      <ul className="omnis-trust-list">
-                        {((meetingBrief.talking_points as string[]) ?? []).map((tp, i) => <li key={i}>{tp}</li>)}
-                      </ul>
-                    </div>
-                    <div>
-                      <div className="eyebrow">CROSS-REFERENCED INTELLIGENCE</div>
-                      <p className="muted" style={{ fontSize: 12.5 }}>
-                        {((meetingBrief.related_emails as unknown[]) ?? []).length} Gmail thread(s) ·{" "}
-                        {((meetingBrief.related_files as unknown[]) ?? []).length} Workspace file(s) ·{" "}
-                        {((meetingBrief.related_memories as unknown[]) ?? []).length} Second Brain memory node(s)
-                      </p>
-                      {Boolean(meetingBrief.meet_link) && (
-                        <a href={String(meetingBrief.meet_link)} target="_blank" rel="noreferrer" className="btn-gold" style={{ display: "inline-block", marginTop: 6 }}>
-                          Join Google Meet ↗
-                        </a>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {calIntel.length === 0 ? (
-                <div className="glass-panel"><p className="muted">No upcoming Calendar meetings in your sync window.</p></div>
-              ) : (
-                calIntel.map((ev) => {
-                  const prepReqs = (ev.preparation_requirements as string[]) ?? [];
-                  const relEmails = (ev.related_emails as { id: string; subject: string }[]) ?? [];
-                  const relDocs = (ev.related_documents as { id: string; title: string }[]) ?? [];
-                  return (
-                    <div key={String(ev.id)} className="glass-panel">
-                      <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", alignItems: "flex-start" }}>
-                        <div>
-                          <div style={{ display: "flex", gap: 7, flexWrap: "wrap", marginBottom: 6 }}>
-                            <span className={`pill-badge ${ev.importance === "high" ? "gold" : ""}`}>
-                              {String(ev.importance).toUpperCase()} IMPORTANCE
-                            </span>
-                            {Boolean(ev.has_conflict) && <span className="pill-badge amber">Scheduling Conflict</span>}
-                            {Boolean(ev.meet_link) && <span className="pill-badge cyan">Google Meet</span>}
-                          </div>
-                          <h3 style={{ margin: "0 0 3px", fontSize: 15.5 }}>{String(ev.title)}</h3>
-                          <div className="muted" style={{ fontSize: 12 }}>
-                            {String(ev.scheduled_at ?? "").replace("T", " ").slice(0, 16)}
-                            {ev.location ? ` · ${String(ev.location)}` : ""}
-                          </div>
-                        </div>
-                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                          <button type="button" className="btn-gold" disabled={briefLoadingId === String(ev.id)} onClick={() => void handlePrepareBrief(String(ev.id))}>
-                            {briefLoadingId === String(ev.id) ? "Preparing…" : "✦ Prepare Living Brief"}
-                          </button>
-                          <button
-                            type="button"
-                            className="btn-glass"
-                            onClick={() => void handleProposeAction("calendar", "calendar.delete_event", `Cancel meeting "${String(ev.title)}"`, { event_id: String(ev.id) })}
-                          >
-                            Queue Cancel
-                          </button>
-                        </div>
-                      </div>
-                      <ul className="omnis-trust-list" style={{ marginTop: 8 }}>
-                        {prepReqs.map((r, i) => <li key={i}>{r}</li>)}
-                      </ul>
-                      {(relEmails.length > 0 || relDocs.length > 0) && (
-                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 10 }}>
-                          {relEmails.map((m) => <span key={m.id} className="pill-badge">Email: {m.subject}</span>)}
-                          {relDocs.map((d) => <span key={d.id} className="pill-badge">Doc: {d.title}</span>)}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })
-              )}
-
-              {/* Approval-Gated Meeting Proposal */}
-              <form
-                className="glass-panel"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!propEventTitle.trim() || !propEventStart.trim()) return;
-                  void handleProposeAction("calendar", "calendar.create_event", `Schedule "${propEventTitle.trim()}"`, {
-                    title: propEventTitle.trim(),
-                    scheduled_at: propEventStart.trim(),
-                  });
-                  setPropEventTitle("");
-                  setPropEventStart("");
-                }}
-              >
-                <div className="eyebrow">PROPOSE NEW MEETING (APPROVAL-GATED)</div>
-                <div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr auto", gap: 8, marginTop: 10 }}>
-                  <input className="glass-input" placeholder="Meeting title" value={propEventTitle} onChange={(e) => setPropEventTitle(e.target.value)} />
-                  <input className="glass-input" placeholder="ISO time (2026-12-14T10:00:00)" value={propEventStart} onChange={(e) => setPropEventStart(e.target.value)} />
-                  <button type="submit" className="btn-gold">Queue Approval</button>
-                </div>
-              </form>
-            </div>
-          )}
-
-          {/* ===================== LENS 4: DOCUMENT INTELLIGENCE (DRIVE, DOCS, SHEETS & FORMS) ===================== */}
-          {lens === "documents" && (
-            <div className="omnis-stack">
-              <div className="glass-panel" style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" }}>
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                  {(["all", "Google Doc", "Google Sheet", "Google Form"] as const).map((k) => (
-                    <button key={k} type="button" className={docFilter === k ? "btn-gold" : "btn-glass"} style={{ padding: "5px 12px", fontSize: 12 }} onClick={() => setDocFilter(k)}>
-                      {k === "all" ? `All Knowledge Sources (${docIntel.length})` : `${k}s`}
-                    </button>
-                  ))}
-                </div>
-                <span className="muted" style={{ fontSize: 12 }}>Drive, Docs, Sheets &amp; Forms indexed with Prompt-Injection Firewall</span>
-              </div>
-
-              {filteredDocs.length === 0 ? (
-                <div className="glass-panel"><p className="muted">No synced documents matching this filter.</p></div>
-              ) : (
-                <div className="omnis-grid-2">
-                  {filteredDocs.map((doc) => {
-                    const fm = doc.form_metrics as { question_count: number; response_count: number; latest_response_at?: string } | null;
-                    const refProj = doc.referenced_project as { id: string; name: string } | null;
-                    const entities = (doc.entities as string[]) ?? [];
-                    const tabs = (doc.sheet_tabs as string[]) ?? [];
-                    return (
-                      <div key={`${String(doc.service)}-${String(doc.id)}`} className="glass-panel" data-testid="document-intelligence-card">
-                        <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap", marginBottom: 6 }}>
-                          <span className={`pill-badge ${doc.kind === "Google Form" ? "cyan" : doc.kind === "Google Sheet" ? "emerald" : "gold"}`}>
-                            {String(doc.kind)}
-                          </span>
-                          {refProj && <span className="pill-badge gold">◈ {refProj.name}</span>}
-                        </div>
-                        <h3 style={{ margin: "0 0 4px", fontSize: 15 }}>{String(doc.title)}</h3>
-                        <p className="muted" style={{ margin: "0 0 10px", fontSize: 12.5, lineHeight: 1.5 }}>{String(doc.summary)}</p>
-                        {fm && (
-                          <div style={{ display: "flex", gap: 6, marginBottom: 8, flexWrap: "wrap" }}>
-                            <span className="pill-badge cyan">{fm.question_count} questions</span>
-                            <span className="pill-badge emerald">{fm.response_count} live responses</span>
-                          </div>
-                        )}
-                        {tabs.length > 0 && (
-                          <div className="muted" style={{ fontSize: 11.5, marginBottom: 8 }}>Tabs: {tabs.join(" · ")}</div>
-                        )}
-                        {entities.length > 0 && (
-                          <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginBottom: 10 }}>
-                            {entities.slice(0, 4).map((ent) => <span key={ent} className="pill-badge" style={{ fontSize: 10 }}>#{ent}</span>)}
-                          </div>
-                        )}
-                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                          <button type="button" className="btn-glass" style={{ padding: "5px 10px", fontSize: 11.5 }} onClick={() => void handleAttach(String(doc.service), String(doc.id), "project_brain")}>
-                            → Project Brain
-                          </button>
-                          <button type="button" className="btn-glass" style={{ padding: "5px 10px", fontSize: 11.5 }} onClick={() => void handleAttach(String(doc.service), String(doc.id), "memory")}>
-                            → Second Brain
-                          </button>
-                          <button type="button" className="btn-glass" style={{ padding: "5px 10px", fontSize: 11.5 }} onClick={() => void handleAttach(String(doc.service), String(doc.id), "workflow")}>
-                            → Workflow Studio
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-
-              <form
-                className="glass-panel"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!propDocTitle.trim()) return;
-                  void handleProposeAction("drive", "drive.create_doc", `Create Google Doc "${propDocTitle.trim()}"`, {
-                    title: propDocTitle.trim(),
-                    content: propDocContent.trim(),
-                  });
-                  setPropDocTitle("");
-                  setPropDocContent("");
-                }}
-              >
-                <div className="eyebrow">PROPOSE NEW GOOGLE DOC (APPROVAL-GATED)</div>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1.5fr auto", gap: 8, marginTop: 10 }}>
-                  <input className="glass-input" placeholder="Document title" value={propDocTitle} onChange={(e) => setPropDocTitle(e.target.value)} />
-                  <input className="glass-input" placeholder="Initial specification / notes" value={propDocContent} onChange={(e) => setPropDocContent(e.target.value)} />
-                  <button type="submit" className="btn-gold">Queue Approval</button>
-                </div>
-              </form>
-            </div>
-          )}
-
-          {/* ===================== LENS 5: UNIFIED TASK INTELLIGENCE ===================== */}
-          {lens === "tasks" && (
-            <div className="omnis-stack">
-              <div className="glass-panel" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                {([
-                  ["all", `All Unified Tasks (${unifiedTasks.length})`],
-                  ["google_tasks", "Google Tasks"],
-                  ["gmail_action", "Email Action Items"],
-                  ["meeting_prep", "Meeting Commitments"],
-                  ["omnis_task", "OMNIS Project & Workflow"],
-                ] as const).map(([id, label]) => (
-                  <button key={id} type="button" className={taskSourceFilter === id ? "btn-gold" : "btn-glass"} style={{ padding: "5px 12px", fontSize: 12 }} onClick={() => setTaskSourceFilter(id)}>
-                    {label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="glass-panel">
-                <div className="omnis-list">
-                  {filteredTasks.length === 0 ? (
-                    <p className="muted" style={{ fontSize: 12.5 }}>No unified tasks matching this source.</p>
-                  ) : (
-                    filteredTasks.map((tk) => (
-                      <div key={String(tk.id)} className="omnis-list-row">
-                        <div>
-                          <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", marginBottom: 3 }}>
-                            <span className={`pill-badge ${tk.source === "gmail_action" ? "cyan" : tk.source === "meeting_prep" ? "gold" : ""}`} style={{ fontSize: 10 }}>
-                              {String(tk.source_label)}
-                            </span>
-                            {Boolean(tk.project_name) && <span className="pill-badge gold" style={{ fontSize: 10 }}>◈ {String(tk.project_name)}</span>}
-                            {Boolean(tk.due) && <span className="muted mono" style={{ fontSize: 10.5 }}>Due: {String(tk.due).slice(0, 16)}</span>}
-                          </div>
-                          <strong style={{ textDecoration: tk.status === "completed" ? "line-through" : "none" }}>{String(tk.title)}</strong>
-                          <div className="muted" style={{ fontSize: 11.5 }}>{String(tk.detail ?? "")}</div>
-                        </div>
-                        {tk.source === "google_tasks" && tk.status !== "completed" && (
-                          <button
-                            type="button"
-                            className="btn-glass"
-                            onClick={() => void handleProposeAction("tasks", "tasks.complete", `Complete Google Task "${String(tk.title)}"`, { task_id: String(tk.raw_id) })}
-                          >
-                            Queue Complete
-                          </button>
-                        )}
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-
-              <form
-                className="glass-panel"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!propTaskTitle.trim()) return;
-                  void handleProposeAction("tasks", "tasks.create", `Create Google Task "${propTaskTitle.trim()}"`, { title: propTaskTitle.trim() });
-                  setPropTaskTitle("");
-                }}
-              >
-                <div className="eyebrow">PROPOSE NEW GOOGLE TASK (APPROVAL-GATED)</div>
-                <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
-                  <input className="glass-input" placeholder="Task title" value={propTaskTitle} onChange={(e) => setPropTaskTitle(e.target.value)} />
-                  <button type="submit" className="btn-gold">Queue Approval</button>
-                </div>
-              </form>
-            </div>
-          )}
-
-          {/* ===================== LENS 6: WORKSPACE HEALTH ===================== */}
-          {lens === "health" && (
-            <div className="omnis-stack" data-testid="workspace-health-panel">
-              <div className="omnis-kpi-grid">
-                <div className="glass-panel glass-panel-gold">
-                  <div className="eyebrow">OVERALL WORKSPACE HEALTH</div>
-                  <div className="omnis-kpi-value" style={{ color: "var(--gold-bright)" }}>{healthScore}%</div>
-                  <div className="omnis-health-bar"><span style={{ width: `${healthScore}%` }} /></div>
-                </div>
-                <div className="glass-panel">
-                  <div className="eyebrow">INBOX HEALTH</div>
-                  <div className="omnis-kpi-value">{Number(health.inbox_health ?? 0)}%</div>
-                  <div className="muted" style={{ fontSize: 11.5 }}>{Number(health.pending_responses ?? 0)} pending response(s)</div>
-                </div>
-                <div className="glass-panel">
-                  <div className="eyebrow">MEETING LOAD</div>
-                  <div className="omnis-kpi-value">{String(health.meeting_load_label ?? "Light")}</div>
-                  <div className="muted" style={{ fontSize: 11.5 }}>
-                    {Number(health.meeting_count ?? 0)} scheduled · {Number(health.conflicts_count ?? 0)} conflict(s)
-                  </div>
-                </div>
-                <div className="glass-panel">
-                  <div className="eyebrow">OPEN COMMITMENTS</div>
-                  <div className="omnis-kpi-value">{Number(health.open_commitments ?? 0)}</div>
-                  <div className="muted" style={{ fontSize: 11.5 }}>Unified across Workspace &amp; OMNIS</div>
-                </div>
-              </div>
-
               <div className="omnis-grid-2">
-                <div className="glass-panel">
-                  <div className="eyebrow">PROJECT IMPACT &amp; CONTEXT COVERAGE</div>
-                  <div style={{ display: "grid", gap: 14, marginTop: 12 }}>
-                    <div>
-                      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5, marginBottom: 4 }}>
-                        <span>Project Brain Impact</span>
-                        <strong>{Number(health.project_impact_pct ?? 0)}%</strong>
-                      </div>
-                      <div className="omnis-health-bar"><span style={{ width: `${Number(health.project_impact_pct ?? 0)}%` }} /></div>
-                    </div>
-                    <div>
-                      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5, marginBottom: 4 }}>
-                        <span>Cross-Workspace Context Coverage</span>
-                        <strong>{Number(health.context_coverage_pct ?? 0)}%</strong>
-                      </div>
-                      <div className="omnis-health-bar cyan"><span style={{ width: `${Number(health.context_coverage_pct ?? 0)}%` }} /></div>
-                    </div>
+                <div className="glass-panel glass-panel-gold">
+                  <div className="eyebrow" style={{ color: "var(--gold)" }}>PRIVACY & ENCRYPTION</div>
+                  <div style={{ fontSize: 16, fontWeight: 540, marginBottom: 10 }}>{encryptionLabel}</div>
+                  <div className="omnis-gws-trust-pills">
+                    <span>✓ OAuth Tokens Encrypted</span>
+                    <span>✓ Local Cache Encrypted</span>
+                    <span>✓ Zero Auto-Send</span>
+                    <span>✓ Prompt-Injection Firewall</span>
+                  </div>
+                  <div style={{ marginTop: 12, display: "flex", flexWrap: "wrap", gap: 6 }}>
+                    {grantedScopes.map((sc) => (
+                      <span key={sc} className="pill-badge">{shortScope(sc)}</span>
+                    ))}
                   </div>
                 </div>
 
                 <div className="glass-panel">
-                  <div className="eyebrow">DOCUMENT ACTIVITY &amp; TOKEN HEALTH</div>
+                  <div className="eyebrow">ACCOUNT & SESSION CONTROLS</div>
                   <div className="omnis-list" style={{ marginTop: 10 }}>
-                    <div className="omnis-list-row">
-                      <span>Active Knowledge Sources (Docs / Sheets / Forms)</span>
-                      <strong>{Number(health.document_activity ?? 0)}</strong>
-                    </div>
-                    <div className="omnis-list-row">
-                      <span>OAuth Token Health</span>
-                      <span className="pill-badge emerald">{String(health.token_health ?? "valid")}</span>
-                    </div>
-                    <div className="omnis-list-row">
-                      <span>Stage-1 Intelligence Latency</span>
-                      <strong className="mono">{analysisMs}ms</strong>
-                    </div>
+                    {accounts.map((acc) => (
+                      <div key={String(acc.account_email)} className="omnis-list-row">
+                        <div>
+                          <div style={{ fontSize: 13.5, fontWeight: 540 }}>{String(acc.account_email)}</div>
+                          <div className="omnis-muted" style={{ fontSize: 11.5 }}>{acc.is_active ? "Active Session" : "Encrypted Vault"}</div>
+                        </div>
+                        {!acc.is_active && (
+                          <button type="button" className="btn-glass" onClick={() => void handleSwitchAccount(String(acc.account_email))}>
+                            Switch
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                  <div className="omnis-gws-actions-row" style={{ marginTop: 12, flexWrap: "wrap" }}>
+                    <button type="button" className="btn-gold" onClick={() => void handleConnectGoogle(true)}>
+                      + Add Account
+                    </button>
+                    <button type="button" className="btn-glass" onClick={() => void handleTogglePause()}>
+                      {syncPaused ? "Resume Sync" : "Pause Sync"}
+                    </button>
+                    <button type="button" className="btn-glass" onClick={() => void handlePurgeCache()}>
+                      Clear Cache
+                    </button>
+                    <button type="button" className="btn-glass" onClick={() => void handleDisconnect(true)}>
+                      Revoke Access
+                    </button>
                   </div>
                 </div>
               </div>
-            </div>
-          )}
 
-          {/* ===================== LENS 7: PERMISSIONS & SECURITY ===================== */}
-          {lens === "security" && (
-            <div className="omnis-stack">
-              <div className="glass-panel glass-panel-gold">
-                <div className="eyebrow">ENCRYPTION &amp; TRUST ARCHITECTURE</div>
-                <div className="omnis-gws-trust-pills" style={{ marginTop: 10 }}>
-                  <span>✓ Tokens, Identity &amp; Local Cache Encrypted ({encryptionLabel})</span>
-                  <span>✓ OAuth 2.0 PKCE S256 Loopback</span>
-                  <span>✓ Prompt-Injection Firewall Enabled</span>
-                  <span>✓ Universal Mandatory Approval Gate</span>
-                  <span>✓ Zero Credential Logging</span>
-                </div>
-                <div style={{ display: "flex", gap: 10, marginTop: 16, flexWrap: "wrap" }}>
-                  <button type="button" className="btn-glass" onClick={() => void api.configureGoogleSuite({ sync_paused: !syncPaused }).then(() => loadDashboard(true))}>
-                    {syncPaused ? "▶ Resume Sync" : "⏸ Pause Sync"}
-                  </button>
-                  <button type="button" className="btn-glass" onClick={() => void api.purgeGoogleCache().then(() => { setNotice("Purged encrypted local Google cache."); return loadDashboard(true); })}>
-                    Purge Encrypted Local Cache
-                  </button>
-                  <button type="button" className="btn-glass" onClick={() => void handleDisconnect(false)}>
-                    Disconnect Session
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-glass"
-                    style={{ borderColor: "rgba(239,68,68,0.45)", color: "#fca5a5" }}
-                    onClick={() => void handleDisconnect(true)}
-                  >
-                    Revoke Google Access &amp; Wipe Tokens
-                  </button>
-                </div>
-              </div>
-
+              {/* Granular Service Scopes */}
               <div className="glass-panel">
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: 14 }}>
+                <div className="omnis-gws-panel-head" style={{ marginBottom: 12 }}>
                   <div>
-                    <div className="eyebrow">SERVICE SCOPES &amp; SYNC BOUNDARIES</div>
-                    <h3 style={{ margin: "2px 0 0", fontSize: 15 }}>Manage Enabled Services</h3>
+                    <div className="eyebrow">ENABLED SERVICES & SYNC BOUNDARIES</div>
+                    <div style={{ fontSize: 15, fontWeight: 540 }}>Control Exactly What OMNIS Syncs</div>
                   </div>
-                  <div style={{ display: "flex", gap: 8 }}>
-                    <button type="button" className="btn-gold" onClick={() => void handleSavePermissions()}>Save Boundaries</button>
-                    <button type="button" className="btn-glass" onClick={() => void handleConnectGoogle(false)}>Reconnect Scopes</button>
+                  <div className="omnis-gws-actions-row">
+                    <button type="button" className="btn-glass" onClick={() => void handleSavePermissions()}>Save Preferences</button>
+                    <button type="button" className="btn-gold" onClick={() => void handleConnectGoogle(false)}>
+                      Re-Authorize Scopes
+                    </button>
                   </div>
                 </div>
-                <div className="omnis-gws-perm-grid">
+
+                <div className="omnis-grid-3" style={{ marginBottom: 14 }}>
+                  <label className="omnis-field">
+                    <span>Sync Window</span>
+                    <select className="glass-input" value={syncWindowDays} onChange={(e) => setSyncWindowDays(Number(e.target.value))}>
+                      <option value={7}>Last 7 days</option>
+                      <option value={30}>Last 30 days</option>
+                      <option value={90}>Last 90 days</option>
+                    </select>
+                  </label>
+                  <label className="omnis-field" style={{ justifyContent: "flex-end" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <input type="checkbox" checked={ignorePromotions} onChange={(e) => setIgnorePromotions(e.target.checked)} />
+                      <span>Filter Gmail Promotions & Social</span>
+                    </div>
+                  </label>
+                  <label className="omnis-field" style={{ justifyContent: "flex-end" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <input type="checkbox" checked={briefingEnabled} onChange={(e) => setBriefingEnabled(e.target.checked)} />
+                      <span>Show Workspace Summary on Home</span>
+                    </div>
+                  </label>
+                </div>
+
+                <div className="omnis-gws-perm-grid" data-testid="google-permission-checklist">
                   {catalog.map((svc) => {
                     const checked = selectedServices.includes(svc.id);
                     const mode = accessModes[svc.id] ?? "read";
@@ -1652,61 +1984,50 @@ export function GoogleWorkspacePage() {
                       <div key={svc.id} className={`omnis-gws-perm-card ${checked ? "active" : ""}`}>
                         <label className="omnis-gws-perm-head">
                           <input type="checkbox" checked={checked} onChange={() => toggleService(svc.id)} />
-                          <strong>{svc.label}</strong>
+                          <span className="omnis-gws-perm-title">{svc.label}</span>
                         </label>
-                        {checked && svc.supports_write && (
-                          <div className="omnis-seg-mini" style={{ marginTop: 8 }}>
-                            <button type="button" className={mode === "read" ? "active" : ""} onClick={() => toggleAccessMode(svc.id, "read")}>Read-Only</button>
-                            <button type="button" className={mode === "write" ? "active" : ""} onClick={() => toggleAccessMode(svc.id, "write")}>+ Approval Actions</button>
-                          </div>
-                        )}
+                        <div className="omnis-gws-perm-foot">
+                          <span className="omnis-muted" style={{ fontSize: 11 }}>
+                            {svc.supports_write ? (mode === "write" ? "Read + Approval" : "Read-Only") : "Read-Only"}
+                          </span>
+                          {svc.supports_write && checked && (
+                            <div className="omnis-seg-mini">
+                              <button type="button" className={mode === "read" ? "active" : ""} onClick={() => toggleAccessMode(svc.id, "read")}>Read</button>
+                              <button type="button" className={mode === "write" ? "active" : ""} onClick={() => toggleAccessMode(svc.id, "write")}>+ Actions</button>
+                            </div>
+                          )}
+                        </div>
                       </div>
                     );
                   })}
                 </div>
-                <div className="omnis-grid-2" style={{ marginTop: 14 }}>
-                  <label className="omnis-field">
-                    <span className="eyebrow">SYNC LOOKBACK WINDOW</span>
-                    <select className="glass-select" value={syncWindowDays} onChange={(e) => setSyncWindowDays(Number(e.target.value))}>
-                      <option value={7}>Last 7 days (Lowest Latency)</option>
-                      <option value={30}>Last 30 days (Recommended)</option>
-                      <option value={90}>Last 90 days</option>
-                    </select>
-                  </label>
-                  <div style={{ display: "grid", gap: 8, alignContent: "center" }}>
-                    <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12.5 }}>
-                      <input type="checkbox" checked={ignorePromotions} onChange={(e) => setIgnorePromotions(e.target.checked)} />
-                      Ignore Gmail Promotions &amp; Social tabs
-                    </label>
-                    <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12.5 }}>
-                      <input type="checkbox" checked={briefingEnabled} onChange={(e) => setBriefingEnabled(e.target.checked)} />
-                      Show Executive Daily Briefing on Home
-                    </label>
-                  </div>
-                </div>
               </div>
 
+              {/* Security Audit Log */}
               <div className="glass-panel">
-                <div className="eyebrow">APPROVED SCOPES ({grantedScopes.length}) &amp; AUDIT TRAIL ({auditLog.length})</div>
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", margin: "10px 0 14px" }}>
-                  {grantedScopes.map((sc) => <span key={sc} className="pill-badge mono" style={{ fontSize: 10.5 }}>{shortScope(sc)}</span>)}
-                </div>
-                <div className="omnis-list">
-                  {auditLog.slice(0, 20).map((entry) => (
-                    <div key={String(entry.id)} className="omnis-list-row">
-                      <div>
-                        <strong>{String(entry.service).toUpperCase()} · {String(entry.action)}</strong>
-                        <div className="muted" style={{ fontSize: 11.5 }}>{String(entry.detail ?? "")}</div>
+                <div className="eyebrow">SECURITY AUDIT LOG</div>
+                <div className="omnis-list" style={{ marginTop: 10 }}>
+                  {auditLog.length === 0 ? (
+                    <div className="omnis-muted" style={{ fontSize: 12.5 }}>No audit events recorded yet.</div>
+                  ) : (
+                    auditLog.slice(0, 15).map((row) => (
+                      <div key={String(row.id)} className="omnis-list-row">
+                        <div>
+                          <div style={{ fontSize: 13 }}>
+                            <strong>{String(row.service).toUpperCase()}</strong> · {String(row.action)}
+                          </div>
+                          <div className="omnis-muted" style={{ fontSize: 11.5 }}>{String(row.detail ?? "")}</div>
+                        </div>
+                        <span className="omnis-muted" style={{ fontSize: 11 }}>{formatDateTime(row.created_at)}</span>
                       </div>
-                      <span className="muted mono" style={{ fontSize: 11 }}>{String(entry.created_at ?? "").replace("T", " ").slice(0, 19)}</span>
-                    </div>
-                  ))}
+                    ))
+                  )}
                 </div>
               </div>
             </div>
           )}
         </div>
       )}
-    </div>
+    </motion.div>
   );
 }

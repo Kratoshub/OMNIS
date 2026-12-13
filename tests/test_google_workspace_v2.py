@@ -93,6 +93,30 @@ def test_google_workspace_v2_encryption_one_click_forms_sheets_brief_and_audit(
         {"responseId": "r1", "lastSubmittedTime": now.isoformat(timespec="seconds")},
         {"responseId": "r2", "lastSubmittedTime": now.isoformat(timespec="seconds")},
     ]
+    cloud_state.messages["msg-support-3"] = {
+        "id": "msg-support-3",
+        "threadId": "th-sup-3",
+        "labelIds": ["INBOX", "UNREAD"],
+        "snippet": "Your LinkedIn Account Recovery Appeal [Case: 261213-004417] is under review.",
+        "payload": {
+            "mimeType": "text/plain",
+            "headers": [
+                {"name": "Subject", "value": "LinkedIn Account Recovery Appeal [Case: 261213-004417]"},
+                {"name": "From", "value": "LinkedIn Customer Support <linkedin_support@cs.linkedin.com>"},
+                {"name": "Date", "value": "2026-12-13T10:15:00Z"},
+            ],
+            "body": {
+                "data": "SGVsbG8gU2l2YSwgWW91ciBMaW5rZWRJbiBhY2NvdW50IHJlY292ZXJ5IGNhc2UgMjYxMjEzLTAwNDQxNyBpcyBjdXJyZW50bHkgdW5kZXIgcmV2aWV3Lg=="
+            },
+        },
+    }
+    cloud_state.files["pptx-unit-6"] = {
+        "id": "pptx-unit-6",
+        "name": "Unit6.pptx",
+        "mimeType": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "webViewLink": "https://drive.google.com/file/d/pptx-unit-6/view",
+        "modifiedTime": "2026-10-02T09:10:00Z",
+    }
     cloud_state.contacts = [
         {
             "resourceName": "people/c1",
@@ -173,16 +197,36 @@ def test_google_workspace_v2_encryption_one_click_forms_sheets_brief_and_audit(
             assert dash["briefing"]["connected"] is True
             assert dash["briefing"]["upcoming_meetings_count"] == 2
             assert dash["briefing"]["active_forms_count"] == 1
-            assert len(dash["email_intelligence"]) == 2
+            assert len(dash["email_intelligence"]) == 3
             assert dash["email_intelligence"][0]["intent"]
             assert dash["email_intelligence"][0]["confidence"] >= 0.7
-            assert len(dash["document_intelligence"]) >= 3
+            assert len(dash["document_intelligence"]) >= 4
             assert any(d["kind"] == "Google Form" for d in dash["document_intelligence"])
             assert len(dash["calendar_intelligence"]) == 2
             assert len(dash["unified_tasks"]) >= 2
             assert len(dash["memory_candidates"]) >= 1
             assert dash["workspace_health"]["overall_score"] > 0
             assert dash["analysis_ms"] < 250
+
+            # 5a. Precision check: automated LinkedIn support email MUST NEVER cross-link unrelated Drive files or Memories!
+            support_card = next(e for e in dash["email_intelligence"] if e["id"] == "msg-support-3")
+            assert support_card["intent"] == "Support & Account"
+            assert support_card["related_documents"] == []
+            assert support_card["related_memories"] == []
+            assert support_card["referenced_project"] is None
+
+            # 5a-ii. On-demand full Gmail message reader decodes MIME body cleanly
+            detail = client.get("/system/google/gmail/messages/msg-support-3", params={"user_id": uid}).json()
+            assert "261213-004417" in detail["body"]
+            assert detail["gmail_url"].startswith("https://mail.google.com/")
+
+            # Smart reply on support email MUST NOT mention unrelated PPTX files
+            sr_support = client.post(
+                "/system/google/gmail/smart-reply",
+                json={"user_id": uid, "email_id": "msg-support-3", "tone": "professional", "use_llm": False},
+            ).json()
+            assert "Unit6" not in sr_support["draft_body"]
+            assert not any("Unit6" in c["detail"] for c in sr_support["context_used"])
 
             # 5b. 'Reply with OMNIS' 5-tone Smart Reply (grounded, never auto-sends, shows Context Used & Reasoning)
             for tone in ("professional", "friendly", "executive", "technical", "custom"):
