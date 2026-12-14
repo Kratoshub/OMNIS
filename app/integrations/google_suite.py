@@ -1238,7 +1238,7 @@ class GoogleWorkspaceIntelligenceService:
                             item_id=mid,
                             title=subj,
                             subtitle=f"From: {sender}",
-                            summary=sanitize_untrusted_google_text(str(djson.get("snippet") or "")),
+                            summary=sanitize_untrusted_google_text(html.unescape(str(djson.get("snippet") or ""))),
                             status="action_required" if (urgent and unread) else "unread" if unread else "read",
                             priority="critical" if (urgent and unread) else "normal",
                             scheduled_at=hdrs.get("date"),
@@ -2316,16 +2316,29 @@ class GoogleWorkspaceIntelligenceService:
             return target
 
         payload = dict(target["payload"])
-        action_type = str(target["action_type"])
+        raw_action_type = str(target["action_type"]).strip()
+        action_aliases = {
+            "create_task": "tasks.create",
+            "task.create": "tasks.create",
+            "create_doc": "drive.create_doc",
+            "docs.create_doc": "drive.create_doc",
+            "create_calendar_event": "calendar.create_event",
+            "send_email": "gmail.send_message",
+        }
+        action_type = action_aliases.get(raw_action_type, raw_action_type)
 
         if action_type == "calendar.create_event":
             item = self.create_calendar_event(
                 user_id,
                 title=str(payload.get("title", "Scheduled Event")),
-                start_iso=str(payload.get("scheduled_at") or (datetime.now(UTC) + timedelta(hours=1)).isoformat()),
+                start_iso=str(
+                    payload.get("scheduled_at")
+                    or payload.get("start_iso")
+                    or (datetime.now(UTC) + timedelta(hours=1)).isoformat()
+                ),
                 duration_minutes=int(payload.get("duration_minutes", 45)),
                 location=str(payload.get("location") or ""),
-                description=str(payload.get("summary") or ""),
+                description=str(payload.get("summary") or payload.get("description") or ""),
             )
             result_meta = {"executed": "calendar.create_event", "item_id": item["id"], "title": item["title"]}
         elif action_type == "calendar.update_event":
@@ -2369,6 +2382,7 @@ class GoogleWorkspaceIntelligenceService:
                 user_id,
                 title=str(payload["title"]),
                 notes=str(payload.get("notes") or ""),
+                due_iso=payload.get("due_iso"),
             )
             result_meta = {"executed": "tasks.create", "item_id": item["id"], "title": item["title"]}
         elif action_type == "gmail.archive_message":

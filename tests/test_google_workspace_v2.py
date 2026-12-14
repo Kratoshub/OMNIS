@@ -275,6 +275,28 @@ def test_google_workspace_v2_encryption_one_click_forms_sheets_brief_and_audit(
             approved = client.post(f"/system/google/actions/{prop['id']}/approve", json={"user_id": uid}).json()
             assert approved["state"] == "EXECUTED"
 
+            # 5e. End-to-end Approval-Gated Creation across ALL Workspace services (Tasks, Docs, Calendar, Gmail)
+            for svc, atype, title, pload in [
+                ("tasks", "tasks.create", "Add Task: Verify v2 launch", {"title": "Verify v2 launch"}),
+                ("tasks", "create_task", "Add Task: Legacy alias check", {"title": "Legacy alias check"}),
+                ("drive", "drive.create_doc", "Create Doc: Q4 Architecture", {"title": "Q4 Architecture", "content": "Spec body"}),
+                ("calendar", "calendar.create_event", "Schedule: Demo Sync", {"title": "Demo Sync", "scheduled_at": "2026-12-20T10:00:00+00:00", "duration_minutes": 30}),
+                ("gmail", "gmail.send_message", "Send Reply", {"to": "maya@sequoia.example", "subject": "Re: Rollout", "body": "Approved."}),
+            ]:
+                p_act = client.post(
+                    "/system/google/actions/propose",
+                    json={"user_id": uid, "service": svc, "action_type": atype, "title": title, "payload": pload},
+                ).json()
+                assert p_act["state"] == "AWAITING_APPROVAL"
+                exec_res = client.post(f"/system/google/actions/{p_act['id']}/approve", json={"user_id": uid}).json()
+                assert exec_res["state"] == "EXECUTED", f"Failed to execute {atype}: {exec_res}"
+
+            post_dash = client.get("/system/google", params={"user_id": uid}).json()
+            assert any(t["title"] == "Verify v2 launch" for t in post_dash["tasks"])
+            assert any(t["title"] == "Legacy alias check" for t in post_dash["tasks"])
+            assert any(d["title"] == "Q4 Architecture" for d in post_dash["drive"])
+            assert any(e["title"] == "Demo Sync" for e in post_dash["calendar"])
+
             # 6. Pre-Meeting Living Brief cross-references attendees + emails + Drive/Forms
             brief = client.get("/system/google/calendar/events/ev-live-1/brief", params={"user_id": uid}).json()
             assert brief["meet_link"] == "https://meet.google.com/omnis-arch-sync"

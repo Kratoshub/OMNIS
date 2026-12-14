@@ -1497,7 +1497,7 @@ export function GoogleWorkspacePage() {
                           className="btn-gold"
                           disabled={!propDocTitle.trim()}
                           onClick={() => {
-                            void handleProposeAction("docs", "create_doc", `Create Google Doc: ${propDocTitle}`, {
+                            void handleProposeAction("drive", "drive.create_doc", `Create Google Doc: ${propDocTitle}`, {
                               title: propDocTitle,
                               content: propDocContent,
                             });
@@ -1627,9 +1627,9 @@ export function GoogleWorkspacePage() {
                           className="btn-gold"
                           disabled={!propEventTitle.trim() || !propEventStart}
                           onClick={() => {
-                            void handleProposeAction("calendar", "create_calendar_event", `Schedule: ${propEventTitle}`, {
+                            void handleProposeAction("calendar", "calendar.create_event", `Schedule: ${propEventTitle}`, {
                               title: propEventTitle,
-                              start_iso: new Date(propEventStart).toISOString(),
+                              scheduled_at: new Date(propEventStart).toISOString(),
                               duration_minutes: 45,
                             });
                             setPropEventTitle("");
@@ -1654,7 +1654,7 @@ export function GoogleWorkspacePage() {
                           className="btn-gold"
                           disabled={!propTaskTitle.trim()}
                           onClick={() => {
-                            void handleProposeAction("tasks", "create_task", `Add Task: ${propTaskTitle}`, {
+                            void handleProposeAction("tasks", "tasks.create", `Add Task: ${propTaskTitle}`, {
                               title: propTaskTitle,
                             });
                             setPropTaskTitle("");
