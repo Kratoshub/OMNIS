@@ -981,6 +981,8 @@ def run_generated_fullstack_app(
         raise HTTPException(status_code=404, detail=f"Project not found: {project_id}") from exc
     try:
         return request.app.state.live_app_runner.start(project_id, proj.root_path, restart=restart)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -991,8 +993,16 @@ def stop_generated_fullstack_app(request: Request, project_id: str) -> dict:
 
 
 @router.get("/projects/{project_id}/runner-status")
-def get_generated_fullstack_app_status(request: Request, project_id: str) -> dict:
-    return request.app.state.live_app_runner.status(project_id)
+def get_generated_fullstack_app_status(
+    request: Request, project_id: str, user_id: str = "desktop-user",
+) -> dict:
+    root_path = None
+    try:
+        proj = request.app.state.project_service.get(project_id, user_id)
+        root_path = getattr(proj, "root_path", None)
+    except Exception:  # noqa: BLE001
+        pass
+    return request.app.state.live_app_runner.status(project_id, root_path=root_path)
 
 
 @router.get("/workflows")

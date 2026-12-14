@@ -29,6 +29,7 @@ export function ProjectBrainDrawer() {
   const [repairRate, setRepairRate] = useState<number | null>(null);
   const [liveStatus, setLiveStatus] = useState<Json | null>(null);
   const [busy, setBusy] = useState(false);
+  const [runnerBusy, setRunnerBusy] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [importName, setImportName] = useState("");
   const [importPath, setImportPath] = useState("");
@@ -90,10 +91,14 @@ export function ProjectBrainDrawer() {
 
   const handleImport = async (e: FormEvent) => {
     e.preventDefault();
-    const name = importName.trim();
-    const path = importPath.trim();
+    const path = importPath.trim().replace(/^["']+|["']+$/g, "").trim();
+    const name =
+      importName.trim()
+      || path.replace(/[\\/]+$/, "").split(/[\\/]/).filter(Boolean).pop()
+      || "";
     if (!name || busy) return;
     setBusy(true);
+    setCoreState("AI_THINKING", `Importing ${name} into Project Brain...`);
     try {
       const created = await api.createProject(name, path || undefined);
       addProjectToState(created);
@@ -106,8 +111,41 @@ export function ProjectBrainDrawer() {
       setCoreState("SUCCESS", `Imported ${created.name}.`);
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "Failed to import repository.");
+      setCoreState("ERROR", "Import failed.");
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleToggleRunner = async (start: boolean) => {
+    if (!selectedId || runnerBusy) return;
+    setRunnerBusy(true);
+    setNotice("");
+    const detectedLabel = String(liveStatus?.runtime_label ?? "Live App");
+    if (start) {
+      setCoreState("WORKFLOW_EXECUTION", `Launching ${detectedLabel}...`);
+    }
+    try {
+      const res = start ? await api.startLiveApp?.(selectedId) : await api.stopLiveApp?.(selectedId);
+      if (res) setLiveStatus(res);
+      const url = String((res as Record<string, unknown> | undefined)?.url ?? "");
+      const lastErr = String((res as Record<string, unknown> | undefined)?.last_error ?? "");
+      if (start && url) {
+        window.open(url, "_blank", "noopener,noreferrer");
+        setNotice(`Live app running at ${url}`);
+        setCoreState("SUCCESS", `Running at ${url}`);
+      } else if (start && lastErr) {
+        setNotice(lastErr);
+        setCoreState("ERROR", "Live app failed to start.");
+      } else if (!start) {
+        setNotice("Live app stopped.");
+        setCoreState("IDLE", "Live app stopped.");
+      }
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Live Runner command failed.");
+      setCoreState("ERROR", "Live Runner failed.");
+    } finally {
+      setRunnerBusy(false);
     }
   };
 
@@ -145,6 +183,8 @@ export function ProjectBrainDrawer() {
   });
   const projectMemories = meaningfulMemories.slice(0, 5);
   const appRunning = Boolean(liveStatus?.running);
+  const appUrl = String(liveStatus?.url ?? "");
+  const runtimeLabel = String(liveStatus?.runtime_label ?? "");
 
   return (
     <AnimatePresence>
@@ -262,6 +302,9 @@ export function ProjectBrainDrawer() {
                 <span className={`badge ${appRunning ? "badge-emerald" : ""}`}>
                   {appRunning ? "● Live Runner Active" : "○ Runner Idle"}
                 </span>
+                {runtimeLabel && (
+                  <span className="badge badge-cyan">{runtimeLabel}</span>
+                )}
                 {repairRate !== null && (
                   <span className="badge badge-gold">
                     Repair Rate {Math.round(repairRate * 100)}%
@@ -273,6 +316,31 @@ export function ProjectBrainDrawer() {
                   </span>
                 )}
               </div>
+              {activeProject && (
+                <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className={appRunning ? "btn-glass btn-danger" : "btn-glass"}
+                    style={{ padding: "5px 10px", fontSize: 11 }}
+                    disabled={runnerBusy}
+                    onClick={() => void handleToggleRunner(!appRunning)}
+                  >
+                    {runnerBusy
+                      ? (appRunning ? "Stopping…" : "Launching…")
+                      : (appRunning ? "■ Stop App" : "▶ Launch App")}
+                  </button>
+                  {appRunning && appUrl && (
+                    <button
+                      type="button"
+                      className="btn-gold"
+                      style={{ padding: "5px 10px", fontSize: 11 }}
+                      onClick={() => window.open(appUrl, "_blank", "noopener,noreferrer")}
+                    >
+                      Open ↗
+                    </button>
+                  )}
+                </div>
+              )}
               {summaryText && (
                 <p className="muted" style={{ margin: "8px 0 0", lineHeight: 1.5 }}>{summaryText}</p>
               )}

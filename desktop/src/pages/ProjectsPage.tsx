@@ -41,6 +41,7 @@ export function ProjectsPage() {
   const [repairHistory, setRepairHistory] = useState<RepairHistory | null>(null);
   const [liveStatus, setLiveStatus] = useState<Json | null>(null);
   const [busy, setBusy] = useState(false);
+  const [runnerBusy, setRunnerBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [importStage, setImportStage] = useState<string | null>(null);
   const [importError, setImportError] = useState("");
@@ -183,13 +184,30 @@ export function ProjectsPage() {
   };
 
   const handleRunner = async (start: boolean) => {
-    if (!selectedId) return;
+    if (!selectedId || runnerBusy) return;
+    setRunnerBusy(true);
     setNotice("");
+    const detectedLabel = String(liveStatus?.runtime_label ?? "Live App");
+    if (start) {
+      setCoreState("WORKFLOW_EXECUTION", `Launching ${detectedLabel} for ${activeProject?.name ?? "workspace"}...`);
+    }
     try {
       const res = start ? await api.startLiveApp?.(selectedId) : await api.stopLiveApp?.(selectedId);
       if (res) setLiveStatus(res);
       const url = String((res as Record<string, unknown> | undefined)?.url ?? "");
-      if (start && url) window.open(url, "_blank", "noopener,noreferrer");
+      const label = String((res as Record<string, unknown> | undefined)?.runtime_label ?? detectedLabel);
+      const lastErr = String((res as Record<string, unknown> | undefined)?.last_error ?? "");
+      if (start && url) {
+        window.open(url, "_blank", "noopener,noreferrer");
+        setNotice(`${label} running live at ${url}`);
+        setCoreState("SUCCESS", `${activeProject?.name ?? "App"} live on ${url}`);
+      } else if (start && lastErr) {
+        setNotice(lastErr);
+        setCoreState("ERROR", "Live runner failed to become healthy.");
+      } else if (!start) {
+        setNotice(`Stopped ${label}.`);
+        setCoreState("IDLE", "Live app stopped.");
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : "";
       if (start && msg.includes("backend/server.py")) {
@@ -199,6 +217,9 @@ export function ProjectsPage() {
         return;
       }
       setNotice(msg || "Live Runner command failed.");
+      setCoreState("ERROR", "Live runner command failed.");
+    } finally {
+      setRunnerBusy(false);
     }
   };
 
@@ -214,6 +235,8 @@ export function ProjectsPage() {
   const entryPoints = extractLabelList(arch?.entry_points);
   const deps = extractLabelList(arch?.dependencies).slice(0, 24);
   const running = Boolean(liveStatus?.running);
+  const liveUrl = String(liveStatus?.url ?? "");
+  const runtimeLabel = String(liveStatus?.runtime_label ?? "");
   const summaryText = String(summary?.summary ?? summary?.overview ?? "");
 
   const activeProjNameLow = (activeProject?.name ?? "").trim().toLowerCase();
@@ -402,16 +425,39 @@ export function ProjectsPage() {
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
                 <div>
                   <p className="eyebrow">ACTIVE PROJECT INTELLIGENCE</p>
-                  <h2 style={{ margin: "0 0 4px", fontSize: 22 }}>{activeProject.name}</h2>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 4 }}>
+                    <h2 style={{ margin: 0, fontSize: 22 }}>{activeProject.name}</h2>
+                    {runtimeLabel && (
+                      <span className={`badge ${running ? "badge-emerald" : "badge-cyan"}`}>
+                        {running ? `● ${runtimeLabel}` : runtimeLabel}
+                      </span>
+                    )}
+                  </div>
                   {activeProject.path && <span className="muted mono">{activeProject.path}</span>}
                 </div>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                   <button type="button" className="btn-gold" disabled={busy} onClick={() => void handleAnalyze()}>
                     {busy ? "Analyzing…" : "↻ Analyze Architecture"}
                   </button>
-                  <button type="button" className="btn-glass" onClick={() => void handleRunner(!running)}>
-                    {running ? "■ Stop Live App" : "▶ Launch Live App"}
+                  <button
+                    type="button"
+                    className={running ? "btn-glass btn-danger" : "btn-glass"}
+                    disabled={runnerBusy}
+                    onClick={() => void handleRunner(!running)}
+                  >
+                    {runnerBusy
+                      ? (running ? "Stopping…" : "Launching…")
+                      : (running ? "■ Stop Live App" : "▶ Launch Live App")}
                   </button>
+                  {running && liveUrl && (
+                    <button
+                      type="button"
+                      className="btn-gold"
+                      onClick={() => window.open(liveUrl, "_blank", "noopener,noreferrer")}
+                    >
+                      Open Preview ↗
+                    </button>
+                  )}
                   <button type="button" className="btn-glass" onClick={() => navigate("/workspace")}>
                     Open in Chat
                   </button>

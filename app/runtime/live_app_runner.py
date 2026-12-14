@@ -1,20 +1,29 @@
-"""OMNIS Managed Live App Runner (v1.1 Hardened Sandbox & Process Tree Manager).
+"""OMNIS Smart Managed Live App Runner (v2.0 Multi-Stack Sandbox & Process Tree Manager).
 
-Launches generated full-stack FastAPI applications on a dynamically allocated
-free localhost port with:
+Auto-detects and launches both OMNIS-generated full-stack workspaces and imported
+repositories on a dynamically allocated free localhost port:
+- OMNIS Full-Stack FastAPI (backend/server.py)
+- Node.js / Vite / Next.js / React / Express (package.json)
+- Standalone Python FastAPI / Flask / Streamlit (main.py, app.py, server.py, app/main.py)
+- Static Web Applications (index.html, dist/index.html, public/index.html)
+
+Security & reliability guarantees preserved from v1.x:
 - Strict minimal environment allowlist (blocks host secrets, tokens, and OMNIS internals)
-- Workspace & symlink boundary enforcement (server entrypoint must reside inside workspace)
+- Workspace & symlink boundary enforcement (entrypoint must reside strictly inside workspace)
 - Full process-tree lifecycle cleanup (Windows taskkill /T + POSIX process groups/killpg)
 - Real-time health monitoring and EventBus SSE synchronization
 """
 from __future__ import annotations
 
 import atexit
+import json
 import os
+import shutil
 import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from dataclasses import dataclass
@@ -24,7 +33,7 @@ from typing import Any
 
 import httpx
 
-# Phase 4: Strict minimal environment allowlist for generated apps
+# Strict minimal environment allowlist for managed app subprocesses
 _ALLOWED_HOST_ENV_KEYS: frozenset[str] = frozenset({
     "PATH",
     "SYSTEMROOT",
@@ -32,17 +41,186 @@ _ALLOWED_HOST_ENV_KEYS: frozenset[str] = frozenset({
     "TMP",
     "PATHEXT",
     "WINDIR",
+    "COMSPEC",
     "HOME",
+    "USERPROFILE",
+    "APPDATA",
+    "LOCALAPPDATA",
     "LANG",
     "LC_ALL",
 })
 
-# Path to OMNIS's own source tree — generated apps must NEVER launch from or escape into it
+# Path to OMNIS's own source tree — managed apps must NEVER launch from or escape into it
 _OMNIS_REPO_APP_DIR: Path = Path(__file__).resolve().parents[1]
 
 
+@dataclass(frozen=True)
+class RuntimeProfile:
+    runtime_type: str
+    label: str
+    entrypoint: Path
+    health_paths: tuple[str, ...]
+    startup_timeout: float = 15.0
+    static_dir: Path | None = None
+    python_module: str | None = None
+    npm_script: str | None = None
+
+
+def _ensure_within_workspace(root: Path, candidate: Path) -> Path:
+    resolved = candidate.resolve(strict=True)
+    if resolved != root and root not in resolved.parents:
+        raise PermissionError(
+            f"Symlink boundary violation: {candidate} resolves outside workspace {root}"
+        )
+    return resolved
+
+
+def detect_workspace_runtime(root: Path) -> RuntimeProfile:
+    """Auto-detect the best runnable runtime for a workspace or imported repository."""
+    resolved_root = root.resolve(strict=True)
+
+    # 1. OMNIS Generated Full-Stack FastAPI workspace
+    omnis_entry = resolved_root / "backend" / "server.py"
+    if omnis_entry.is_file():
+        _ensure_within_workspace(resolved_root, omnis_entry)
+        return RuntimeProfile(
+            runtime_type="omnis_fullstack",
+            label="FastAPI Full-Stack",
+            entrypoint=omnis_entry,
+            health_paths=("/health",),
+            startup_timeout=15.0,
+        )
+
+    # 2. Node.js / Vite / Next.js / React / Express repository
+    pkg_json = resolved_root / "package.json"
+    if pkg_json.is_file():
+        _ensure_within_workspace(resolved_root, pkg_json)
+        try:
+            pkg = json.loads(pkg_json.read_text(encoding="utf-8", errors="ignore"))
+        except Exception:  # noqa: BLE001
+            pkg = {}
+        scripts = pkg.get("scripts") if isinstance(pkg.get("scripts"), dict) else {}
+        deps = {}
+        for dep_key in ("dependencies", "devDependencies"):
+            block = pkg.get(dep_key)
+            if isinstance(block, dict):
+                deps.update(block)
+
+        dev_cmd = str(scripts.get("dev") or "")
+        start_cmd = str(scripts.get("start") or "")
+        preview_cmd = str(scripts.get("preview") or "")
+
+        if "vite" in dev_cmd.lower() or ("vite" in deps and "dev" in scripts):
+            return RuntimeProfile(
+                runtime_type="node_vite",
+                label="Vite / React Dev Server",
+                entrypoint=pkg_json,
+                health_paths=("/",),
+                startup_timeout=25.0,
+                npm_script="dev",
+            )
+        if "next" in dev_cmd.lower() or ("next" in deps and "dev" in scripts):
+            return RuntimeProfile(
+                runtime_type="node_next",
+                label="Next.js Dev Server",
+                entrypoint=pkg_json,
+                health_paths=("/",),
+                startup_timeout=30.0,
+                npm_script="dev",
+            )
+        if "dev" in scripts:
+            return RuntimeProfile(
+                runtime_type="node_dev",
+                label="Node.js Dev Server",
+                entrypoint=pkg_json,
+                health_paths=("/health", "/"),
+                startup_timeout=25.0,
+                npm_script="dev",
+            )
+        if "start" in scripts:
+            return RuntimeProfile(
+                runtime_type="node_start",
+                label="Node.js App Server",
+                entrypoint=pkg_json,
+                health_paths=("/health", "/"),
+                startup_timeout=25.0,
+                npm_script="start",
+            )
+        if "preview" in scripts:
+            return RuntimeProfile(
+                runtime_type="node_vite",
+                label="Vite Preview Server",
+                entrypoint=pkg_json,
+                health_paths=("/",),
+                startup_timeout=20.0,
+                npm_script="preview",
+            )
+
+    # 3. Standalone Python Web Server (FastAPI / Streamlit / Flask)
+    python_candidates = (
+        ("main.py", "main:app"),
+        ("app.py", "app:app"),
+        ("server.py", "server:app"),
+        ("app/main.py", "app.main:app"),
+    )
+    for rel_path, module_ref in python_candidates:
+        py_entry = resolved_root / rel_path
+        if not py_entry.is_file():
+            continue
+        _ensure_within_workspace(resolved_root, py_entry)
+        try:
+            src_head = py_entry.read_text(encoding="utf-8", errors="ignore")[:4000]
+        except OSError:
+            src_head = ""
+        if "FastAPI(" in src_head or "from fastapi" in src_head:
+            return RuntimeProfile(
+                runtime_type="python_fastapi",
+                label="Python FastAPI",
+                entrypoint=py_entry,
+                health_paths=("/health", "/"),
+                startup_timeout=18.0,
+                python_module=module_ref,
+            )
+        if "import streamlit" in src_head or "from streamlit" in src_head:
+            return RuntimeProfile(
+                runtime_type="python_streamlit",
+                label="Python Streamlit",
+                entrypoint=py_entry,
+                health_paths=("/_stcore/health", "/"),
+                startup_timeout=25.0,
+            )
+        if "Flask(" in src_head or "from flask" in src_head:
+            return RuntimeProfile(
+                runtime_type="python_flask",
+                label="Python Flask",
+                entrypoint=py_entry,
+                health_paths=("/health", "/"),
+                startup_timeout=18.0,
+            )
+
+    # 4. Static Web Application (index.html / dist/index.html / public/index.html)
+    for static_rel in (".", "dist", "build", "public"):
+        static_dir = (resolved_root / static_rel).resolve() if static_rel != "." else resolved_root
+        idx_file = static_dir / "index.html"
+        if idx_file.is_file():
+            _ensure_within_workspace(resolved_root, idx_file)
+            return RuntimeProfile(
+                runtime_type="static_web",
+                label="Static Web App",
+                entrypoint=idx_file,
+                health_paths=("/",),
+                startup_timeout=10.0,
+                static_dir=static_dir,
+            )
+
+    raise ValueError(
+        f"Workspace {resolved_root} has no detectable runnable entrypoint "
+        "(expected backend/server.py, package.json, Python web app, or index.html)"
+    )
+
+
 def build_sandboxed_env(root: Path, port: int) -> dict[str, str]:
-    """Build a minimal allowlisted environment for a generated application subprocess.
+    """Build a minimal allowlisted environment for a managed application subprocess.
 
     Blocks all host secrets, API keys, OAuth tokens, and OMNIS internal configuration.
     """
@@ -53,8 +231,12 @@ def build_sandboxed_env(root: Path, port: int) -> dict[str, str]:
             env[key] = value
     env["PORT"] = str(port)
     env["APP_PORT"] = str(port)
+    env["HOST"] = "127.0.0.1"
+    env["BROWSER"] = "none"
+    env["FLASK_RUN_PORT"] = str(port)
+    env["FLASK_RUN_HOST"] = "127.0.0.1"
     env["APP_DATABASE_PATH"] = str(resolved_root / "data" / "app.db")
-    # Strictly scope PYTHONPATH to the generated workspace ONLY (never inherit OMNIS PYTHONPATH)
+    # Strictly scope PYTHONPATH to the workspace ONLY (never inherit OMNIS PYTHONPATH)
     env["PYTHONPATH"] = str(resolved_root)
     return env
 
@@ -64,13 +246,13 @@ def validate_workspace_boundary(
     *,
     allowed_projects_root: Path | None = None,
 ) -> Path:
-    """Enforce that a generated workspace and its entrypoint stay strictly inside allowed boundaries."""
+    """Enforce that a workspace and its detected entrypoint stay strictly inside allowed boundaries."""
     raw = Path(root_path)
     if not raw.exists() or not raw.is_dir():
         raise PermissionError(f"Workspace does not exist: {root_path}")
     root = raw.resolve(strict=True)
 
-    # Reject launching OMNIS's own source tree as a generated app
+    # Reject launching OMNIS's own source tree as a managed app
     try:
         overlaps_omnis = (
             root == _OMNIS_REPO_APP_DIR
@@ -91,20 +273,13 @@ def validate_workspace_boundary(
                 f"Workspace {root} escapes allowed projects root {base}"
             )
 
-    entrypoint = root / "backend" / "server.py"
-    if not entrypoint.is_file():
-        raise ValueError(f"Workspace {root} does not contain backend/server.py")
-
-    resolved_entry = entrypoint.resolve(strict=True)
-    if root not in resolved_entry.parents:
-        raise PermissionError(
-            f"Symlink boundary violation: {entrypoint} resolves outside workspace {root}"
-        )
+    # Validates both entrypoint existence and symlink boundary
+    detect_workspace_runtime(root)
     return root
 
 
 def terminate_process_tree(proc: subprocess.Popen[Any], *, timeout: float = 5.0) -> None:
-    """Phase 5: Terminate a managed process AND all of its child/descendant processes."""
+    """Terminate a managed process AND all of its child/descendant processes."""
     if proc.poll() is not None:
         return
     pid = proc.pid
@@ -173,6 +348,8 @@ class ManagedAppInstance:
     process: subprocess.Popen[str]
     started_at: str
     log_path: Path
+    runtime_type: str = "omnis_fullstack"
+    runtime_label: str = "FastAPI Full-Stack"
     health_state: str = "starting"
     last_error: str = ""
     restarts: int = 0
@@ -184,8 +361,18 @@ def find_free_localhost_port() -> int:
         return int(sock.getsockname()[1])
 
 
+def _resolve_npm_executable() -> str:
+    if os.name == "nt":
+        found = shutil.which("npm.cmd") or shutil.which("npm")
+    else:
+        found = shutil.which("npm")
+    if not found:
+        raise ValueError("Node.js / npm is not installed on PATH. Install Node.js to launch this repository.")
+    return found
+
+
 class LiveAppRunner:
-    """Lifecycle manager for generated full-stack FastAPI workspaces."""
+    """Lifecycle manager for OMNIS-generated workspaces and imported multi-stack repositories."""
 
     def __init__(self, event_bus: Any = None, *, allowed_projects_root: Path | None = None) -> None:
         self._event_bus = event_bus
@@ -203,34 +390,113 @@ class LiveAppRunner:
             pass
 
     @staticmethod
-    def _build_launch_command(root: Path, port: int) -> list[str]:
-        if getattr(sys, "frozen", False):
-            # Inside packaged omnis-backend.exe: delegate via --run-app so no system Python is needed!
-            return [sys.executable, "--run-app", str(root), "--port", str(port)]
-        return [
-            sys.executable,
-            "-m",
-            "uvicorn",
-            "backend.server:app",
-            "--host",
-            "127.0.0.1",
-            "--port",
-            str(port),
-        ]
+    def _build_launch_command(root: Path, port: int, profile: RuntimeProfile | None = None) -> list[str]:
+        prof = profile or detect_workspace_runtime(root)
+
+        if prof.runtime_type == "omnis_fullstack":
+            if getattr(sys, "frozen", False):
+                return [sys.executable, "--run-app", str(root), "--port", str(port)]
+            return [
+                sys.executable,
+                "-m",
+                "uvicorn",
+                "backend.server:app",
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(port),
+            ]
+
+        if prof.runtime_type in {"node_vite", "node_next", "node_dev", "node_start"}:
+            if not (root / "node_modules").is_dir():
+                raise ValueError(
+                    f"Dependencies not installed in {root} (node_modules missing). "
+                    "Run 'npm install' in the repository folder first."
+                )
+            npm_bin = _resolve_npm_executable()
+            script = prof.npm_script or "dev"
+            if prof.runtime_type == "node_vite":
+                return [npm_bin, "run", script, "--", "--host", "127.0.0.1", "--port", str(port), "--strictPort"]
+            if prof.runtime_type == "node_next":
+                return [npm_bin, "run", script, "--", "-H", "127.0.0.1", "-p", str(port)]
+            return [npm_bin, "run", script]
+
+        if prof.runtime_type == "python_fastapi":
+            return [
+                sys.executable,
+                "-m",
+                "uvicorn",
+                prof.python_module or "main:app",
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(port),
+            ]
+
+        if prof.runtime_type == "python_streamlit":
+            return [
+                sys.executable,
+                "-m",
+                "streamlit",
+                "run",
+                str(prof.entrypoint),
+                "--server.address",
+                "127.0.0.1",
+                "--server.port",
+                str(port),
+                "--server.headless",
+                "true",
+            ]
+
+        if prof.runtime_type == "python_flask":
+            return [sys.executable, str(prof.entrypoint)]
+
+        if prof.runtime_type == "static_web":
+            serve_dir = str(prof.static_dir or root)
+            return [
+                sys.executable,
+                "-m",
+                "http.server",
+                str(port),
+                "--bind",
+                "127.0.0.1",
+                "--directory",
+                serve_dir,
+            ]
+
+        raise ValueError(f"Unsupported runtime type: {prof.runtime_type}")
 
     @staticmethod
     def is_fullstack_workspace(root: Path) -> bool:
         return (root / "backend" / "server.py").is_file()
 
-    def status(self, project_id: str) -> dict[str, Any]:
+    @staticmethod
+    def detect_runtime_info(root_path: str | Path | None) -> dict[str, Any]:
+        """Safely inspect a project folder and return its detected runtime metadata without launching."""
+        if not root_path:
+            return {"detected": False, "runtime_type": None, "runtime_label": None}
+        try:
+            prof = detect_workspace_runtime(Path(root_path))
+            return {
+                "detected": True,
+                "runtime_type": prof.runtime_type,
+                "runtime_label": prof.label,
+            }
+        except Exception:  # noqa: BLE001
+            return {"detected": False, "runtime_type": None, "runtime_label": None}
+
+    def status(self, project_id: str, *, root_path: str | Path | None = None) -> dict[str, Any]:
         with self._lock:
             inst = self._instances.get(project_id)
             if inst is None:
+                detected = self.detect_runtime_info(root_path)
                 return {
                     "project_id": project_id,
                     "running": False,
                     "status": "stopped",
                     "health_state": "stopped",
+                    "runtime_type": detected["runtime_type"],
+                    "runtime_label": detected["runtime_label"],
                     "port": None,
                     "url": None,
                     "pid": None,
@@ -249,6 +515,8 @@ class LiveAppRunner:
                     "running": False,
                     "status": "crashed",
                     "health_state": "stopped",
+                    "runtime_type": inst.runtime_type,
+                    "runtime_label": inst.runtime_label,
                     "port": inst.port,
                     "url": None,
                     "pid": None,
@@ -258,16 +526,14 @@ class LiveAppRunner:
                     "last_error": inst.last_error,
                 }
             is_healthy = inst.health_state == "healthy"
-            status_label = (
-                "running"
-                if is_healthy
-                else inst.health_state
-            )
+            status_label = "running" if is_healthy else inst.health_state
             return {
                 "project_id": project_id,
                 "running": is_healthy,
                 "status": status_label,
                 "health_state": inst.health_state,
+                "runtime_type": inst.runtime_type,
+                "runtime_label": inst.runtime_label,
                 "port": inst.port,
                 "url": inst.url if is_healthy else None,
                 "pid": inst.process.pid,
@@ -286,6 +552,7 @@ class LiveAppRunner:
             root_path,
             allowed_projects_root=self._allowed_projects_root,
         )
+        profile = detect_workspace_runtime(root)
 
         with self._lock:
             existing = self._instances.get(project_id)
@@ -296,23 +563,29 @@ class LiveAppRunner:
                 self.stop(project_id)
                 prev_restarts += 1
 
-        # Finding 08: Retry up to 3 times with fresh free ports if a port-bind race occurs
-        logs_dir = root / "data"
-        logs_dir.mkdir(parents=True, exist_ok=True)
-        log_path = logs_dir / "live_runner.log"
+        # Keep OMNIS-generated logs inside root/data; store imported repo logs in temp dir so we never dirty user git repos
+        if profile.runtime_type == "omnis_fullstack":
+            logs_dir = root / "data"
+            logs_dir.mkdir(parents=True, exist_ok=True)
+            log_path = logs_dir / "live_runner.log"
+        else:
+            logs_dir = Path(tempfile.gettempdir()) / "omnis_live_runner"
+            logs_dir.mkdir(parents=True, exist_ok=True)
+            safe_id = "".join(ch for ch in project_id if ch.isalnum() or ch in {"-", "_"}) or "app"
+            log_path = logs_dir / f"{safe_id}.log"
+
         inst: ManagedAppInstance | None = None
 
         for attempt in range(1, 4):
             port = find_free_localhost_port()
             url = f"http://127.0.0.1:{port}"
-            # Managed Execution Environment: minimal allowlisted env (blocks host secrets/tokens)
             env = build_sandboxed_env(root, port)
-            cmd = self._build_launch_command(root, port)
+            cmd = self._build_launch_command(root, port, profile)
 
             log_file = log_path.open("a", encoding="utf-8")
             log_file.write(
                 f"\n[{datetime.now(UTC).isoformat(timespec='seconds')}] "
-                f"Launching (attempt {attempt}/3): {' '.join(cmd)}\n"
+                f"Launching [{profile.label}] (attempt {attempt}/3): {' '.join(cmd)}\n"
             )
             log_file.flush()
 
@@ -340,28 +613,32 @@ class LiveAppRunner:
                 process=proc,
                 started_at=datetime.now(UTC).isoformat(timespec="seconds"),
                 log_path=log_path,
+                runtime_type=profile.runtime_type,
+                runtime_label=profile.label,
                 health_state="starting",
                 restarts=prev_restarts,
             )
             with self._lock:
                 self._instances[project_id] = inst
 
-            # Wait up to 15s for /health to become ready
             ready = False
             exited_early = False
-            deadline = time.monotonic() + 15.0
+            deadline = time.monotonic() + profile.startup_timeout
             while time.monotonic() < deadline:
                 if inst.process.poll() is not None:
                     exited_early = True
-                    inst.last_error = f"Generated server exited early with code {inst.process.returncode}"
+                    inst.last_error = f"{profile.label} exited early with code {inst.process.returncode}"
                     break
-                try:
-                    resp = httpx.get(f"{url}/health", timeout=1.0)
-                    if resp.status_code == 200:
-                        ready = True
-                        break
-                except httpx.HTTPError:
-                    pass
+                for health_path in profile.health_paths:
+                    try:
+                        resp = httpx.get(f"{url}{health_path}", timeout=1.0, follow_redirects=True)
+                        if resp.status_code < 400:
+                            ready = True
+                            break
+                    except httpx.HTTPError:
+                        pass
+                if ready:
+                    break
                 time.sleep(0.25)
 
             if ready:
@@ -374,12 +651,14 @@ class LiveAppRunner:
                     tail = log_path.read_text(encoding="utf-8", errors="ignore")[-800:].lower()
                 except OSError:
                     tail = ""
-                if "address already in use" in tail or "10048" in tail:
+                if "address already in use" in tail or "10048" in tail or "eaddrinuse" in tail:
                     continue
 
             if inst.process.poll() is None:
                 inst.health_state = "unhealthy"
-                inst.last_error = f"Server did not respond on {url}/health within 15s"
+                inst.last_error = (
+                    f"{profile.label} did not respond on {url} within {int(profile.startup_timeout)}s"
+                )
             else:
                 inst.health_state = "stopped"
             break
@@ -393,7 +672,7 @@ class LiveAppRunner:
             inst = self._instances.pop(project_id, None)
         if inst is not None and inst.process.poll() is None:
             terminate_process_tree(inst.process, timeout=5.0)
-        st = self.status(project_id)
+        st = self.status(project_id, root_path=inst.root_path if inst else None)
         self._broadcast(project_id, st)
         return st
 
