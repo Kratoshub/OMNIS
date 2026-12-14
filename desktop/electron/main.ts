@@ -490,7 +490,7 @@ function createTrayIcon() {
 
 function showAndTriggerCommandBar(window: BrowserWindow, openCommandBar = false) {
   if (window.isMinimized()) window.restore();
-  if (!window.isVisible()) window.show();
+  if (!window.isVisible()) showWindowSmoothly(window, 240);
   window.focus();
   if (openCommandBar && !window.webContents.isDestroyed()) {
     window.webContents.send("omnis:open-command-bar");
@@ -612,12 +612,88 @@ function setupGlobalHotkey(window: BrowserWindow) {
   }
 }
 
+let windowOpacityTimer: NodeJS.Timeout | null = null;
+let isClosingGracefully = false;
+let sleepFallbackTimer: NodeJS.Timeout | null = null;
+
+function animateWindowOpacity(
+  win: BrowserWindow,
+  from: number,
+  to: number,
+  durationMs: number,
+): Promise<void> {
+  return new Promise((resolve) => {
+    if (windowOpacityTimer) {
+      clearInterval(windowOpacityTimer);
+      windowOpacityTimer = null;
+    }
+    if (win.isDestroyed()) {
+      resolve();
+      return;
+    }
+    const clampedFrom = Math.max(0, Math.min(1, from));
+    const clampedTo = Math.max(0, Math.min(1, to));
+    win.setOpacity(clampedFrom);
+    if (durationMs <= 0 || Math.abs(clampedTo - clampedFrom) < 0.005) {
+      win.setOpacity(clampedTo);
+      resolve();
+      return;
+    }
+    const startedAt = Date.now();
+    windowOpacityTimer = setInterval(() => {
+      if (win.isDestroyed()) {
+        if (windowOpacityTimer) clearInterval(windowOpacityTimer);
+        windowOpacityTimer = null;
+        resolve();
+        return;
+      }
+      const progress = Math.min(1, (Date.now() - startedAt) / durationMs);
+      // Cubic ease-out for silky VisionOS-grade opacity transition
+      const eased = 1 - Math.pow(1 - progress, 3);
+      const next = clampedFrom + (clampedTo - clampedFrom) * eased;
+      win.setOpacity(Math.max(0, Math.min(1, next)));
+      if (progress >= 1) {
+        if (windowOpacityTimer) clearInterval(windowOpacityTimer);
+        windowOpacityTimer = null;
+        resolve();
+      }
+    }, 16);
+  });
+}
+
+function showWindowSmoothly(win: BrowserWindow, durationMs = 300): void {
+  if (win.isDestroyed()) return;
+  win.setOpacity(0);
+  win.show();
+  void animateWindowOpacity(win, 0, 1, durationMs);
+}
+
+async function fadeOutAndFinishClose(win: BrowserWindow): Promise<void> {
+  if (win.isDestroyed()) return;
+  if (sleepFallbackTimer) {
+    clearTimeout(sleepFallbackTimer);
+    sleepFallbackTimer = null;
+  }
+  await animateWindowOpacity(win, win.getOpacity(), 0, 380);
+  if (win.isDestroyed()) return;
+  if (!isQuitting && tray && !process.argv.includes("--smoke-test")) {
+    win.hide();
+    win.setOpacity(1);
+    isClosingGracefully = false;
+    return;
+  }
+  isClosingGracefully = true;
+  win.destroy();
+}
+
 function createWindow(): BrowserWindow {
   const window = new BrowserWindow({
     width: 1440,
     height: 900,
     minWidth: 1100,
     minHeight: 700,
+    show: false,
+    opacity: 0,
     backgroundColor: "#050505",
     titleBarStyle: "hidden",
     autoHideMenuBar: true,
@@ -629,6 +705,9 @@ function createWindow(): BrowserWindow {
     },
   });
   window.setMenuBarVisibility(false);
+  window.once("ready-to-show", () => {
+    showWindowSmoothly(window, 300);
+  });
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//i.test(url)) {
       void shell.openExternal(url);
@@ -638,10 +717,21 @@ function createWindow(): BrowserWindow {
   const devUrl = process.env.VITE_DEV_SERVER_URL;
   void (devUrl ? window.loadURL(devUrl) : window.loadFile(path.join(__dirname, "../dist/index.html")));
   window.on("close", (event) => {
-    if (!isQuitting && tray && !process.argv.includes("--smoke-test")) {
-      event.preventDefault();
-      window.hide();
+    if (isClosingGracefully || process.argv.includes("--smoke-test")) {
+      return;
     }
+    event.preventDefault();
+    if (sleepFallbackTimer) return;
+    try {
+      window.webContents.send("omnis:begin-sleep");
+    } catch {
+      void fadeOutAndFinishClose(window);
+      return;
+    }
+    // Safety fallback so window always closes gracefully even if renderer is busy
+    sleepFallbackTimer = setTimeout(() => {
+      void fadeOutAndFinishClose(window);
+    }, 3600);
   });
   mainWindow = window;
   return window;
@@ -741,7 +831,7 @@ ipcMain.handle(
       return mainWindow.isMaximized();
     }
     if (action === "close") {
-      mainWindow.close();
+      void fadeOutAndFinishClose(mainWindow);
       return true;
     }
     if (action === "isMaximized") {

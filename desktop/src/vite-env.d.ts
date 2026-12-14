@@ -26,6 +26,7 @@ interface Window {
     ) => Promise<void>;
     cancel?: (requestId: string) => void;
     onOpenCommandBar?: (callback: () => void) => () => void;
+    onBeginSleep?: (callback: () => void) => () => void;
     triggerWakeupDigest?: (userId?: string, force?: boolean) => Promise<unknown>;
     windowControl?: (action: "minimize" | "maximize" | "close" | "isMaximized") => Promise<boolean>;
   };

@@ -263,8 +263,16 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
       if (e.key === "3") { e.preventDefault(); setWorkspaceMode("research"); }
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [setWorkspaceMode]);
+    const unsubscribeSleep = window.omnisDesktop?.onBeginSleep?.(() => {
+      startSleepShutdown(() => {
+        void window.omnisDesktop?.windowControl?.("close");
+      });
+    });
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      unsubscribeSleep?.();
+    };
+  }, [setWorkspaceMode, startSleepShutdown]);
 
   // Hydrate real live telemetry from backend (zero hardcoded fake numbers; true /health ping latency!)
   useEffect(() => {
