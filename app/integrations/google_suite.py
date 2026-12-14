@@ -1188,20 +1188,20 @@ class GoogleWorkspaceIntelligenceService:
             local_err: list[str] = []
             if "gmail" not in enabled:
                 return local_ok, local_err
-            q_parts = ["in:inbox", f"newer_than:{sync_days}d"]
+            q_parts = ["in:inbox"]
             if cfg.get("ignore_promotions", True):
                 q_parts.append("-category:promotions -category:social")
             gm_resp = client.get(
                 f"{self._api_base()}/gmail/v1/users/me/messages",
                 headers=headers,
-                params={"maxResults": 16, "q": " ".join(q_parts)},
-                timeout=6.0,
+                params={"maxResults": 50, "q": " ".join(q_parts)},
+                timeout=8.0,
             )
             if gm_resp.status_code != 200:
                 local_err.append(f"Gmail API ({gm_resp.status_code}): {gm_resp.text[:160]}")
                 return local_ok, local_err
 
-            msg_ids = [str(m["id"]) for m in gm_resp.json().get("messages", [])[:16]]
+            msg_ids = [str(m["id"]) for m in gm_resp.json().get("messages", [])[:50]]
 
             def _fetch_msg(mid: str) -> tuple[str, dict[str, Any] | None]:
                 try:
@@ -1209,7 +1209,7 @@ class GoogleWorkspaceIntelligenceService:
                         f"{self._api_base()}/gmail/v1/users/me/messages/{mid}",
                         headers=headers,
                         params={"format": "metadata", "metadataHeaders": ["Subject", "From", "Date"]},
-                        timeout=5.0,
+                        timeout=6.0,
                     )
                     return mid, detail.json() if detail.status_code == 200 else None
                 except Exception:  # noqa: BLE001
@@ -1217,7 +1217,7 @@ class GoogleWorkspaceIntelligenceService:
 
             self._database.clear_google_service_items(user_id, "gmail")
             if msg_ids:
-                with ThreadPoolExecutor(max_workers=min(8, len(msg_ids))) as mpool:
+                with ThreadPoolExecutor(max_workers=min(12, len(msg_ids))) as mpool:
                     for mid, djson in mpool.map(_fetch_msg, msg_ids):
                         if not djson:
                             continue
@@ -1257,51 +1257,85 @@ class GoogleWorkspaceIntelligenceService:
             local_err: list[str] = []
             if not any(s in enabled for s in ("drive", "docs", "sheets", "forms")):
                 return local_ok, local_err
-            dr_resp = client.get(
-                f"{self._api_base()}/drive/v3/files",
-                headers=headers,
-                params={
-                    "pageSize": 25,
-                    "q": "trashed = false",
-                    "orderBy": "modifiedTime desc",
-                    "fields": "files(id,name,mimeType,webViewLink,modifiedTime)",
-                },
-                timeout=6.0,
-            )
-            if dr_resp.status_code != 200:
-                local_err.append(f"Drive API ({dr_resp.status_code}): {dr_resp.text[:160]}")
-                return local_ok, local_err
 
-            files = list(dr_resp.json().get("files", []))
-            seen_fids = {str(f["id"]) for f in files}
-
-            # Dedicated fast queries so Google Forms & Sheets are never crowded out by other Drive files
-            extra_queries: list[str] = []
-            if "forms" in enabled:
-                extra_queries.append("mimeType = 'application/vnd.google-apps.form' and trashed = false")
-            if "sheets" in enabled:
-                extra_queries.append("mimeType = 'application/vnd.google-apps.spreadsheet' and trashed = false")
-            for eq in extra_queries:
-                try:
-                    er = client.get(
+            def _list_drive_paginated(query_str: str, *, page_size: int = 100, max_items: int = 500) -> tuple[list[dict[str, Any]], str | None]:
+                collected: list[dict[str, Any]] = []
+                page_token: str | None = None
+                while len(collected) < max_items:
+                    params: dict[str, Any] = {
+                        "pageSize": min(page_size, max_items - len(collected)),
+                        "q": query_str,
+                        "orderBy": "modifiedTime desc",
+                        "fields": "nextPageToken,files(id,name,mimeType,webViewLink,modifiedTime)",
+                    }
+                    if page_token:
+                        params["pageToken"] = page_token
+                    resp = client.get(
                         f"{self._api_base()}/drive/v3/files",
                         headers=headers,
-                        params={
-                            "pageSize": 15,
-                            "q": eq,
-                            "orderBy": "modifiedTime desc",
-                            "fields": "files(id,name,mimeType,webViewLink,modifiedTime)",
-                        },
-                        timeout=5.0,
+                        params=params,
+                        timeout=8.0,
                     )
-                    if er.status_code == 200:
-                        for ef in er.json().get("files", []):
-                            efid = str(ef["id"])
-                            if efid not in seen_fids:
-                                seen_fids.add(efid)
-                                files.append(ef)
-                except Exception:  # noqa: BLE001, S110
-                    pass
+                    if resp.status_code != 200:
+                        return collected, f"Drive API ({resp.status_code}): {resp.text[:160]}"
+                    body = resp.json()
+                    batch = body.get("files", [])
+                    collected.extend(batch)
+                    page_token = body.get("nextPageToken")
+                    if not page_token or not batch:
+                        break
+                return collected, None
+
+            # 1. Fetch ALL Google Docs (paginated, up to 500) so no Doc is ever missed
+            files: list[dict[str, Any]] = []
+            seen_fids: set[str] = set()
+
+            def _merge_files(items: list[dict[str, Any]]) -> None:
+                for ef in items:
+                    efid = str(ef.get("id") or "")
+                    if efid and efid not in seen_fids:
+                        seen_fids.add(efid)
+                        files.append(ef)
+
+            if "docs" in enabled or "drive" in enabled:
+                all_docs, docs_err = _list_drive_paginated(
+                    "mimeType = 'application/vnd.google-apps.document' and trashed = false",
+                    page_size=100,
+                    max_items=500,
+                )
+                if docs_err and not all_docs:
+                    local_err.append(docs_err)
+                _merge_files(all_docs)
+
+            # 2. Fetch ALL Google Sheets & Forms (paginated)
+            if "sheets" in enabled:
+                all_sheets, _ = _list_drive_paginated(
+                    "mimeType = 'application/vnd.google-apps.spreadsheet' and trashed = false",
+                    page_size=100,
+                    max_items=200,
+                )
+                _merge_files(all_sheets)
+            if "forms" in enabled:
+                all_forms, _ = _list_drive_paginated(
+                    "mimeType = 'application/vnd.google-apps.form' and trashed = false",
+                    page_size=100,
+                    max_items=200,
+                )
+                _merge_files(all_forms)
+
+            # 3. Fetch recent general Drive files (Slides, PDFs, Folders, etc.)
+            if "drive" in enabled:
+                recent_drive, drive_err = _list_drive_paginated(
+                    "trashed = false",
+                    page_size=100,
+                    max_items=150,
+                )
+                if drive_err and not files:
+                    local_err.append(drive_err)
+                    return local_ok, local_err
+                _merge_files(recent_drive)
+
+            files.sort(key=lambda item: str(item.get("modifiedTime") or ""), reverse=True)
 
             self._database.clear_google_service_items(user_id, "drive")
             if "sheets" in enabled:
@@ -1424,10 +1458,22 @@ class GoogleWorkspaceIntelligenceService:
                 )
 
             if sheet_files or form_files:
-                with ThreadPoolExecutor(max_workers=6) as dpool:
-                    futs = [dpool.submit(_enrich_sheet, e) for e in sheet_files] + [dpool.submit(_enrich_form, e) for e in form_files]
+                with ThreadPoolExecutor(max_workers=8) as dpool:
+                    futs = [dpool.submit(_enrich_sheet, e) for e in sheet_files[:20]] + [dpool.submit(_enrich_form, e) for e in form_files[:20]]
                     for fut in futs:
                         fut.result()
+                for fid, fname, mime, mod_time, web_link in sheet_files[20:]:
+                    self._database.upsert_google_item(
+                        user_id=user_id, service="sheets", item_id=fid, title=fname,
+                        subtitle=f"Google Sheet · Modified {mod_time[:16]}", summary=web_link, status="indexed",
+                        metadata={"mime_type": mime, "tabs": [], "web_link": web_link, "modified_time": mod_time},
+                    )
+                for fid, fname, mime, mod_time, web_link in form_files[20:]:
+                    self._database.upsert_google_item(
+                        user_id=user_id, service="forms", item_id=fid, title=fname,
+                        subtitle=f"Google Form · Modified {mod_time[:16]}", summary=web_link, status="indexed",
+                        metadata={"mime_type": mime, "question_count": 0, "response_count": 0, "web_link": web_link, "modified_time": mod_time},
+                    )
 
             for svc_name in ("drive", "docs", "sheets", "forms"):
                 if svc_name in enabled:

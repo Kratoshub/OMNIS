@@ -17,65 +17,107 @@ export type WorkspaceMode = "focus" | "builder" | "research";
 export type ConnectivityMode = "local" | "hybrid" | "online";
 export type AwakeningPace = "cinematic" | "crisp" | "instant";
 
-export const CORE_STATE_META: Record<
-  CoreState,
-  { label: string; description: string; accent: string; ringSpeed: number }
-> = {
+export interface CoreStateMeta {
+  label: string;
+  colorName: string;
+  description: string;
+  why: string;
+  guidance: string;
+  accent: string;
+  ringSpeed: number;
+}
+
+export const CORE_STATE_META: Record<CoreState, CoreStateMeta> = {
   IDLE: {
     label: "Ambient",
+    colorName: "Cyan",
     description: "OMNIS is awake, calm, and ready.",
+    why: "Steady cyan means all local systems are healthy and standing by.",
+    guidance: "Type a command below, open a project, or press Ctrl+K to jump anywhere.",
     accent: "#38e8ff",
     ringSpeed: 1.0,
   },
   USER_TYPING: {
     label: "Listening",
+    colorName: "Bright Cyan",
     description: "Attuned to your live command input.",
+    why: "Bright cyan pulses react to your keystrokes as OMNIS prepares context.",
+    guidance: "Press Enter when ready to send your request.",
     accent: "#6ff2ff",
     ringSpeed: 1.45,
   },
   AI_THINKING: {
     label: "Reasoning",
+    colorName: "Electric Cyan",
     description: "Analyzing context, memory, and architecture.",
+    why: "Accelerated cyan plasma & gold orbit mean the AI model is actively reasoning.",
+    guidance: "No action needed — wait a moment for the response or progress update.",
     accent: "#38e8ff",
     ringSpeed: 2.7,
   },
   STREAMING_RESPONSE: {
     label: "Synthesizing",
+    colorName: "Cyan Pulse",
     description: "Streaming intelligence tokens in real time.",
+    why: "Energy ripples synchronize with live token output from your active model.",
+    guidance: "Open Chat to watch the live stream or continue typing your next step.",
     accent: "#38e8ff",
     ringSpeed: 2.35,
   },
   MEMORY_RETRIEVAL: {
     label: "Recalling",
-    description: "Retrieving grounded memories and past decisions.",
+    colorName: "Brushed Gold",
+    description: "Retrieving grounded memories and workspace context.",
+    why: "Gold shimmer indicates OMNIS is syncing or recalling from Second Brain & connected Workspace.",
+    guidance: "Let sync complete — grounded context will attach automatically.",
     accent: "#ecd289",
     ringSpeed: 1.9,
   },
   WORKFLOW_EXECUTION: {
     label: "Building",
+    colorName: "Cyan Orbit",
     description: "Executing autonomous full-stack engineering stages.",
+    why: "The outer ring tracks live workflow progress across architecture, code, and verification.",
+    guidance: "Open Workflow Studio to monitor live build stages or pause anytime.",
     accent: "#38e8ff",
     ringSpeed: 2.15,
   },
   SUCCESS: {
     label: "Verified",
+    colorName: "Emerald Green",
     description: "Operation completed and verified cleanly.",
+    why: "Emerald bloom confirms your last action, sync, or build finished without errors.",
+    guidance: "Everything is stable — you can continue with your next task.",
     accent: "#22c55e",
     ringSpeed: 1.2,
   },
   AWAITING_APPROVAL: {
     label: "Awaiting Approval",
+    colorName: "Amber Gold",
     description: "A privileged action or build gate awaits your review.",
+    why: "Amber glow means OMNIS paused a sensitive action (like sending an email or modifying files) for your safety.",
+    guidance: "Review and explicitly Approve or Reject the pending request so OMNIS can proceed.",
     accent: "#f59e0b",
     ringSpeed: 1.05,
   },
   ERROR: {
     label: "Attention Needed",
+    colorName: "Crimson Red",
     description: "An issue occurred — inspect status calmly.",
+    why: "Crimson red indicates a failed request, offline local engine (Ollama), or interrupted sync.",
+    guidance: "Check if Ollama/backend is running, retry the action, or click Stabilize Core below to reset cleanly.",
     accent: "#ef4444",
     ringSpeed: 0.65,
   },
 };
+
+export const CORE_COLOR_LEGEND: { colorName: string; hex: string; meaning: string }[] = [
+  { colorName: "Cyan", hex: "#38e8ff", meaning: "Ready, listening, reasoning, streaming, or building workflows" },
+  { colorName: "Gold", hex: "#ecd289", meaning: "Recalling Second Brain memory or syncing Workspace context" },
+  { colorName: "Emerald", hex: "#22c55e", meaning: "Action, sync, or verification completed cleanly" },
+  { colorName: "Amber", hex: "#f59e0b", meaning: "Paused safely — waiting for your explicit approval" },
+  { colorName: "Crimson Red", hex: "#ef4444", meaning: "Error or offline engine — inspect reason & click Stabilize" },
+];
 
 function readStorage(key: string, fallback: string): string {
   try {

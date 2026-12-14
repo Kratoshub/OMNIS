@@ -223,6 +223,9 @@ test.describe("OMNIS v2 Living Intelligence OS — Every-Page & Every-Button E2E
     await page.waitForTimeout(350);
     await page.screenshot({ path: join(SHOTS_DIR, "15-google-insights-health.png") });
     await page.getByRole("tab", { name: "Permissions & Security" }).click();
+    await expect(page.getByTestId("google-revoke-access-btn")).toBeVisible();
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: join(SHOTS_DIR, "16-google-security-revoke.png") });
 
     // 11. ACTIVITY & APPROVALS: Click all 4 tabs
     await page.getByRole("link", { name: "Activity", exact: true }).click();

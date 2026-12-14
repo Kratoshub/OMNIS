@@ -2970,6 +2970,262 @@ html[data-theme="alabaster"] .omnis-const-node {
   padding: 18px 20px;
 }
 
+.btn-danger-dim {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(239, 68, 68, 0.36);
+  background: rgba(239, 68, 68, 0.11);
+  color: #fca5a5;
+  font-size: 12.5px;
+  font-weight: 540;
+  cursor: pointer;
+  transition: background 160ms var(--ease-spatial), border-color 160ms var(--ease-spatial), color 160ms var(--ease-spatial);
+}
+
+.btn-danger-dim:hover {
+  background: rgba(239, 68, 68, 0.22);
+  border-color: rgba(239, 68, 68, 0.62);
+  color: #fee2e2;
+}
+
+.btn-danger-dim.is-solid {
+  background: rgba(220, 38, 38, 0.28);
+  border-color: rgba(248, 113, 113, 0.65);
+  color: #fee2e2;
+}
+
+.btn-danger-dim.is-solid:hover {
+  background: rgba(220, 38, 38, 0.42);
+  border-color: #f87171;
+  color: #ffffff;
+}
+
+html[data-theme="alabaster"] .btn-danger-dim {
+  background: rgba(220, 38, 38, 0.08);
+  border-color: rgba(220, 38, 38, 0.34);
+  color: #b91c1c;
+}
+
+html[data-theme="alabaster"] .btn-danger-dim:hover {
+  background: rgba(220, 38, 38, 0.16);
+  border-color: rgba(220, 38, 38, 0.56);
+  color: #991b1b;
+}
+
+.omnis-gws-revoke-confirm {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(127, 29, 29, 0.22);
+  border: 1px solid rgba(239, 68, 68, 0.38);
+}
+
+html[data-theme="alabaster"] .omnis-gws-revoke-confirm {
+  background: rgba(254, 226, 226, 0.72);
+  border-color: rgba(220, 38, 38, 0.35);
+}
+
+html[data-theme="alabaster"] .omnis-gws-revoke-confirm div {
+  color: #7f1d1d !important;
+}
+
+/* ==========================================================================
+   HOME CORE COLOUR EXPLANATION & STABILITY RECOVERY STRIP
+   ========================================================================== */
+.omnis-core-status-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+  margin-bottom: 4px;
+  width: 100%;
+  max-width: 660px;
+}
+
+.omnis-core-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  padding: 5px 13px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(11, 15, 20, 0.68);
+  backdrop-filter: blur(12px);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: border-color 180ms ease, background 180ms ease, transform 160ms ease;
+}
+
+.omnis-core-status-pill:hover {
+  border-color: color-mix(in srgb, var(--core-accent, #38e8ff) 55%, transparent);
+  transform: translateY(-1px);
+}
+
+.omnis-core-status-pill.is-error {
+  border-color: rgba(239, 68, 68, 0.48);
+  background: rgba(127, 29, 29, 0.28);
+  color: #fecaca;
+}
+
+.omnis-core-status-pill.is-awaiting_approval {
+  border-color: rgba(245, 158, 11, 0.45);
+  background: rgba(120, 53, 15, 0.24);
+  color: #fde68a;
+}
+
+.omnis-core-status-pill.is-success {
+  border-color: rgba(34, 197, 94, 0.42);
+  background: rgba(20, 83, 45, 0.22);
+}
+
+.omnis-core-status-pill.is-memory_retrieval {
+  border-color: rgba(216, 184, 99, 0.42);
+}
+
+.omnis-core-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.omnis-core-status-color {
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.omnis-core-status-label {
+  font-weight: 500;
+  color: var(--core-accent, var(--cyan));
+  white-space: nowrap;
+}
+
+.omnis-core-status-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 340px;
+}
+
+.omnis-core-status-caret {
+  font-size: 10px;
+  opacity: 0.7;
+  margin-left: 2px;
+}
+
+.omnis-core-status-card {
+  width: 100%;
+  padding: 13px 16px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.omnis-core-status-card.is-error {
+  border-color: rgba(239, 68, 68, 0.45);
+  background: linear-gradient(155deg, rgba(127, 29, 29, 0.26), rgba(11, 15, 20, 0.88));
+}
+
+.omnis-core-status-card.is-approval {
+  border-color: rgba(245, 158, 11, 0.45);
+  background: linear-gradient(155deg, rgba(120, 53, 15, 0.22), rgba(11, 15, 20, 0.88));
+}
+
+.omnis-core-guide-rows {
+  display: grid;
+  gap: 5px;
+  line-height: 1.45;
+}
+
+.omnis-core-guide-key {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.omnis-core-guide-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.omnis-core-legend {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 6px 12px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.omnis-core-legend-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  line-height: 1.35;
+}
+
+.omnis-core-legend-item strong {
+  color: var(--text-secondary);
+}
+
+.omnis-core-legend-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  transform: translateY(-1px);
+}
+
+html[data-theme="alabaster"] .omnis-core-status-pill {
+  background: rgba(255, 253, 248, 0.86);
+  border-color: rgba(15, 23, 36, 0.12);
+}
+
+html[data-theme="alabaster"] .omnis-core-status-pill.is-error {
+  background: rgba(254, 226, 226, 0.88);
+  border-color: rgba(220, 38, 38, 0.38);
+  color: #7f1d1d;
+}
+
+html[data-theme="alabaster"] .omnis-core-status-pill.is-awaiting_approval {
+  background: rgba(254, 243, 199, 0.9);
+  border-color: rgba(217, 119, 6, 0.42);
+  color: #78350f;
+}
+
+html[data-theme="alabaster"] .omnis-core-status-pill.is-awaiting_approval .omnis-core-status-label {
+  color: #b45309;
+}
+
+html[data-theme="alabaster"] .omnis-core-status-card.is-error {
+  background: rgba(254, 242, 242, 0.94);
+  border-color: rgba(220, 38, 38, 0.38);
+  color: #450a0a;
+}
+
+html[data-theme="alabaster"] .omnis-core-status-card.is-approval {
+  background: rgba(255, 251, 235, 0.94);
+  border-color: rgba(217, 119, 6, 0.38);
+  color: #451a03;
+}
+
+html[data-theme="alabaster"] .omnis-core-legend {
+  border-top-color: rgba(15, 23, 36, 0.1);
+}
+
 .omnis-gws-banner {
   padding: 11px 16px;
   border-radius: 12px;

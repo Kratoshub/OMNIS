@@ -238,9 +238,10 @@ export function GoogleWorkspacePage() {
   const [propEventTitle, setPropEventTitle] = useState("");
   const [propEventStart, setPropEventStart] = useState("");
 
-  // Pre-Meeting Living Brief state
+  // Pre-Meeting Living Brief & Revoke Confirmation state
   const [meetingBrief, setMeetingBrief] = useState<Record<string, unknown> | null>(null);
   const [briefLoadingId, setBriefLoadingId] = useState("");
+  const [confirmRevoke, setConfirmRevoke] = useState(false);
 
   const loadDashboard = useCallback(async (silent = false) => {
     if (!silent && !cachedWorkspaceDash) setLoading(true);
@@ -1931,10 +1932,37 @@ export function GoogleWorkspacePage() {
                     <button type="button" className="btn-glass" onClick={() => void handlePurgeCache()}>
                       Clear Cache
                     </button>
-                    <button type="button" className="btn-glass" onClick={() => void handleDisconnect(true)}>
+                    <button
+                      type="button"
+                      className="btn-danger-dim"
+                      data-testid="google-revoke-access-btn"
+                      onClick={() => setConfirmRevoke((v) => !v)}
+                    >
                       Revoke Access
                     </button>
                   </div>
+                  {confirmRevoke && (
+                    <div className="omnis-gws-revoke-confirm" role="alertdialog" aria-label="Confirm revoke Google access">
+                      <div style={{ fontSize: 12.5, color: "#fecaca", lineHeight: 1.45 }}>
+                        <strong>Revoke Google Access &amp; Delete Local Data?</strong> This revokes your OAuth token with Google and permanently deletes all locally cached emails, docs, and session tokens from OMNIS.
+                      </div>
+                      <div className="omnis-gws-actions-row" style={{ marginTop: 10 }}>
+                        <button
+                          type="button"
+                          className="btn-danger-dim is-solid"
+                          onClick={() => {
+                            setConfirmRevoke(false);
+                            void handleDisconnect(true);
+                          }}
+                        >
+                          Confirm Revoke &amp; Delete Data
+                        </button>
+                        <button type="button" className="btn-glass" onClick={() => setConfirmRevoke(false)}>
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
 
