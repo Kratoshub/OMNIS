@@ -478,6 +478,18 @@ export interface ApiClient {
   startLiveApp?(projectId: string, restart?: boolean): Promise<Json>;
   stopLiveApp?(projectId: string): Promise<Json>;
   liveAppStatus?(projectId: string): Promise<Json>;
+  deepRepoIntelligence?(projectId: string): Promise<Json>;
+  readRepoFile?(projectId: string, relPath: string): Promise<Json>;
+  proposeSurgicalEdit?(projectId: string, payload: { rel_path: string; new_content: string; reason?: string }): Promise<Json>;
+  approveSurgicalEdit?(projectId: string, proposalId: string): Promise<Json>;
+  rollbackSurgicalEdit?(projectId: string, proposalId: string): Promise<Json>;
+  projectDecisions?(projectId: string): Promise<Json[]>;
+  addProjectDecision?(projectId: string, payload: { title: string; rationale: string; rejected_alternatives?: string }): Promise<Json>;
+  userIntelligence?(): Promise<Json>;
+  refreshUserIntelligence?(): Promise<Json>;
+  toggleUserIntelligence?(learningEnabled: boolean): Promise<Json>;
+  upsertUserTrait?(payload: { category: string; value: string; trait_id?: string }): Promise<Json>;
+  deleteUserTrait?(traitId: string): Promise<Json>;
   stabilizePanic?(payload?: {
     reason?: string;
     anomaly_type?: string;
@@ -1064,6 +1076,50 @@ export const api: ApiClient = {
   ),
   liveAppStatus: (projectId) => get<Json>(
     `/system/projects/${encodeURIComponent(projectId)}/runner-status`,
+  ),
+  deepRepoIntelligence: (projectId) => get<Json>(
+    `/system/projects/${encodeURIComponent(projectId)}/deep-intelligence?user_id=${encodeURIComponent(userId())}`,
+  ),
+  readRepoFile: (projectId, relPath) => get<Json>(
+    `/system/projects/${encodeURIComponent(projectId)}/file-content?path=${encodeURIComponent(relPath)}&user_id=${encodeURIComponent(userId())}`,
+  ),
+  proposeSurgicalEdit: (projectId, payload) => post<Json>(
+    `/system/projects/${encodeURIComponent(projectId)}/surgical-edit/propose`,
+    { user_id: userId(), ...payload },
+  ),
+  approveSurgicalEdit: (projectId, proposalId) => post<Json>(
+    `/system/projects/${encodeURIComponent(projectId)}/surgical-edit/${encodeURIComponent(proposalId)}/approve`,
+    {},
+  ),
+  rollbackSurgicalEdit: (projectId, proposalId) => post<Json>(
+    `/system/projects/${encodeURIComponent(projectId)}/surgical-edit/${encodeURIComponent(proposalId)}/rollback`,
+    {},
+  ),
+  projectDecisions: (projectId) => get<Json[]>(
+    `/system/projects/${encodeURIComponent(projectId)}/decisions`,
+  ),
+  addProjectDecision: (projectId, payload) => post<Json>(
+    `/system/projects/${encodeURIComponent(projectId)}/decisions`,
+    payload,
+  ),
+  userIntelligence: () => get<Json>(
+    `/system/user-intelligence?user_id=${encodeURIComponent(userId())}`,
+  ),
+  refreshUserIntelligence: () => post<Json>(
+    "/system/user-intelligence/refresh",
+    { user_id: userId() },
+  ),
+  toggleUserIntelligence: (learningEnabled) => post<Json>(
+    "/system/user-intelligence/toggle",
+    { user_id: userId(), learning_enabled: learningEnabled },
+  ),
+  upsertUserTrait: (payload) => post<Json>(
+    "/system/user-intelligence/trait",
+    { user_id: userId(), ...payload },
+  ),
+  deleteUserTrait: (traitId) => request<Json>(
+    `/system/user-intelligence/trait/${encodeURIComponent(traitId)}?user_id=${encodeURIComponent(userId())}`,
+    { method: "DELETE" },
   ),
   stabilizePanic: (payload = {}) => post<Json>("/system/stabilize/panic", {
     user_id: userId(),

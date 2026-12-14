@@ -5,6 +5,7 @@ import { api, getApiBaseUrl, type Json, type RepairHistory } from "../api/client
 import { spatialEase } from "../motion";
 import { ProjectConstellation } from "../components/ProjectConstellation";
 import { StructuredMemoryCard } from "../components/StructuredMemoryCard";
+import { DeepRepoPanel } from "../components/DeepRepoPanel";
 import { useAppStore } from "../state/app-store";
 import { useCoreStore } from "../state/core-store";
 import { extractLabelList } from "../utils/format";
@@ -587,9 +588,10 @@ export function ProjectsPage() {
                 </div>
               )}
 
-              {/* Lens 2: Architecture, Dependencies, Entry Points & Key Symbols */}
+              {/* Lens 2: Architecture, Dependencies, Deep Repo AST & Surgical Edits */}
               {lens === "architecture" && (
                 <div style={{ display: "grid", gap: 14 }}>
+                  <DeepRepoPanel projectId={activeProject.id} projectName={activeProject.name ?? "Workspace"} />
                   <div className="omnis-grid-2">
                     <div className="omnis-brain-section">
                       <header><span>Languages &amp; Frameworks</span><b>{langs.length + frameworks.length}</b></header>

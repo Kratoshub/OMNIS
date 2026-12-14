@@ -1692,3 +1692,169 @@ def emit_test_os_alert(
         body=str(body.get("body") or "High-signal alerts for approvals, workflows, stabilization & Google updates are live."),
         route=str(body.get("route") or "/activity"),
     )
+
+
+# ---------------------------------------------------------------------------
+# OMNIS V2 CP-2 — Deep Repository Intelligence, Surgical Edits & User Profile
+# ---------------------------------------------------------------------------
+@router.get("/projects/{project_id}/deep-intelligence")
+def get_project_deep_intelligence(
+    request: Request, project_id: str, user_id: str = "desktop-user",
+) -> dict:
+    from fastapi import HTTPException
+    from app.intelligence.deep_repo import inspect_repository_deep
+
+    try:
+        proj = request.app.state.project_service.get(project_id, user_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=f"Project not found: {project_id}") from exc
+    try:
+        data = inspect_repository_deep(project_id, proj.name, proj.root_path)
+    except (ValueError, PermissionError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    data["decisions"] = request.app.state.deep_repo_manager.list_decisions(project_id)
+    data["surgical_proposals"] = request.app.state.deep_repo_manager.list_proposals(project_id)
+    return data
+
+
+@router.get("/projects/{project_id}/file-content")
+def read_project_repo_file(
+    request: Request, project_id: str, path: str, user_id: str = "desktop-user",
+) -> dict:
+    from fastapi import HTTPException
+
+    try:
+        proj = request.app.state.project_service.get(project_id, user_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=f"Project not found: {project_id}") from exc
+    try:
+        return request.app.state.deep_repo_manager.read_repo_file(proj.root_path, path)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except (FileNotFoundError, ValueError) as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/projects/{project_id}/surgical-edit/propose")
+def propose_project_surgical_edit(
+    request: Request, project_id: str, payload: dict,
+) -> dict:
+    from fastapi import HTTPException
+
+    user_id = str(payload.get("user_id", "desktop-user"))
+    try:
+        proj = request.app.state.project_service.get(project_id, user_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=f"Project not found: {project_id}") from exc
+    try:
+        prop = request.app.state.deep_repo_manager.propose_surgical_edit(
+            project_id,
+            proj.root_path,
+            rel_path=str(payload.get("rel_path") or ""),
+            new_content=str(payload.get("new_content") or ""),
+            reason=str(payload.get("reason") or ""),
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    try:
+        request.app.state.event_bus.publish(
+            "approval.created",
+            {"title": f"Surgical Edit: {prop['rel_path']}", "reason": prop["reason"], "project_id": project_id},
+        )
+    except Exception:  # noqa: BLE001
+        pass
+    return prop
+
+
+@router.post("/projects/{project_id}/surgical-edit/{proposal_id}/approve")
+def approve_project_surgical_edit(
+    request: Request, project_id: str, proposal_id: str,
+) -> dict:
+    from fastapi import HTTPException
+
+    try:
+        return request.app.state.deep_repo_manager.approve_surgical_edit(project_id, proposal_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except (ValueError, PermissionError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/projects/{project_id}/surgical-edit/{proposal_id}/rollback")
+def rollback_project_surgical_edit(
+    request: Request, project_id: str, proposal_id: str,
+) -> dict:
+    from fastapi import HTTPException
+
+    try:
+        return request.app.state.deep_repo_manager.rollback_surgical_edit(project_id, proposal_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except (ValueError, PermissionError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/projects/{project_id}/decisions")
+def list_project_decisions(request: Request, project_id: str) -> list[dict]:
+    return request.app.state.deep_repo_manager.list_decisions(project_id)
+
+
+@router.post("/projects/{project_id}/decisions")
+def add_project_decision(request: Request, project_id: str, payload: dict) -> dict:
+    from fastapi import HTTPException
+
+    title = str(payload.get("title") or "").strip()
+    rationale = str(payload.get("rationale") or "").strip()
+    if not title or not rationale:
+        raise HTTPException(status_code=400, detail="Both title and rationale are required.")
+    return request.app.state.deep_repo_manager.add_decision(
+        project_id,
+        title=title,
+        rationale=rationale,
+        rejected_alternatives=str(payload.get("rejected_alternatives") or ""),
+        status=str(payload.get("status") or "accepted"),
+    )
+
+
+@router.get("/user-intelligence")
+def get_user_intelligence(request: Request, user_id: str = "desktop-user") -> dict:
+    return request.app.state.user_intelligence.get_profile(user_id)
+
+
+@router.post("/user-intelligence/refresh")
+def refresh_user_intelligence(request: Request, payload: dict | None = None) -> dict:
+    user_id = str((payload or {}).get("user_id", "desktop-user"))
+    return request.app.state.user_intelligence.refresh_profile(user_id)
+
+
+@router.post("/user-intelligence/toggle")
+def toggle_user_intelligence(request: Request, payload: dict) -> dict:
+    user_id = str(payload.get("user_id", "desktop-user"))
+    return request.app.state.user_intelligence.set_learning_enabled(
+        user_id, bool(payload.get("learning_enabled", True)),
+    )
+
+
+@router.post("/user-intelligence/trait")
+def upsert_user_intelligence_trait(request: Request, payload: dict) -> dict:
+    from fastapi import HTTPException
+
+    user_id = str(payload.get("user_id", "desktop-user"))
+    try:
+        return request.app.state.user_intelligence.add_or_update_trait(
+            user_id,
+            category=str(payload.get("category") or "Coding Style"),
+            value=str(payload.get("value") or ""),
+            trait_id=str(payload["trait_id"]) if payload.get("trait_id") else None,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.delete("/user-intelligence/trait/{trait_id}")
+def delete_user_intelligence_trait(
+    request: Request, trait_id: str, user_id: str = "desktop-user",
+) -> dict:
+    return request.app.state.user_intelligence.delete_trait(user_id, trait_id)

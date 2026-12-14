@@ -5,8 +5,9 @@ import { api, type Json, type Memory } from "../api/client";
 import { glassCardVariants } from "../motion";
 import { useAppStore } from "../state/app-store";
 import { useCoreStore } from "../state/core-store";
+import { UserIntelligencePanel } from "../components/UserIntelligencePanel";
 
-type BrainView = "clusters" | "graph" | "timeline" | "manage";
+type BrainView = "clusters" | "graph" | "timeline" | "style" | "manage";
 type FilterTab = "all" | "pinned" | "user" | "project";
 
 function isNoiseMemory(content: string): boolean {
@@ -238,6 +239,7 @@ export function MemoryPage() {
             ["clusters", "Clusters & Insights"],
             ["graph", `Knowledge Graph (${kgNodes.length})`],
             ["timeline", "Learning Timeline"],
+            ["style", "User Intelligence"],
             ["manage", `All Records (${cleanMemories.length})`],
           ] as Array<[BrainView, string]>
         ).map(([id, label]) => (
@@ -524,6 +526,9 @@ export function MemoryPage() {
           )}
         </div>
       )}
+
+      {/* VIEW 3.5: Transparent Local User Intelligence */}
+      {view === "style" && <UserIntelligencePanel />}
 
       {/* VIEW 4: Direct Full Records Management */}
       {view === "manage" && (

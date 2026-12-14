@@ -542,11 +542,20 @@ async def lifespan(app: FastAPI):
         live_app_runner=app.state.live_app_runner,
     )
     from app.cognition.brain_router import BrainIntentRouter
+    from app.intelligence.deep_repo import DeepRepoManager
+    from app.intelligence.user_profile import UserIntelligenceService
     from app.runtime.notification_alerts import NotificationAlertManager
     from app.runtime.stabilizer import IntelligenceStabilizer
 
     app.state.brain_router = BrainIntentRouter(
         identity_service=app.state.identity_service,
+    )
+    app.state.deep_repo_manager = DeepRepoManager(
+        storage_dir=Path(settings.database_path).parent,
+    )
+    app.state.user_intelligence = UserIntelligenceService(
+        storage_path=Path(settings.database_path).parent / "user_intelligence.json",
+        project_service=app.state.project_service,
     )
     app.state.notification_alerts = NotificationAlertManager(
         storage_path=Path(settings.database_path).parent / "notification_prefs.json",
