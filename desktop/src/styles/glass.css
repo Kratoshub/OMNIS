@@ -3208,6 +3208,197 @@ html[data-theme="alabaster"] .omnis-gws-revoke-confirm div {
   }
 }
 
+/* ==========================================================================
+   UNIVERSAL INTELLIGENCE WORKSPACE (CHAT COMMAND CENTER)
+   ========================================================================== */
+.omnis-chat-intel-header {
+  flex-direction: column;
+  align-items: stretch !important;
+  gap: 8px;
+  padding: 12px 18px !important;
+}
+
+.omnis-chat-header-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.omnis-chat-header-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.omnis-cmd-chip {
+  transition: border-color 150ms ease, background 150ms ease, color 150ms ease;
+}
+
+.omnis-cmd-chip:hover {
+  border-color: var(--border-gold);
+  color: var(--gold-bright);
+  background: rgba(216, 184, 99, 0.1);
+}
+
+.omnis-chat-live-insight {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  font-size: 12px;
+  border: 1px solid rgba(216, 184, 99, 0.32);
+  background: rgba(216, 184, 99, 0.08);
+  color: var(--text-secondary);
+}
+
+.omnis-chat-live-insight.is-cyan {
+  border-color: rgba(56, 232, 255, 0.3);
+  background: rgba(56, 232, 255, 0.07);
+}
+
+.omnis-msg-grounding {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.omnis-msg-grounding-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text-muted);
+  font-size: 11px;
+  cursor: pointer;
+  transition: border-color 150ms ease, color 150ms ease;
+}
+
+.omnis-msg-grounding-toggle:hover {
+  border-color: var(--border-gold);
+  color: var(--gold-bright);
+}
+
+.omnis-msg-grounding-box {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(5, 5, 5, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  display: grid;
+  gap: 4px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  overflow: hidden;
+}
+
+.omnis-intel-rail-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(5, 5, 5, 0.48);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.omnis-intel-rail-tab {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 540;
+  padding: 6px 6px;
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+
+.omnis-intel-rail-tab.active {
+  background: rgba(216, 184, 99, 0.16);
+  border-color: rgba(216, 184, 99, 0.38);
+  color: var(--gold-bright);
+}
+
+.omnis-intel-kv-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.omnis-intel-kv-grid span {
+  display: block;
+  font-size: 10px;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.omnis-intel-kv-grid strong {
+  display: block;
+  font-size: 12px;
+  color: var(--text-primary);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.omnis-intel-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.omnis-intel-item {
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: rgba(5, 5, 5, 0.38);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.omnis-intel-item-text {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.omnis-intel-item-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+html[data-theme="alabaster"] .omnis-msg-grounding-box,
+html[data-theme="alabaster"] .omnis-intel-item,
+html[data-theme="alabaster"] .omnis-intel-rail-tabs {
+  background: rgba(255, 253, 248, 0.82);
+  border-color: rgba(15, 23, 36, 0.1);
+}
+
 html[data-theme="alabaster"] .omnis-presence-pill {
   background: rgba(255, 253, 248, 0.88);
   border-color: rgba(15, 23, 36, 0.12);

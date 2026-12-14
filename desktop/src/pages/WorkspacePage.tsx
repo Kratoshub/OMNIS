@@ -1,11 +1,53 @@
-import { FormEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import { api, type ChatAttachment, type Json } from "../api/client";
-import { glassCardVariants } from "../motion";
+import { glassCardVariants, spatialEase } from "../motion";
 import { ProjectConstellation } from "../components/ProjectConstellation";
 import { useAppStore } from "../state/app-store";
 import { useCoreStore } from "../state/core-store";
+
+type IntelTab = "project" | "memory" | "google";
+
+interface StagedContextChip {
+  id: string;
+  source: "memory" | "google" | "project";
+  label: string;
+  content: string;
+}
+
+const COMMAND_MODES: { id: string; label: string; icon: string; prefix: string; hint: string }[] = [
+  { id: "build", label: "Build", icon: "⚡", prefix: "Build ", hint: "Synthesize a full-stack application in Workflow Studio" },
+  { id: "analyze", label: "Analyze", icon: "◈", prefix: "Analyze the architecture and risks of ", hint: "Inspect repository architecture & dependencies" },
+  { id: "plan", label: "Plan", icon: "▤", prefix: "Create a step-by-step engineering plan for ", hint: "Draft an architecture & implementation plan" },
+  { id: "research", label: "Research", icon: "◎", prefix: "Research and compare approaches for ", hint: "Deep grounded synthesis using Second Brain" },
+  { id: "google", label: "Google", icon: "◉", prefix: "Check my Google Workspace for ", hint: "Query synced Gmail, Docs, Calendar & Tasks" },
+];
+
+const NOISE_WORDS = new Set([
+  "this", "that", "with", "from", "have", "will", "your", "about", "please", "what", "when",
+  "where", "which", "would", "could", "should", "there", "their", "hello", "thanks", "thank",
+  "google", "project", "memory", "workflow", "omnis", "build", "analyze", "plan", "research",
+  "check", "show", "give", "tell", "make", "create", "help", "need", "want",
+]);
+
+function extractDomainTokens(text: string): string[] {
+  const words = (text || "").toLowerCase().match(/[a-z][a-z0-9_-]{3,}/g) ?? [];
+  return Array.from(new Set(words.filter((w) => !NOISE_WORDS.has(w))));
+}
+
+function strictRelevantMatch(queryText: string, queryTokens: string[], title: string, body = ""): boolean {
+  const cleanTitle = (title || "").replace(/\.[a-z0-9]{2,5}$/i, "").trim().toLowerCase();
+  if (cleanTitle.length >= 6 && queryText.toLowerCase().includes(cleanTitle)) return true;
+  if (queryTokens.length === 0) return false;
+  const targetTokens = new Set(extractDomainTokens(`${cleanTitle} ${body.slice(0, 180)}`));
+  let hits = 0;
+  for (const tok of queryTokens) {
+    if (targetTokens.has(tok)) hits += 1;
+    if (hits >= 2) return true;
+  }
+  return false;
+}
 
 async function fileToBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -45,14 +87,19 @@ export function WorkspacePage() {
   const [input, setInput] = useState("");
   const [search, setSearch] = useState("");
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+  const [stagedContext, setStagedContext] = useState<StagedContextChip[]>([]);
   const [attachError, setAttachError] = useState("");
+  const [expandedContextMsgId, setExpandedContextMsgId] = useState<string | null>(null);
+
   const [builderGraph, setBuilderGraph] = useState<Json | null>(null);
   const [builderArch, setBuilderArch] = useState<Json | null>(null);
   const [latestWorkflow, setLatestWorkflow] = useState<Json | null>(null);
+  const [googleSnap, setGoogleSnap] = useState<Record<string, unknown> | null>(null);
   const [latencyHistory, setLatencyHistory] = useState<number[]>([]);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
   const autoSubmittedAskRef = useRef<string>("");
 
   const {
@@ -64,6 +111,7 @@ export function WorkspacePage() {
     memorySuggestions = [],
     projects,
     memories,
+    tasks,
     activeProjectId,
     initializeConversations,
     refreshConversations,
@@ -80,41 +128,52 @@ export function WorkspacePage() {
   const toggleProjectBrain = useCoreStore((s) => s.toggleProjectBrain);
   const telemetry = useCoreStore((s) => s.telemetry);
   const workspaceMode = useCoreStore((s) => s.workspaceMode);
+
   const [showThreads, setShowThreads] = useState(() => workspaceMode !== "focus");
+  const [showIntelRail, setShowIntelRail] = useState(() => workspaceMode !== "focus");
+  const [intelTab, setIntelTab] = useState<IntelTab>("project");
 
   useEffect(() => {
     setShowThreads(workspaceMode !== "focus");
+    setShowIntelRail(workspaceMode !== "focus");
   }, [workspaceMode]);
 
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? projects[0] ?? null;
+  const openTasks = useMemo(
+    () => tasks.filter((t) => String(t.status ?? "") !== "completed"),
+    [tasks],
+  );
 
-  // Track real live latency samples for the Builder telemetry sparkline
+  // Track real live latency samples for the telemetry sparkline
   useEffect(() => {
     if (telemetry.latencyMs === null) return;
     setLatencyHistory((prev) => [...prev.slice(-11), telemetry.latencyMs!]);
   }, [telemetry.latencyMs]);
 
-  // Load real Project Constellation & active Workflow snapshot when in Builder Mode
+  // Load real Project Brain, active Workflow, and Google Workspace snapshots for unified Chat Intelligence
   useEffect(() => {
-    if (workspaceMode !== "builder") return;
     let active = true;
     const pid = activeProject?.id;
     void Promise.allSettled([
       pid ? api.projectGraph?.(pid) : Promise.resolve(null),
       pid ? api.projectArchitecture?.(pid) : Promise.resolve(null),
       api.autonomousWorkflows?.(5),
-    ]).then(([gRes, aRes, wfRes]) => {
+      api.googleDashboard?.(),
+    ]).then(([gRes, aRes, wfRes, gwsRes]) => {
       if (!active) return;
       setBuilderGraph(gRes.status === "fulfilled" ? (gRes.value ?? null) : null);
       setBuilderArch(aRes.status === "fulfilled" ? (aRes.value ?? null) : null);
       if (wfRes.status === "fulfilled" && Array.isArray(wfRes.value) && wfRes.value[0]) {
         setLatestWorkflow(wfRes.value[0]);
       }
+      if (gwsRes.status === "fulfilled" && gwsRes.value && typeof gwsRes.value === "object") {
+        setGoogleSnap(gwsRes.value as Record<string, unknown>);
+      }
     });
     return () => {
       active = false;
     };
-  }, [workspaceMode, activeProject?.id]);
+  }, [activeProject?.id]);
 
   useEffect(() => {
     void initializeConversations();
@@ -125,7 +184,7 @@ export function WorkspacePage() {
     return () => window.clearTimeout(t);
   }, [search, refreshConversations]);
 
-  // Seamless Home -> Workspace continuity: auto-send immediately when handed off with &send=1
+  // Seamless Home -> Workspace continuity
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     const ask = params.get("ask")?.trim();
@@ -142,16 +201,25 @@ export function WorkspacePage() {
     }
   }, [location.search, navigate, sendMessage]);
 
-  // Sync streaming/cognition to the Living Core
+  // Sync streaming/cognition live to the Living Core
+  const wasBusyRef = useRef(false);
   useEffect(() => {
-    if (!busy) return;
-    const last = messages.at(-1);
-    if (last?.role === "assistant" && last.content) {
-      setCoreState("STREAMING_RESPONSE", "Synthesizing intelligence tokens...");
-    } else if (cognitiveProgress) {
-      setCoreState("MEMORY_RETRIEVAL", "Correlating context and long-term memory...");
-    } else {
-      setCoreState("AI_THINKING", "Reasoning across active project context...");
+    if (busy) {
+      wasBusyRef.current = true;
+      const last = messages.at(-1);
+      if (last?.role === "assistant" && last.content) {
+        setCoreState("STREAMING_RESPONSE", "Synthesizing intelligence tokens...");
+      } else if (cognitiveProgress) {
+        setCoreState("MEMORY_RETRIEVAL", "Correlating context and long-term memory...");
+      } else {
+        setCoreState("AI_THINKING", "Reasoning across active project context...");
+      }
+    } else if (wasBusyRef.current) {
+      wasBusyRef.current = false;
+      const last = messages.at(-1);
+      if (last?.role === "assistant" && last.content) {
+        setCoreState("SUCCESS", "Response synthesized and grounded.");
+      }
     }
   }, [busy, cognitiveProgress, messages, setCoreState]);
 
@@ -161,10 +229,149 @@ export function WorkspacePage() {
     }
   }, [messages.length, messages.at(-1)?.content]);
 
+  // Live Google Workspace snapshot extraction
+  const gwsStatus = (googleSnap?.status ?? {}) as Record<string, unknown>;
+  const gwsSignedIn = Boolean(gwsStatus.signed_in);
+  const gwsEmails = (Array.isArray(googleSnap?.email_intelligence)
+    ? googleSnap.email_intelligence
+    : Array.isArray(googleSnap?.gmail)
+      ? googleSnap.gmail
+      : []) as Record<string, unknown>[];
+  const gwsDocs = (Array.isArray(googleSnap?.document_intelligence)
+    ? googleSnap.document_intelligence
+    : []) as Record<string, unknown>[];
+  const gwsMeetings = (Array.isArray(googleSnap?.calendar_intelligence)
+    ? googleSnap.calendar_intelligence
+    : Array.isArray(googleSnap?.calendar)
+      ? googleSnap.calendar
+      : []) as Record<string, unknown>[];
+
+  // Combine live composer input + last user message for strict high-precision contextual matching
+  const activeContextQuery = useMemo(() => {
+    const lastUser = [...messages].reverse().find((m) => m.role === "user")?.content ?? "";
+    return `${input.trim()} ${lastUser}`.trim();
+  }, [input, messages]);
+  const queryTokens = useMemo(() => extractDomainTokens(activeContextQuery), [activeContextQuery]);
+
+  // Strictly matched memories (zero noise!)
+  const matchedMemories = useMemo(() => {
+    const clean = memories.filter((m) => !String(m.content ?? "").startsWith("[Google Drive"));
+    if (queryTokens.length === 0) return [];
+    return clean
+      .filter((m) => strictRelevantMatch(activeContextQuery, queryTokens, "", String(m.content ?? "")))
+      .slice(0, 5);
+  }, [memories, activeContextQuery, queryTokens]);
+
+  const displayedMemories = useMemo(() => {
+    if (matchedMemories.length > 0) return matchedMemories;
+    return memories
+      .filter((m) => !String(m.content ?? "").startsWith("[Google Drive"))
+      .slice(0, 6);
+  }, [matchedMemories, memories]);
+
+  // Strictly matched Google Workspace items (zero garbage cross-links!)
+  const matchedGoogleEmails = useMemo(() => {
+    if (!gwsSignedIn || queryTokens.length === 0) return [];
+    return gwsEmails
+      .filter((e) => !e.is_automated && strictRelevantMatch(activeContextQuery, queryTokens, String(e.subject ?? e.title ?? ""), String(e.summary ?? "")))
+      .slice(0, 4);
+  }, [gwsSignedIn, gwsEmails, activeContextQuery, queryTokens]);
+
+  const matchedGoogleDocs = useMemo(() => {
+    if (!gwsSignedIn || queryTokens.length === 0) return [];
+    return gwsDocs
+      .filter((d) => strictRelevantMatch(activeContextQuery, queryTokens, String(d.title ?? ""), String(d.summary ?? "")))
+      .slice(0, 4);
+  }, [gwsSignedIn, gwsDocs, activeContextQuery, queryTokens]);
+
+  const matchedGoogleMeetings = useMemo(() => {
+    if (!gwsSignedIn || queryTokens.length === 0) return [];
+    return gwsMeetings
+      .filter((ev) => strictRelevantMatch(activeContextQuery, queryTokens, String(ev.title ?? ""), String(ev.location ?? "")))
+      .slice(0, 3);
+  }, [gwsSignedIn, gwsMeetings, activeContextQuery, queryTokens]);
+
+  // Natural non-intrusive Live Insight (only surfaces when there is a verified high-precision match)
+  const liveInsight = useMemo<{
+    tone: "gold" | "cyan";
+    label: string;
+    detail: string;
+    chip?: StagedContextChip;
+    openUrl?: string;
+    tab: IntelTab;
+  } | null>(() => {
+    if (matchedGoogleDocs.length > 0) {
+      const doc = matchedGoogleDocs[0];
+      const title = String(doc.title ?? "Document");
+      return {
+        tone: "gold",
+        label: "Related Google Document",
+        detail: `${title} (${String(doc.kind ?? "Drive")})`,
+        chip: {
+          id: `gdoc-${String(doc.id)}`,
+          source: "google",
+          label: `Doc: ${title}`,
+          content: `[Google ${String(doc.kind ?? "Doc")}] ${title} — ${String(doc.summary ?? "")}`,
+        },
+        openUrl: String(doc.web_link ?? "") || undefined,
+        tab: "google",
+      };
+    }
+    if (matchedGoogleEmails.length > 0) {
+      const em = matchedGoogleEmails[0];
+      const subj = String(em.subject ?? em.title ?? "Email");
+      return {
+        tone: "cyan",
+        label: "Related Email Found",
+        detail: `${subj} — ${String(em.sender_name ?? "")}`,
+        chip: {
+          id: `gmail-${String(em.id)}`,
+          source: "google",
+          label: `Email: ${subj.slice(0, 34)}`,
+          content: `[Gmail] Subject: ${subj} | From: ${String(em.sender_name ?? "")} | Summary: ${String(em.summary ?? "")}`,
+        },
+        tab: "google",
+      };
+    }
+    if (matchedMemories.length > 0) {
+      const mem = matchedMemories[0];
+      return {
+        tone: "gold",
+        label: "Second Brain Memory Connected",
+        detail: String(mem.content ?? "").slice(0, 88),
+        tab: "memory",
+      };
+    }
+    return null;
+  }, [matchedGoogleDocs, matchedGoogleEmails, matchedMemories]);
+
+  const stageContextItem = (chip: StagedContextChip) => {
+    setStagedContext((prev) => (prev.some((c) => c.id === chip.id) ? prev : [...prev.slice(-4), chip]));
+    setCoreState("MEMORY_RETRIEVAL", `Grounded "${chip.label}" into active prompt.`);
+    composerRef.current?.focus();
+  };
+
+  const handleApplyCommandMode = (prefix: string, id: string) => {
+    if (id === "google" && gwsSignedIn) {
+      setShowIntelRail(true);
+      setIntelTab("google");
+      setCoreState("MEMORY_RETRIEVAL", "Opening Google Workspace context in Intelligence Rail.");
+    } else if (id === "analyze") {
+      setShowIntelRail(true);
+      setIntelTab("project");
+    }
+    setInput((prev) => {
+      const trimmed = prev.trim();
+      if (!trimmed) return prefix;
+      return `${prefix}${trimmed}`;
+    });
+    composerRef.current?.focus();
+  };
+
   const handleSend = async (e?: FormEvent) => {
     e?.preventDefault();
-    const text = input.trim();
-    if ((!text && selectedFiles.length === 0) || busy) return;
+    const rawText = input.trim();
+    if ((!rawText && selectedFiles.length === 0) || busy) return;
     try {
       const attachments: ChatAttachment[] = await Promise.all(
         selectedFiles.map(async (file) => ({
@@ -172,10 +379,16 @@ export function WorkspacePage() {
           content_base64: await fileToBase64(file),
         })),
       );
+      const contextPrefix =
+        stagedContext.length > 0
+          ? `${stagedContext.map((c) => c.content).join("\n")}\n\nUser request:\n`
+          : "";
+      const finalPrompt = `${contextPrefix}${rawText || "Please review the attached file(s)."}`;
       setInput("");
       setSelectedFiles([]);
+      setStagedContext([]);
       setAttachError("");
-      await sendMessage(text || "Please review the attached file(s).", attachments);
+      await sendMessage(finalPrompt, attachments);
     } catch (err) {
       setAttachError(err instanceof Error ? err.message : "Could not send message.");
     }
@@ -193,9 +406,21 @@ export function WorkspacePage() {
     && /\b(build|create|generate|make|develop)\b/i.test(input)
     && /\b(app|application|platform|crm|dashboard|portal|store|website|saas|system|game)\b/i.test(input);
 
+  const archStack = Array.isArray((builderArch as Record<string, unknown> | null)?.frameworks)
+    ? ((builderArch as Record<string, unknown>).frameworks as string[])
+    : Array.isArray((builderArch as Record<string, unknown> | null)?.languages)
+      ? ((builderArch as Record<string, unknown>).languages as string[])
+      : [];
+  const archDeps = Array.isArray((builderArch as Record<string, unknown> | null)?.dependencies)
+    ? ((builderArch as Record<string, unknown>).dependencies as string[])
+    : [];
+  const graphNodesCount = Array.isArray((builderGraph as Record<string, unknown> | null)?.nodes)
+    ? ((builderGraph as Record<string, unknown>).nodes as unknown[]).length
+    : 0;
+
   return (
     <div className="omnis-workspace-layout">
-      {/* Collapsible Smoked-Glass Conversation Rail (respects Focus default AND always toggles via ☰) */}
+      {/* Collapsible Smoked-Glass Conversation Rail */}
       {showThreads && (
         <aside className="glass-panel omnis-threads-pane" aria-label="Conversations">
           <div style={{ display: "flex", gap: 6 }}>
@@ -255,45 +480,91 @@ export function WorkspacePage() {
         </aside>
       )}
 
-      {/* Open Borderless Obsidian AI Workspace Canvas (Claude / Linear style) */}
+      {/* Center: Universal Intelligence Command Center */}
       <section className="omnis-chat-main" aria-label="AI Workspace">
-        <header className="omnis-chat-header">
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <button
-              type="button"
-              className="btn-glass"
-              style={{ padding: "5px 9px" }}
-              onClick={() => setShowThreads((v) => !v)}
-              title="Toggle session rail"
-              aria-label="Toggle session rail"
-            >
-              ☰
-            </button>
-            {!showThreads && (
+        <header className="omnis-chat-header omnis-chat-intel-header" data-testid="chat-intelligence-header">
+          <div className="omnis-chat-header-top">
+            <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
               <button
                 type="button"
                 className="btn-glass"
-                style={{ padding: "5px 10px", fontSize: 11.5 }}
-                onClick={() => void createConversation()}
+                style={{ padding: "5px 9px" }}
+                onClick={() => setShowThreads((v) => !v)}
+                title="Toggle session rail"
+                aria-label="Toggle session rail"
               >
-                + New Session
+                ☰
               </button>
-            )}
-            <div>
-              <strong style={{ fontSize: 14 }}>Universal AI Workspace</strong>
-              <div className="muted" style={{ fontSize: 11 }}>
-                {activeProject ? `Active Project: ${activeProject.name}` : "General Intelligence Session"} ·{" "}
-                <span className="mono">{telemetry.activeModel || "Local Ollama"}</span>
+              {!showThreads && (
+                <button
+                  type="button"
+                  className="btn-glass"
+                  style={{ padding: "5px 10px", fontSize: 11.5 }}
+                  onClick={() => void createConversation()}
+                >
+                  + New Session
+                </button>
+              )}
+              <div style={{ minWidth: 0 }}>
+                <strong style={{ fontSize: 14.5 }}>Universal Intelligence Workspace</strong>
+                <div className="muted" style={{ fontSize: 11 }}>
+                  Project Brain · Second Brain · Google Workspace · Workflow Studio
+                </div>
               </div>
+            </div>
+
+            <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
+              <Link to="/workflows" className="btn-glass" style={{ textDecoration: "none", fontSize: 12 }}>
+                ⚡ Studio
+              </Link>
+              <button
+                type="button"
+                className={`btn-glass ${showIntelRail ? "btn-gold" : ""}`}
+                style={{ fontSize: 12 }}
+                onClick={() => setShowIntelRail((v) => !v)}
+                aria-pressed={showIntelRail}
+                data-testid="toggle-intelligence-rail"
+              >
+                ◈ Intelligence Rail
+              </button>
             </div>
           </div>
 
-          <div style={{ display: "flex", gap: 8 }}>
-            <Link to="/workflows" className="btn-glass">
-              ⚡ Workflow Studio
+          {/* Live Grounded Telemetry Strip */}
+          <div className="omnis-chat-header-chips">
+            <button
+              type="button"
+              className="omnis-ctx-chip"
+              onClick={() => { setShowIntelRail(true); setIntelTab("project"); }}
+            >
+              <span className="live-dot gold" />
+              <span>Project: <strong>{activeProject ? activeProject.name : "General"}</strong></span>
+            </button>
+            <button
+              type="button"
+              className="omnis-ctx-chip"
+              onClick={() => { setShowIntelRail(true); setIntelTab("memory"); }}
+            >
+              <span className="live-dot cyan" />
+              <span>Memory: <strong>{memories.length} Nodes</strong></span>
+            </button>
+            <span className="omnis-ctx-chip">
+              <span>Mode: <strong style={{ textTransform: "capitalize" }}>{workspaceMode}</strong></span>
+            </span>
+            <Link to="/workflows" className="omnis-ctx-chip" style={{ textDecoration: "none" }}>
+              <span>⚡ {telemetry.runningWorkflows > 0 ? `${telemetry.runningWorkflows} Running` : "Studio Ready"}</span>
             </Link>
-            <button type="button" className="btn-glass" onClick={() => toggleProjectBrain()}>
-              ◈ Project Brain
+            <Link to="/models" className="omnis-ctx-chip mono" style={{ textDecoration: "none" }}>
+              <span className={`live-dot ${telemetry.ollamaReachable ? "emerald" : "amber"}`} />
+              <span>{telemetry.activeModel || "Local Ollama"}</span>
+            </Link>
+            <button
+              type="button"
+              className="omnis-ctx-chip"
+              onClick={() => { setShowIntelRail(true); setIntelTab("google"); }}
+            >
+              <span className={`live-dot ${gwsSignedIn ? "emerald" : "amber"}`} />
+              <span>Google: <strong>{gwsSignedIn ? "Active" : "Offline"}</strong></span>
             </button>
           </div>
         </header>
@@ -339,19 +610,19 @@ export function WorkspacePage() {
         <div className="omnis-chat-stream">
           <div className="omnis-chat-column">
             {messages.length === 0 ? (
-              <div style={{ textAlign: "center", padding: "64px 16px" }}>
-                <p className="eyebrow">CONVERSE · ARCHITECT · SYNTHESIZE</p>
+              <div style={{ textAlign: "center", padding: "54px 16px" }}>
+                <p className="eyebrow">INTELLIGENCE COMMAND CENTER</p>
                 <h2 style={{ margin: "6px 0 10px", fontWeight: 560 }}>
-                  One unified intelligence stream.
+                  Speak to your entire intelligence environment.
                 </h2>
-                <p className="muted" style={{ maxWidth: 480, margin: "0 auto 20px" }}>
-                  Ask technical questions, analyze attached PRDs or repositories, recall past decisions,
-                  or hand off directly to the 9-stage Workflow Studio.
+                <p className="muted" style={{ maxWidth: 500, margin: "0 auto 20px" }}>
+                  Query Project Brain architecture, recall Second Brain decisions, attach synced Google Docs or emails,
+                  or launch the 9-stage Workflow Studio from one unified stream.
                 </p>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "center" }}>
                   {[
                     "What projects have I created so far?",
-                    "Explain FastAPI dependency injection with an example",
+                    "Analyze the architecture and open tasks of my active project",
                     "Build a SaaS Startup OS with projects and KPIs",
                   ].map((sample) => (
                     <button
@@ -366,58 +637,106 @@ export function WorkspacePage() {
                 </div>
               </div>
             ) : (
-              messages.map((msg) => (
-                <motion.article
-                  key={msg.clientKey ?? msg.id}
-                  className={msg.role === "user" ? "omnis-msg-user" : "omnis-msg-assistant"}
-                  variants={glassCardVariants}
-                  initial="initial"
-                  animate="animate"
-                >
-                  <div className="omnis-msg-meta">
-                    <strong style={{ color: msg.role === "user" ? "var(--gold-bright)" : "var(--cyan)" }}>
-                      {msg.role === "user" ? "You" : "OMNIS"}
-                    </strong>
-                    <span>{msg.streaming ? "Streaming…" : ""}</span>
-                  </div>
-                  <div className="omnis-msg-body">{renderFormattedText(msg.content)}</div>
-                </motion.article>
-              ))
+              messages.map((msg) => {
+                const msgId = String(msg.clientKey ?? msg.id);
+                const trace = (msg.trace ?? {}) as Record<string, unknown>;
+                const isAssistant = msg.role === "assistant";
+                const showExplain = expandedContextMsgId === msgId;
+                const usedModel = String(trace.model ?? telemetry.activeModel ?? "Local Ollama");
+                const conf = typeof trace.confidence === "number" ? `${Math.round(trace.confidence * 100)}%` : null;
+                return (
+                  <motion.article
+                    key={msgId}
+                    className={msg.role === "user" ? "omnis-msg-user" : "omnis-msg-assistant"}
+                    variants={glassCardVariants}
+                    initial="initial"
+                    animate="animate"
+                  >
+                    <div className="omnis-msg-meta">
+                      <strong style={{ color: msg.role === "user" ? "var(--gold-bright)" : "var(--cyan)" }}>
+                        {msg.role === "user" ? "You" : "OMNIS"}
+                      </strong>
+                      <span>{msg.streaming ? "Streaming…" : ""}</span>
+                    </div>
+                    <div className="omnis-msg-body">{renderFormattedText(msg.content)}</div>
+
+                    {/* Collapsible Response Grounding ('Context Used') on finished OMNIS replies */}
+                    {isAssistant && !msg.streaming && msg.content.trim().length > 0 && (
+                      <div className="omnis-msg-grounding">
+                        <button
+                          type="button"
+                          className="omnis-msg-grounding-toggle"
+                          onClick={() => setExpandedContextMsgId(showExplain ? null : msgId)}
+                          data-testid="msg-context-used-toggle"
+                        >
+                          <span>◈ Context Used</span>
+                          <span className="mono">{usedModel}{conf ? ` · ${conf}` : ""}</span>
+                          <span>{showExplain ? "▴" : "▾"}</span>
+                        </button>
+
+                        <AnimatePresence>
+                          {showExplain && (
+                            <motion.div
+                              className="omnis-msg-grounding-box"
+                              initial={{ opacity: 0, height: 0 }}
+                              animate={{ opacity: 1, height: "auto" }}
+                              exit={{ opacity: 0, height: 0 }}
+                              transition={{ duration: 0.18, ease: spatialEase }}
+                            >
+                              <div><strong>Model Engine:</strong> <span className="mono">{usedModel}</span></div>
+                              <div><strong>Project Brain:</strong> {activeProject ? `${activeProject.name} (${openTasks.length} open tasks)` : "General workspace"}</div>
+                              <div><strong>Second Brain:</strong> {matchedMemories.length > 0 ? `${matchedMemories.length} relevant memory node(s) matched` : `${memories.length} indexed memory node(s) available`}</div>
+                              <div><strong>Google Workspace:</strong> {gwsSignedIn ? `Connected (${gwsEmails.length} emails · ${gwsDocs.length} files)` : "Not connected"}</div>
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
+                      </div>
+                    )}
+                  </motion.article>
+                );
+              })
             )}
             <div ref={messagesEndRef} />
           </div>
         </div>
 
-        {/* Live Intelligence Context Ribbon — connects Chat directly into Project Brain, Memory, Workflow & Model */}
+        {/* Mission-Control Command Composer */}
         <form className="omnis-chat-composer-wrap" onSubmit={(e) => void handleSend(e)}>
           <div className="omnis-chat-composer-inner">
-            <div className="omnis-chat-context-ribbon" data-testid="chat-intelligence-ribbon" aria-label="Active intelligence context">
-              <button
-                type="button"
-                className="omnis-ctx-chip"
-                onClick={() => toggleProjectBrain(true)}
-                title="Inspect active workspace in Project Brain"
-              >
-                <span className="live-dot gold" />
-                <span>Project: <strong>{activeProject ? activeProject.name : "General"}</strong></span>
-              </button>
-              <Link to="/memory" className="omnis-ctx-chip" title="Inspect Second Brain memories">
-                <span className="live-dot cyan" />
-                <span><strong>{memories.length}</strong> Memories</span>
-              </Link>
-              <Link to="/workflows" className="omnis-ctx-chip" title="Open Workflow Studio">
-                <span>⚡ {telemetry.runningWorkflows > 0 ? `${telemetry.runningWorkflows} Running` : "Studio Ready"}</span>
-              </Link>
-              <Link to="/models" className="omnis-ctx-chip mono" title="Switch Local or Hybrid AI model">
-                <span className={`live-dot ${telemetry.ollamaReachable ? "emerald" : "amber"}`} />
-                <span>{telemetry.activeModel || "Local Ollama"}</span>
-              </Link>
-              {selectedFiles.length > 0 && (
-                <span className="omnis-ctx-chip">
-                  📎 <strong>{selectedFiles.length}</strong> file(s) staged
-                </span>
-              )}
-            </div>
+            {/* Natural High-Precision Live Intelligence Insight (only shown when genuinely matched) */}
+            {liveInsight && !buildIntentDetected && (
+              <div className={`omnis-chat-live-insight is-${liveInsight.tone}`} data-testid="chat-live-insight">
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <strong style={{ color: liveInsight.tone === "gold" ? "var(--gold-bright)" : "var(--cyan)" }}>
+                    ✦ {liveInsight.label}:
+                  </strong>{" "}
+                  <span>{liveInsight.detail}</span>
+                </div>
+                <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+                  {liveInsight.chip && (
+                    <button
+                      type="button"
+                      className="omnis-btn-subtle is-gold"
+                      onClick={() => stageContextItem(liveInsight.chip!)}
+                    >
+                      + Attach
+                    </button>
+                  )}
+                  {liveInsight.openUrl && (
+                    <a className="omnis-btn-subtle" href={liveInsight.openUrl} target="_blank" rel="noreferrer">
+                      Open ↗
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    className="omnis-btn-subtle"
+                    onClick={() => { setShowIntelRail(true); setIntelTab(liveInsight.tab); }}
+                  >
+                    Inspect
+                  </button>
+                </div>
+              </div>
+            )}
 
             {buildIntentDetected && (
               <div
@@ -444,8 +763,42 @@ export function WorkspacePage() {
               </div>
             )}
 
-            {selectedFiles.length > 0 && (
+            {/* Quick Command Intents + Active Context Ribbon */}
+            <div className="omnis-chat-context-ribbon" data-testid="chat-intelligence-ribbon" aria-label="Command modes">
+              {COMMAND_MODES.map((cmd) => (
+                <button
+                  key={cmd.id}
+                  type="button"
+                  className="omnis-ctx-chip omnis-cmd-chip"
+                  title={cmd.hint}
+                  onClick={() => handleApplyCommandMode(cmd.prefix, cmd.id)}
+                >
+                  <span>{cmd.icon}</span>
+                  <span>{cmd.label}</span>
+                </button>
+              ))}
+              {selectedFiles.length > 0 && (
+                <span className="omnis-ctx-chip">
+                  📎 <strong>{selectedFiles.length}</strong> file(s)
+                </span>
+              )}
+            </div>
+
+            {/* Staged Context & File Chips */}
+            {(selectedFiles.length > 0 || stagedContext.length > 0) && (
               <div className="omnis-chip-row">
+                {stagedContext.map((chip) => (
+                  <span key={chip.id} className="badge badge-cyan">
+                    {chip.label}
+                    <button
+                      type="button"
+                      style={{ border: 0, background: "transparent", color: "inherit", padding: 0 }}
+                      onClick={() => setStagedContext((prev) => prev.filter((x) => x.id !== chip.id))}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
                 {selectedFiles.map((f) => (
                   <span key={`${f.name}-${f.lastModified}`} className="badge badge-gold">
                     {f.name}
@@ -492,10 +845,11 @@ export function WorkspacePage() {
                 + File
               </button>
               <textarea
+                ref={composerRef}
                 rows={2}
                 value={input}
                 disabled={busy}
-                placeholder="Ask OMNIS anything, analyze code, or describe an app to build…"
+                placeholder="Ask OMNIS anything, analyze code, query Google Workspace, or describe an app to build…"
                 aria-label="Message OMNIS"
                 onKeyDown={onKeyDown}
                 onChange={(e) => {
@@ -521,82 +875,287 @@ export function WorkspacePage() {
         </form>
       </section>
 
-      {/* Builder Mode (Ctrl+2): Multi-Pane VisionOS Glass Telemetry & Constellation Deck */}
-      {workspaceMode === "builder" && (
-        <aside className="omnis-builder-deck" aria-label="Builder Intelligence Deck" data-testid="builder-mode-deck">
-          <section className="glass-panel glass-panel-gold" style={{ padding: 14 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-              <p className="eyebrow" style={{ margin: 0 }}>PROJECT BRAIN CONSTELLATION</p>
-              <Link to="/projects" className="muted" style={{ fontSize: 10.5, textDecoration: "none", color: "var(--gold-bright)" }}>
-                Expand →
-              </Link>
-            </div>
-            <ProjectConstellation
-              projectName={activeProject?.name ?? "OMNIS Workspace"}
-              graph={builderGraph}
-              architecture={builderArch}
-              memoryCount={memories.length}
-              compact
-            />
-          </section>
+      {/* Collapsible Unified Intelligence Rail (Project Brain | Second Brain | Google Workspace) */}
+      {showIntelRail && (
+        <aside
+          className="omnis-builder-deck"
+          aria-label="Intelligence Context Rail"
+          data-testid="builder-mode-deck"
+        >
+          <div className="omnis-intel-rail-tabs" role="tablist" aria-label="Intelligence context tabs">
+            {(
+              [
+                ["project", "Project"],
+                ["memory", `Memory (${memories.length})`],
+                ["google", `Google${gwsSignedIn ? ` (${gwsEmails.length + gwsDocs.length})` : ""}`],
+              ] as [IntelTab, string][]
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={intelTab === key}
+                className={`omnis-intel-rail-tab ${intelTab === key ? "active" : ""}`}
+                onClick={() => setIntelTab(key)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
 
-          <section className="glass-panel" style={{ padding: 14 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-              <p className="eyebrow" style={{ margin: 0 }}>ACTIVE BUILD PROGRESS</p>
-              <span className="mono" style={{ fontSize: 10.5, color: "var(--cyan)" }}>
-                {latestWorkflow ? `${Number(latestWorkflow.progress_percent ?? 0)}%` : "IDLE"}
-              </span>
-            </div>
-            <p className="muted" style={{ margin: "0 0 8px", fontSize: 11.5 }}>
-              {latestWorkflow
-                ? `${String(latestWorkflow.project_name ?? "Build")} · ${String(latestWorkflow.current_stage ?? latestWorkflow.state ?? "")}`
-                : "Describe an app in chat or open Workflow Studio to launch a 9-stage build."}
-            </p>
-            <div className="omnis-progress-track">
-              <div
-                className="omnis-progress-fill"
-                style={{ width: `${latestWorkflow ? Math.max(6, Number(latestWorkflow.progress_percent ?? 0)) : 0}%` }}
-              />
-            </div>
-          </section>
+          {/* TAB 1: PROJECT BRAIN + ACTIVE WORKFLOW + LATENCY */}
+          {intelTab === "project" && (
+            <>
+              <section className="glass-panel glass-panel-gold" style={{ padding: 14 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                  <p className="eyebrow" style={{ margin: 0 }}>PROJECT BRAIN CONSTELLATION</p>
+                  <button
+                    type="button"
+                    className="omnis-topbar-action-btn"
+                    style={{ padding: "2px 7px", color: "var(--gold-bright)" }}
+                    onClick={() => toggleProjectBrain(true)}
+                  >
+                    Expand →
+                  </button>
+                </div>
+                <ProjectConstellation
+                  projectName={activeProject?.name ?? "OMNIS Workspace"}
+                  graph={builderGraph}
+                  architecture={builderArch}
+                  memoryCount={memories.length}
+                  compact
+                />
+                <div className="omnis-intel-kv-grid">
+                  <div>
+                    <span>Knowledge Nodes</span>
+                    <strong>{graphNodesCount || memories.length}</strong>
+                  </div>
+                  <div>
+                    <span>Dependencies</span>
+                    <strong>{archDeps.length}</strong>
+                  </div>
+                  <div>
+                    <span>Open Tasks</span>
+                    <strong>{openTasks.length}</strong>
+                  </div>
+                  <div>
+                    <span>Stack</span>
+                    <strong>{archStack.slice(0, 2).join(", ") || "Auto-detect"}</strong>
+                  </div>
+                </div>
+              </section>
 
-          <section className="glass-panel" style={{ padding: 14 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-              <p className="eyebrow" style={{ margin: 0 }}>REAL-TIME ENGINE LATENCY</p>
-              <span className="mono" style={{ fontSize: 11, color: "var(--emerald)" }}>
-                {telemetry.latencyMs !== null ? `${telemetry.latencyMs}ms` : "—"}
-              </span>
-            </div>
-            <svg viewBox="0 0 280 54" className="omnis-sparkline-svg" aria-hidden="true">
-              <defs>
-                <linearGradient id="sparkFill" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#38e8ff" stopOpacity="0.35" />
-                  <stop offset="100%" stopColor="#38e8ff" stopOpacity="0" />
-                </linearGradient>
-              </defs>
-              {(() => {
-                const pts = latencyHistory.length >= 2 ? latencyHistory : [telemetry.latencyMs ?? 40, telemetry.latencyMs ?? 40];
-                const max = Math.max(...pts, 100);
-                const coords = pts.map((v, i) => {
-                  const x = (i / Math.max(pts.length - 1, 1)) * 280;
-                  const y = 48 - (v / max) * 40;
-                  return `${x.toFixed(1)},${y.toFixed(1)}`;
-                });
-                const polyline = coords.join(" ");
-                const area = `0,54 ${polyline} 280,54`;
-                return (
-                  <>
-                    <polygon points={area} fill="url(#sparkFill)" />
-                    <polyline points={polyline} fill="none" stroke="#38e8ff" strokeWidth="1.8" strokeLinejoin="round" />
-                  </>
-                );
-              })()}
-            </svg>
-            <div className="muted mono" style={{ fontSize: 10.5, display: "flex", justifyContent: "space-between", marginTop: 4 }}>
-              <span>{telemetry.activeModel || "Local Ollama"}</span>
-              <span>{telemetry.ramGb ? `${telemetry.ramGb} GB RAM` : ""}</span>
-            </div>
-          </section>
+              <section className="glass-panel" style={{ padding: 14 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                  <p className="eyebrow" style={{ margin: 0 }}>ACTIVE WORKFLOW</p>
+                  <span className="mono" style={{ fontSize: 10.5, color: "var(--cyan)" }}>
+                    {latestWorkflow ? `${Number(latestWorkflow.progress_percent ?? 0)}%` : "IDLE"}
+                  </span>
+                </div>
+                <p className="muted" style={{ margin: "0 0 8px", fontSize: 11.5 }}>
+                  {latestWorkflow
+                    ? `${String(latestWorkflow.project_name ?? "Build")} · ${String(latestWorkflow.current_stage ?? latestWorkflow.state ?? "")}`
+                    : "Describe an app in chat or open Workflow Studio to launch a 9-stage build."}
+                </p>
+                <div className="omnis-progress-track">
+                  <div
+                    className="omnis-progress-fill"
+                    style={{ width: `${latestWorkflow ? Math.max(6, Number(latestWorkflow.progress_percent ?? 0)) : 0}%` }}
+                  />
+                </div>
+              </section>
+
+              <section className="glass-panel" style={{ padding: 14 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                  <p className="eyebrow" style={{ margin: 0 }}>REAL-TIME ENGINE LATENCY</p>
+                  <span className="mono" style={{ fontSize: 11, color: "var(--emerald)" }}>
+                    {telemetry.latencyMs !== null ? `${telemetry.latencyMs}ms` : "—"}
+                  </span>
+                </div>
+                <svg viewBox="0 0 280 54" className="omnis-sparkline-svg" aria-hidden="true">
+                  <defs>
+                    <linearGradient id="sparkFill" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#38e8ff" stopOpacity="0.35" />
+                      <stop offset="100%" stopColor="#38e8ff" stopOpacity="0" />
+                    </linearGradient>
+                  </defs>
+                  {(() => {
+                    const pts = latencyHistory.length >= 2 ? latencyHistory : [telemetry.latencyMs ?? 40, telemetry.latencyMs ?? 40];
+                    const max = Math.max(...pts, 100);
+                    const coords = pts.map((v, i) => {
+                      const x = (i / Math.max(pts.length - 1, 1)) * 280;
+                      const y = 48 - (v / max) * 40;
+                      return `${x.toFixed(1)},${y.toFixed(1)}`;
+                    });
+                    const polyline = coords.join(" ");
+                    const area = `0,54 ${polyline} 280,54`;
+                    return (
+                      <>
+                        <polygon points={area} fill="url(#sparkFill)" />
+                        <polyline points={polyline} fill="none" stroke="#38e8ff" strokeWidth="1.8" strokeLinejoin="round" />
+                      </>
+                    );
+                  })()}
+                </svg>
+                <div className="muted mono" style={{ fontSize: 10.5, display: "flex", justifyContent: "space-between", marginTop: 4 }}>
+                  <span>{telemetry.activeModel || "Local Ollama"}</span>
+                  <span>{telemetry.ramGb ? `${telemetry.ramGb} GB RAM` : ""}</span>
+                </div>
+              </section>
+            </>
+          )}
+
+          {/* TAB 2: SECOND BRAIN CONTEXTUAL MEMORY */}
+          {intelTab === "memory" && (
+            <section className="glass-panel" style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <p className="eyebrow" style={{ margin: 0, color: "var(--cyan)" }}>
+                  {matchedMemories.length > 0 ? "MATCHED MEMORIES" : "SECOND BRAIN CONTEXT"}
+                </p>
+                <Link to="/memory" className="muted" style={{ fontSize: 10.5, textDecoration: "none", color: "var(--gold-bright)" }}>
+                  Open Bank →
+                </Link>
+              </div>
+              {displayedMemories.length === 0 ? (
+                <p className="muted" style={{ fontSize: 12, margin: 0 }}>
+                  No stored memories yet. Important decisions and preferences appear here automatically.
+                </p>
+              ) : (
+                <div className="omnis-intel-list">
+                  {displayedMemories.map((m) => (
+                    <div key={m.id} className="omnis-intel-item">
+                      <p className="omnis-intel-item-text">{m.content}</p>
+                      <div className="omnis-intel-item-foot">
+                        <span className="muted" style={{ fontSize: 10.5 }}>{m.scope || "user"}</span>
+                        <button
+                          type="button"
+                          className="omnis-btn-subtle is-gold"
+                          onClick={() =>
+                            stageContextItem({
+                              id: `mem-${m.id}`,
+                              source: "memory",
+                              label: `Memory: ${String(m.content ?? "").slice(0, 26)}…`,
+                              content: `[Second Brain Memory] ${String(m.content ?? "")}`,
+                            })
+                          }
+                        >
+                          + Ground
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* TAB 3: GOOGLE WORKSPACE CONTEXT */}
+          {intelTab === "google" && (
+            <section className="glass-panel" style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <p className="eyebrow" style={{ margin: 0, color: "var(--gold)" }}>GOOGLE WORKSPACE</p>
+                <Link to="/google" className="muted" style={{ fontSize: 10.5, textDecoration: "none", color: "var(--gold-bright)" }}>
+                  Open Hub →
+                </Link>
+              </div>
+
+              {!gwsSignedIn ? (
+                <div>
+                  <p className="muted" style={{ fontSize: 12, margin: "0 0 10px" }}>
+                    Connect Google Workspace to ground Chat with your live emails, Docs, Sheets, Forms, and Calendar.
+                  </p>
+                  <Link to="/google" className="btn-gold" style={{ display: "inline-block", textDecoration: "none", fontSize: 12 }}>
+                    ✦ Connect Google Workspace
+                  </Link>
+                </div>
+              ) : (
+                <>
+                  <div className="omnis-gws-sublabel">
+                    {matchedGoogleDocs.length > 0 ? "Relevant Files" : "Recent Files & Docs"}
+                  </div>
+                  <div className="omnis-intel-list">
+                    {(matchedGoogleDocs.length > 0 ? matchedGoogleDocs : gwsDocs.slice(0, 4)).map((doc) => {
+                      const title = String(doc.title ?? "Untitled");
+                      const link = String(doc.web_link ?? "");
+                      return (
+                        <div key={String(doc.id)} className="omnis-intel-item">
+                          <strong style={{ fontSize: 12 }}>{title}</strong>
+                          <div className="omnis-intel-item-foot">
+                            <span className="muted" style={{ fontSize: 10.5 }}>{String(doc.kind ?? "Drive")}</span>
+                            <div style={{ display: "flex", gap: 5 }}>
+                              <button
+                                type="button"
+                                className="omnis-btn-subtle is-gold"
+                                onClick={() =>
+                                  stageContextItem({
+                                    id: `gdoc-${String(doc.id)}`,
+                                    source: "google",
+                                    label: `Doc: ${title.slice(0, 26)}`,
+                                    content: `[Google ${String(doc.kind ?? "Doc")}] ${title} — ${String(doc.summary ?? "")}`,
+                                  })
+                                }
+                              >
+                                + Attach
+                              </button>
+                              {link && (
+                                <a className="omnis-btn-subtle" href={link} target="_blank" rel="noreferrer">
+                                  ↗
+                                </a>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="omnis-gws-sublabel" style={{ marginTop: 4 }}>
+                    {matchedGoogleEmails.length > 0 ? "Relevant Emails" : "Recent Emails"}
+                  </div>
+                  <div className="omnis-intel-list">
+                    {(matchedGoogleEmails.length > 0 ? matchedGoogleEmails : gwsEmails.slice(0, 4)).map((em) => {
+                      const subj = String(em.subject ?? em.title ?? "(No Subject)");
+                      return (
+                        <div key={String(em.id)} className="omnis-intel-item">
+                          <strong style={{ fontSize: 12 }}>{subj}</strong>
+                          <div className="omnis-intel-item-foot">
+                            <span className="muted" style={{ fontSize: 10.5 }}>{String(em.sender_name ?? "")}</span>
+                            <button
+                              type="button"
+                              className="omnis-btn-subtle is-gold"
+                              onClick={() =>
+                                stageContextItem({
+                                  id: `gmail-${String(em.id)}`,
+                                  source: "google",
+                                  label: `Email: ${subj.slice(0, 24)}`,
+                                  content: `[Gmail] Subject: ${subj} | From: ${String(em.sender_name ?? "")} | Summary: ${String(em.summary ?? "")}`,
+                                })
+                              }
+                            >
+                              + Attach
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {matchedGoogleMeetings.length > 0 && (
+                    <>
+                      <div className="omnis-gws-sublabel" style={{ marginTop: 4 }}>Related Meetings</div>
+                      <div className="omnis-intel-list">
+                        {matchedGoogleMeetings.map((ev) => (
+                          <div key={String(ev.id)} className="omnis-intel-item">
+                            <strong style={{ fontSize: 12 }}>{String(ev.title ?? "Meeting")}</strong>
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </>
+              )}
+            </section>
+          )}
         </aside>
       )}
     </div>

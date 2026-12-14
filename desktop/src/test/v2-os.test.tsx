@@ -114,7 +114,7 @@ describe("OMNIS v2 Obsidian Glass OS", () => {
 
   it("renders Workspace, 9-stage Workflow Studio, Projects, Memory, Models, Activity, and Settings", () => {
     const routes: Array<[string, RegExp]> = [
-      ["/workspace", /Universal AI Workspace/i],
+      ["/workspace", /Universal Intelligence Workspace/i],
       ["/workflows", /Workflow Studio/i],
       ["/projects", /FIRST-CLASS PROJECT INTELLIGENCE/i],
       ["/brain", /FIRST-CLASS PROJECT INTELLIGENCE/i],

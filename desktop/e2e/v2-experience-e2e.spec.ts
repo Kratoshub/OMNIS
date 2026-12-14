@@ -94,7 +94,7 @@ test.describe("OMNIS v2 Living Intelligence OS — Every-Page & Every-Button E2E
     await expect(miniCore).toHaveAttribute("data-state", "USER_TYPING");
     await page.getByRole("button", { name: "↵ Run" }).click();
 
-    await expect(page.getByText("Universal AI Workspace")).toBeVisible();
+    await expect(page.getByText("Universal Intelligence Workspace")).toBeVisible();
     await expect(page.getByTestId("chat-intelligence-ribbon")).toBeVisible();
     await expect(page.getByText("Welcome back.")).toBeVisible({ timeout: 10_000 });
 
