@@ -13,7 +13,7 @@ const ACTIVE_CORE_STATES: ReadonlySet<CoreState> = new Set([
   "WORKFLOW_EXECUTION",
 ]);
 
-const AUTO_PANIC_THRESHOLD_MS = 90_000;
+const AUTO_PANIC_THRESHOLD_MS = 120_000;
 
 function StabilizeGlyph() {
   return (
@@ -36,6 +36,8 @@ function StabilizeGlyph() {
 
 export function StabilizePanicButton() {
   const coreState = useCoreStore((s) => s.coreState);
+  const coreDetail = useCoreStore((s) => s.coreDetail);
+  const workflowProgress = useCoreStore((s) => s.workflowProgress);
   const telemetry = useCoreStore((s) => s.telemetry);
   const setCoreState = useCoreStore((s) => s.setCoreState);
   const stabilizationOpen = useCoreStore((s) => s.stabilizationOpen);
@@ -143,7 +145,14 @@ export function StabilizePanicButton() {
     ],
   );
 
-  // Track active duration + optional 90-second Auto-Stabilize Watchdog
+  // Reset stall timer whenever a healthy active workflow advances its stage or progress %
+  useEffect(() => {
+    if (isActive && activeSinceRef.current !== null) {
+      activeSinceRef.current = Date.now();
+    }
+  }, [workflowProgress, coreDetail, isActive]);
+
+  // Track active duration + optional 2-minute (120s) progress-aware Auto-Stabilize Watchdog
   useEffect(() => {
     if (!isActive || coreState === "STABILIZING" || stabilizationOpen) {
       activeSinceRef.current = null;
@@ -160,7 +169,7 @@ export function StabilizePanicButton() {
       if (elapsed >= AUTO_PANIC_THRESHOLD_MS) {
         void triggerStabilization(
           "reasoning_timeout",
-          "Auto-watchdog: execution exceeded 90-second stability threshold",
+          "Auto-watchdog: execution stalled beyond 2-minute (120s) stability threshold",
         );
       }
     }, 3000);
@@ -433,7 +442,7 @@ export function StabilizationRecoveryModal() {
                   checked={autoStabilizeEnabled}
                   onChange={(e) => setAutoStabilizeEnabled(e.target.checked)}
                 />
-                Auto-stabilize if reasoning stalls beyond 90 seconds
+                Auto-stabilize if reasoning stalls beyond 2 minutes (120s)
               </label>
               <span className="muted mono" style={{ fontSize: 10.5 }}>
                 Shortcut: Ctrl+Shift+Esc

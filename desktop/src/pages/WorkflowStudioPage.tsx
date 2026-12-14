@@ -52,6 +52,7 @@ export function WorkflowStudioPage() {
   const [files, setFiles] = useState<File[]>([]);
   const [workflows, setWorkflows] = useState<Json[]>([]);
   const [launching, setLaunching] = useState(false);
+  const [actionBusyId, setActionBusyId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -131,6 +132,35 @@ export function WorkflowStudioPage() {
       setCoreState("ERROR", "Workflow launch failed.");
     } finally {
       setLaunching(false);
+    }
+  };
+
+  const handleWorkflowControl = async (wfId: string, action: "pause" | "resume" | "cancel") => {
+    if (actionBusyId) return;
+    setActionBusyId(`${wfId}:${action}`);
+    setError("");
+    try {
+      const updated =
+        action === "pause"
+          ? await api.pauseAutonomousWorkflow(wfId)
+          : action === "resume"
+            ? await api.resumeAutonomousWorkflow(wfId)
+            : await api.cancelAutonomousWorkflow(wfId);
+      if (updated && typeof updated === "object") {
+        setWorkflows((prev) => prev.map((w) => (String(w.id ?? "") === wfId ? updated : w)));
+      }
+      if (action === "pause") {
+        setCoreState("IDLE", "Workflow paused cleanly — click Resume anytime to continue.");
+      } else if (action === "resume") {
+        setCoreState("WORKFLOW_EXECUTION", "Resuming autonomous build pipeline…");
+      } else {
+        setCoreState("IDLE", "Workflow cancelled cleanly.");
+      }
+      await loadWorkflows();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : `Could not ${action} workflow.`);
+    } finally {
+      setActionBusyId(null);
     }
   };
 
@@ -393,6 +423,11 @@ export function WorkflowStudioPage() {
                         {String(wf.current_stage ?? "Queued")} · {pct}% · Errors fixed:{" "}
                         {Number(wf.errors_fixed ?? 0)} / {Number(wf.errors_detected ?? 0)}
                       </p>
+                      {Boolean(wf.blocker_reason) && state === "PAUSED" && (
+                        <p className="muted" style={{ margin: "-4px 0 8px", fontSize: 11.5, color: "var(--gold-bright)" }}>
+                          {String(wf.blocker_reason)}
+                        </p>
+                      )}
                     </div>
                     <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                       {state === "RUNNING" && (
@@ -401,29 +436,43 @@ export function WorkflowStudioPage() {
                             type="button"
                             className="btn-glass"
                             style={{ padding: "5px 10px" }}
-                            onClick={() => void api.pauseAutonomousWorkflow(id).then(loadWorkflows)}
+                            disabled={actionBusyId !== null}
+                            onClick={() => void handleWorkflowControl(id, "pause")}
                           >
-                            Pause
+                            {actionBusyId === `${id}:pause` ? "Pausing…" : "Pause"}
                           </button>
                           <button
                             type="button"
                             className="btn-glass btn-danger"
                             style={{ padding: "5px 10px" }}
-                            onClick={() => void api.cancelAutonomousWorkflow(id).then(loadWorkflows)}
+                            disabled={actionBusyId !== null}
+                            onClick={() => void handleWorkflowControl(id, "cancel")}
+                          >
+                            {actionBusyId === `${id}:cancel` ? "Cancelling…" : "Cancel"}
+                          </button>
+                        </>
+                      )}
+                      {(state === "PAUSED" || state === "AWAITING_APPROVAL") && (
+                        <>
+                          <button
+                            type="button"
+                            className="btn-gold"
+                            style={{ padding: "5px 10px" }}
+                            disabled={actionBusyId !== null}
+                            onClick={() => void handleWorkflowControl(id, "resume")}
+                          >
+                            {actionBusyId === `${id}:resume` ? "Resuming…" : "▶ Resume"}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-glass btn-danger"
+                            style={{ padding: "5px 10px" }}
+                            disabled={actionBusyId !== null}
+                            onClick={() => void handleWorkflowControl(id, "cancel")}
                           >
                             Cancel
                           </button>
                         </>
-                      )}
-                      {state === "PAUSED" && (
-                        <button
-                          type="button"
-                          className="btn-gold"
-                          style={{ padding: "5px 10px" }}
-                          onClick={() => void api.resumeAutonomousWorkflow(id).then(loadWorkflows)}
-                        >
-                          Resume
-                        </button>
                       )}
                       {projId && (
                         <>

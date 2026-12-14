@@ -234,6 +234,9 @@ class AutonomousExecutionEngine:
         self._omniroute_engine: Any = None
         self.model_orchestrator = StageModelOrchestrator(model_registry, self._synthesis)
         self._control_flags: dict[str, str] = {}  # workflow_id -> "PAUSE" | "CANCEL"
+        self._pause_events: dict[str, threading.Event] = {}  # set = running, cleared = paused
+        self._cancel_events: dict[str, threading.Event] = {}
+        self._active_workers: dict[str, threading.Thread] = {}
         self._lock = threading.RLock()
 
     def set_omniroute_engine(self, engine: Any) -> None:
@@ -453,7 +456,10 @@ class AutonomousExecutionEngine:
                             loaded.get("provenance_notice")
                             or "Generated in Offline Scaffold Mode (deterministic local template)."
                         )
-                elif self._synthesis is not None and self._synthesis.has_coding_model(force_refresh=False) and str(wf.get("active_model") or ""):
+                elif (
+                    wf.get("generation_mode") == "ai_synthesis"
+                    or (self._synthesis is not None and self._synthesis.has_coding_model(force_refresh=False) and str(wf.get("active_model") or ""))
+                ):
                     # Workflow used AI synthesis before architecture.json was written (running/paused/failed)
                     generation_mode = "ai_synthesis"
                     ai_synthesis_active = True
@@ -461,7 +467,10 @@ class AutonomousExecutionEngine:
                     fs_planned = should_build_fullstack(str(wf.get("objective") or ""), _detect_domain_archetype(str(wf.get("objective") or "")))
                     generation_type = "Full Stack Application" if fs_planned else "Interactive Web Application"
                     architecture_summary = "Frontend + Backend + Database" if fs_planned else "Frontend + Domain Engine"
-                    model_used = str(wf.get("active_model") or self._synthesis.select_live_model("coder"))
+                    model_used = str(
+                        wf.get("active_model")
+                        or (self._synthesis.select_live_model("coder") if self._synthesis is not None else "AI Engine")
+                    )
                 index_file = proot / "index.html"
                 if index_file.exists():
                     live_preview_url = f"/system/projects/{proj.id}/preview/index.html"
@@ -543,6 +552,11 @@ class AutonomousExecutionEngine:
         on_progress: Callable[[str], None] | None = None,
         progress_line: str | None = None,
     ) -> dict[str, Any]:
+        flag = self._control_flags.get(str(wf.get("id") or ""))
+        if flag == "CANCEL" and wf.get("state") not in {"COMPLETED", "FAILED"}:
+            wf["state"] = "CANCELLED"
+        elif flag == "PAUSE" and wf.get("state") == "RUNNING":
+            wf["state"] = "PAUSED"
         wf["updated_at"] = datetime.now(UTC).isoformat(timespec="seconds")
         saved = self._database.upsert_autonomous_workflow(wf)
         enriched = self._enrich_display_fields(saved)
@@ -933,14 +947,24 @@ class AutonomousExecutionEngine:
             "artifacts": [],
             "updated_at": now.isoformat(timespec="seconds"),
         }
+        pause_ev = threading.Event()
+        pause_ev.set()
+        cancel_ev = threading.Event()
+        with self._lock:
+            self._pause_events[wf_id] = pause_ev
+            self._cancel_events[wf_id] = cancel_ev
         self._save_and_broadcast(wf)
 
         if run_async:
-            threading.Thread(
+            worker = threading.Thread(
                 target=self._run_loop_safe,
                 args=(wf, inject_self_healing_demo, None, use_live_synthesis),
                 daemon=True,
-            ).start()
+                name=f"omnis-wf-{wf_id[:8]}",
+            )
+            with self._lock:
+                self._active_workers[wf_id] = worker
+            worker.start()
             return self._enrich_display_fields(wf)
 
         return self._run_loop_safe(wf, inject_self_healing_demo, on_progress, use_live_synthesis)
@@ -952,8 +976,14 @@ class AutonomousExecutionEngine:
         on_progress: Callable[[str], None] | None,
         use_live_synthesis: bool = False,
     ) -> dict[str, Any]:
+        wf_id = str(wf.get("id") or "")
         try:
             return self._run_loop(wf, inject_self_healing_demo, on_progress, use_live_synthesis)
+        except SynthesisCancelledError as cancel_exc:
+            wf["state"] = "CANCELLED"
+            wf["blocker_reason"] = str(cancel_exc) or "Cancelled by user."
+            wf["remaining_seconds"] = 0.0
+            return self._save_and_broadcast(wf)
         except Exception as exc:  # noqa: BLE001
             wf["state"] = "FAILED"
             wf["blocker_reason"] = f"Workflow failed during {wf.get('current_stage', 'Execution')}: {exc}"
@@ -965,6 +995,12 @@ class AutonomousExecutionEngine:
                 notify_hub=True,
             )
             return self._save_and_broadcast(wf)
+        finally:
+            with self._lock:
+                if self._active_workers.get(wf_id) is threading.current_thread():
+                    self._active_workers.pop(wf_id, None)
+                self._pause_events.pop(wf_id, None)
+                self._cancel_events.pop(wf_id, None)
 
     def _run_loop(
         self,
@@ -1719,17 +1755,43 @@ class AutonomousExecutionEngine:
         wf["tasks_remaining"] = len(wf["subtasks"]) - done
 
     def _check_interrupted(self, wf: dict[str, Any]) -> bool:
-        flag = self._control_flags.get(wf["id"])
-        if flag == "PAUSE":
-            wf["state"] = "PAUSED"
-            wf["blocker_reason"] = "Paused by user."
-            self._save_and_broadcast(wf)
-            return True
+        wf_id = str(wf.get("id") or "")
+        flag = self._control_flags.get(wf_id)
         if flag == "CANCEL":
             wf["state"] = "CANCELLED"
             wf["blocker_reason"] = "Cancelled by user."
+            wf["remaining_seconds"] = 0.0
             self._save_and_broadcast(wf)
             return True
+        if flag == "PAUSE":
+            wf["state"] = "PAUSED"
+            wf["blocker_reason"] = wf.get("blocker_reason") or "Paused by user."
+            self._save_and_broadcast(wf)
+            with self._lock:
+                pause_ev = self._pause_events.get(wf_id)
+            if pause_ev is None:
+                return True
+            # Hold cleanly in-place until the user clicks Resume or Cancel — never discard AI state!
+            while self._control_flags.get(wf_id) == "PAUSE":
+                pause_ev.wait(timeout=0.25)
+                if self._control_flags.get(wf_id) == "CANCEL":
+                    wf["state"] = "CANCELLED"
+                    wf["blocker_reason"] = "Cancelled by user."
+                    wf["remaining_seconds"] = 0.0
+                    self._save_and_broadcast(wf)
+                    return True
+                if pause_ev.is_set() and self._control_flags.get(wf_id) != "PAUSE":
+                    break
+            if self._control_flags.get(wf_id) == "CANCEL":
+                wf["state"] = "CANCELLED"
+                wf["blocker_reason"] = "Cancelled by user."
+                wf["remaining_seconds"] = 0.0
+                self._save_and_broadcast(wf)
+                return True
+            wf["state"] = "RUNNING"
+            wf["blocker_reason"] = None
+            self._save_and_broadcast(wf)
+            return False
         return False
 
     # -------------------------------------------------------------------------
@@ -1784,67 +1846,143 @@ class AutonomousExecutionEngine:
         wf = self._database.get_autonomous_workflow(workflow_id, user_id)
         if wf is None:
             raise LookupError(f"Unknown workflow: {workflow_id}")
-        self._control_flags[workflow_id] = "PAUSE"
+        with self._lock:
+            self._control_flags[workflow_id] = "PAUSE"
+            pause_ev = self._pause_events.get(workflow_id)
+            if pause_ev is not None:
+                pause_ev.clear()
         wf["state"] = "PAUSED"
-        wf["blocker_reason"] = "Paused by user."
+        wf["blocker_reason"] = "Paused by user — click Resume to continue from this exact stage."
         return self._save_and_broadcast(wf)
 
     def resume_workflow(self, workflow_id: str, user_id: str) -> dict[str, Any]:
         wf = self._database.get_autonomous_workflow(workflow_id, user_id)
         if wf is None:
             raise LookupError(f"Unknown workflow: {workflow_id}")
-        self._control_flags.pop(workflow_id, None)
-        if wf["state"] in {"PAUSED", "AWAITING_APPROVAL"}:
-            # Re-run remaining verification/completion if project exists.
-            # NEVER overwrite an existing AI-synthesized workspace with an offline scaffold!
-            if wf.get("project_id"):
+        with self._lock:
+            self._control_flags.pop(workflow_id, None)
+            pause_ev = self._pause_events.get(workflow_id)
+            worker = self._active_workers.get(workflow_id)
+            worker_alive = bool(worker is not None and worker.is_alive())
+
+        if wf["state"] not in {"PAUSED", "AWAITING_APPROVAL"}:
+            return self._enrich_display_fields(wf)
+
+        # Case 1: Live synthesis worker thread is still holding at the pause gate -> wake it seamlessly!
+        if worker_alive and pause_ev is not None:
+            wf["state"] = "RUNNING"
+            wf["blocker_reason"] = None
+            self._push_proactive_status(
+                wf,
+                f"Resumed {wf.get('current_stage', 'execution')} without losing AI synthesis state.",
+                severity="info",
+            )
+            saved = self._save_and_broadcast(wf)
+            pause_ev.set()
+            return saved
+
+        # Inspect whether synthesized workspace files already exist on disk
+        proj = None
+        proot = None
+        has_synthesized_files = False
+        if wf.get("project_id"):
+            try:
                 proj = self._projects.get(wf["project_id"], user_id)
                 proot = Path(proj.root_path)
-                has_synthesized_app = (
+                has_synthesized_files = (
                     (proot / "index.html").is_file()
                     or (proot / "frontend" / "index.html").is_file()
-                    or wf.get("generation_mode") == "ai_synthesis"
+                    or (proot / "backend" / "server.py").is_file()
                 )
-                if has_synthesized_app:
-                    test_file = proot / "tests" / "test_domain.py"
-                    if test_file.is_file():
-                        OmnisProjectSynthesisEngine._reconcile_residual_test_failures(
-                            proot, test_file, allow_smoke_fallback=True,
-                        )
-                else:
-                    self._write_project_artifacts(
-                        proot, proj.name, wf["objective"], inject_initial_defect=False,
-                    )
-                if (proot / "backend" / "server.py").is_file() and (proot / "tests" / "test_api.py").is_file():
-                    recheck = run_fullstack_validation_suite(proot)
-                else:
-                    recheck = self._run_validation_suite(proot)
-                wf["validation_runs"].append({"attempt": len(wf["validation_runs"]), **recheck})
-                try:
-                    self._projects._index(proj)
-                    self._projects.generate_summary(proj.id, user_id)
-                except Exception:  # noqa: BLE001, S110
-                    pass
-            for s in wf["subtasks"]:
-                s["status"] = "completed"
-            for stg in wf["stages"]:
-                stg["status"] = "completed"
-            wf["state"] = "COMPLETED"
-            wf["current_stage"] = "Verification"
-            wf["progress_percent"] = 100
-            wf["tasks_complete"] = len(wf["subtasks"])
-            wf["tasks_remaining"] = 0
-            wf["remaining_seconds"] = 0.0
+            except Exception:  # noqa: BLE001
+                proj = None
+                proot = None
+
+        wants_ai_synthesis = (
+            wf.get("generation_mode") == "ai_synthesis"
+            or bool(wf.get("ai_synthesis_active"))
+            or self._should_use_live_synthesis()
+        )
+
+        # Case 2: No live worker thread & files not synthesized yet, while AI synthesis is enabled ->
+        # re-launch real AI synthesis cleanly instead of ever falling back to Offline Scaffold!
+        if not has_synthesized_files and wants_ai_synthesis:
+            new_pause = threading.Event()
+            new_pause.set()
+            new_cancel = threading.Event()
+            wf["state"] = "RUNNING"
+            wf["generation_mode"] = "ai_synthesis"
+            wf["ai_synthesis_active"] = True
             wf["blocker_reason"] = None
-            self._push_proactive_status(wf, "Execution completed successfully.", severity="success", notify_hub=True)
-            return self._save_and_broadcast(wf)
-        return self._enrich_display_fields(wf)
+            if wf.get("risk_tier") == "high_risk_approval_required":
+                wf["risk_tier"] = "workspace_safe"
+            self._push_proactive_status(
+                wf,
+                "Resuming real AI synthesis pipeline cleanly.",
+                severity="info",
+            )
+            with self._lock:
+                self._pause_events[workflow_id] = new_pause
+                self._cancel_events[workflow_id] = new_cancel
+                restarted = threading.Thread(
+                    target=self._run_loop_safe,
+                    args=(wf, False, None, True),
+                    daemon=True,
+                    name=f"omnis-wf-resume-{workflow_id[:8]}",
+                )
+                self._active_workers[workflow_id] = restarted
+            saved = self._save_and_broadcast(wf)
+            restarted.start()
+            return saved
+
+        # Case 3: Synthesized files ALREADY exist (e.g. AWAITING_APPROVAL post-generation) or explicit offline scaffold
+        if proj is not None and proot is not None:
+            if has_synthesized_files or wf.get("generation_mode") == "ai_synthesis":
+                test_file = proot / "tests" / "test_domain.py"
+                if test_file.is_file():
+                    OmnisProjectSynthesisEngine._reconcile_residual_test_failures(
+                        proot, test_file, allow_smoke_fallback=True,
+                    )
+            else:
+                self._write_project_artifacts(
+                    proot, proj.name, wf["objective"], inject_initial_defect=False,
+                )
+            if (proot / "backend" / "server.py").is_file() and (proot / "tests" / "test_api.py").is_file():
+                recheck = run_fullstack_validation_suite(proot)
+            else:
+                recheck = self._run_validation_suite(proot)
+            wf["validation_runs"].append({"attempt": len(wf["validation_runs"]), **recheck})
+            try:
+                self._projects._index(proj)
+                self._projects.generate_summary(proj.id, user_id)
+            except Exception:  # noqa: BLE001, S110
+                pass
+        for s in wf["subtasks"]:
+            s["status"] = "completed"
+        for stg in wf["stages"]:
+            stg["status"] = "completed"
+        wf["state"] = "COMPLETED"
+        wf["current_stage"] = "Verification"
+        wf["progress_percent"] = 100
+        wf["tasks_complete"] = len(wf["subtasks"])
+        wf["tasks_remaining"] = 0
+        wf["remaining_seconds"] = 0.0
+        wf["blocker_reason"] = None
+        self._push_proactive_status(wf, "Execution completed successfully.", severity="success", notify_hub=True)
+        return self._save_and_broadcast(wf)
 
     def cancel_workflow(self, workflow_id: str, user_id: str) -> dict[str, Any]:
         wf = self._database.get_autonomous_workflow(workflow_id, user_id)
         if wf is None:
             raise LookupError(f"Unknown workflow: {workflow_id}")
-        self._control_flags[workflow_id] = "CANCEL"
+        with self._lock:
+            self._control_flags[workflow_id] = "CANCEL"
+            cancel_ev = self._cancel_events.get(workflow_id)
+            if cancel_ev is not None:
+                cancel_ev.set()
+            pause_ev = self._pause_events.get(workflow_id)
+            if pause_ev is not None:
+                pause_ev.set()  # Unblock any paused worker so it exits immediately
         wf["state"] = "CANCELLED"
         wf["remaining_seconds"] = 0.0
         wf["blocker_reason"] = "Cancelled by user."

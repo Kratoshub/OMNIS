@@ -128,8 +128,8 @@ def test_terminate_workflow_and_reset_context_recovery_modes() -> None:
         memory_service=_FakeMemoryService(),
     )
 
-    # Auto-detect 90s reasoning timeout
-    res = stabilizer.trigger_panic("desktop-user", elapsed_ms=95_000)
+    # Auto-detect 2-minute (120s) reasoning timeout
+    res = stabilizer.trigger_panic("desktop-user", elapsed_ms=125_000)
     assert res["report"]["anomaly_type"] == "reasoning_timeout"
 
     rec = stabilizer.recover("desktop-user", action="terminate_workflow")

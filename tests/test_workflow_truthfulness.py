@@ -249,3 +249,85 @@ def test_resume_workflow_preserves_ai_synthesized_workspace(tmp_path: Path) -> N
     assert result["generation_mode"] == "ai_synthesis"
     assert (proj_root / "index.html").read_text(encoding="utf-8") == original_html
     assert "Offline Scaffold Mode" not in (proj_root / "index.html").read_text(encoding="utf-8")
+
+
+def test_pause_and_resume_never_falls_back_to_offline_scaffold_when_ai_enabled(tmp_path: Path) -> None:
+    """Pausing & resuming an AI workflow (manually or via Stabilization) must resume AI synthesis, never offline scaffold."""
+    import threading
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    from app.cognition.autonomous_engine import AutonomousExecutionEngine
+
+    proj_root = tmp_path / "paused-ai-app"
+    proj_root.mkdir()  # Empty workspace: paused during Architecture before files were written
+
+    wf_record = {
+        "id": "wf-paused-ai-1",
+        "user_id": "u1",
+        "project_id": "p-ai-1",
+        "objective": "build a hospital management platform",
+        "state": "PAUSED",
+        "generation_mode": "ai_synthesis",
+        "ai_synthesis_active": True,
+        "current_stage": "Architecture",
+        "progress_percent": 20,
+        "started_at": "2026-12-14T18:00:00+00:00",
+        "eta_at": "2026-12-14T18:04:00+00:00",
+        "initial_eta_seconds": 240.0,
+        "remaining_seconds": 180.0,
+        "subtasks": [{"stage": "Architecture", "title": "Architect", "status": "in_progress"}],
+        "stages": [{"name": "Architecture", "status": "in_progress"}],
+        "validation_runs": [],
+        "proactive_updates": [],
+    }
+    db = MagicMock()
+    db.get_autonomous_workflow.return_value = wf_record
+    db.upsert_autonomous_workflow.side_effect = lambda w: w
+
+    proj_svc = MagicMock()
+    proj_svc.get.return_value = SimpleNamespace(id="p-ai-1", name="Hospital Platform", root_path=str(proj_root))
+
+    engine = AutonomousExecutionEngine(
+        database=db,
+        projects=proj_svc,
+        missions=MagicMock(),
+        tasks=MagicMock(),
+        memory=MagicMock(),
+        planning=MagicMock(),
+        projects_root=tmp_path,
+        notifications=None,
+    )
+
+    # Case A: Live worker waiting at pause gate wakes cleanly without touching offline scaffolds
+    pause_ev = threading.Event()
+    resumed_signal = threading.Event()
+    engine._control_flags["wf-paused-ai-1"] = "PAUSE"
+    engine._pause_events["wf-paused-ai-1"] = pause_ev
+
+    def _mock_worker() -> None:
+        if not engine._check_interrupted(wf_record):
+            resumed_signal.set()
+
+    worker = threading.Thread(target=_mock_worker, daemon=True)
+    engine._active_workers["wf-paused-ai-1"] = worker
+    worker.start()
+
+    res = engine.resume_workflow("wf-paused-ai-1", "u1")
+    assert res["state"] == "RUNNING"
+    assert res["generation_mode"] == "ai_synthesis"
+    assert resumed_signal.wait(timeout=2.0), "Paused worker thread should wake up cleanly on Resume"
+    worker.join(timeout=2.0)
+    assert not (proj_root / "index.html").exists(), "Must NOT dump an offline scaffold on live resume!"
+
+    # Case B: No live worker thread & workspace empty -> re-launches AI synthesis (not offline scaffold)
+    wf_record["state"] = "PAUSED"
+    launched_ai = threading.Event()
+    engine._active_workers.clear()
+    engine._pause_events.clear()
+    engine._run_loop_safe = lambda w, demo, cb, use_live: (launched_ai.set() if use_live else None) or w  # type: ignore[method-assign]
+
+    res2 = engine.resume_workflow("wf-paused-ai-1", "u1")
+    assert res2["state"] == "RUNNING"
+    assert res2["generation_mode"] == "ai_synthesis"
+    assert launched_ai.wait(timeout=2.0), "Should re-launch live AI synthesis instead of completing in offline scaffold!"

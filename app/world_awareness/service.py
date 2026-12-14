@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
@@ -71,31 +72,43 @@ class WorldAwarenessService:
         self._identity = identity
         self._strategic_intelligence = strategic_intelligence
 
-    def sync(self, user_id: str, *, timeout_seconds: int = 8) -> dict:
+    def sync(self, user_id: str, *, timeout_seconds: int = 6) -> dict:
         collected: list[WorldItem] = []
         candidates: list[tuple[SourceConnector, dict]] = []
         errors: list[str] = []
         seen_stories: set[str] = set()
         existing_items = self._database.list_world_items(user_id, limit=500)
-        for connector in self.CONNECTORS:
+
+        def _fetch_one(connector: SourceConnector) -> tuple[SourceConnector, list[dict] | None, str | None]:
             try:
-                entries = self._fetch(connector, timeout_seconds)
-                for entry in entries[:3]:
-                    try:
-                        self._validate_source_entry(connector, entry)
-                    except ValueError as exc:
-                        errors.append(f"{connector.source}: rejected feed entry ({exc})")
-                        continue
-                    story_key = self._story_key(entry["title"])
-                    if story_key in seen_stories or self._is_duplicate(
-                        user_id, entry, story_key, existing_items,
-                    ):
-                        continue
-                    seen_stories.add(story_key)
-                    candidates.append((connector, entry))
+                return connector, self._fetch(connector, timeout_seconds), None
             except (OSError, ValueError, TimeoutError, RuntimeError, ElementTree.ParseError) as exc:
-                errors.append(f"{connector.source}: {exc}")
-        for connector, entry in candidates:
+                return connector, None, f"{connector.source}: {exc}"
+
+        max_workers = max(1, min(6, len(self.CONNECTORS)))
+        with ThreadPoolExecutor(max_workers=max_workers) as pool:
+            fetched_results = list(pool.map(_fetch_one, self.CONNECTORS))
+
+        for connector, entries, fetch_err in fetched_results:
+            if fetch_err is not None or entries is None:
+                if fetch_err:
+                    errors.append(fetch_err)
+                continue
+            for entry in entries[:3]:
+                try:
+                    self._validate_source_entry(connector, entry)
+                except ValueError as exc:
+                    errors.append(f"{connector.source}: rejected feed entry ({exc})")
+                    continue
+                story_key = self._story_key(entry["title"])
+                if story_key in seen_stories or self._is_duplicate(
+                    user_id, entry, story_key, existing_items,
+                ):
+                    continue
+                seen_stories.add(story_key)
+                candidates.append((connector, entry))
+
+        for connector, entry in candidates[:12]:
             claim = f"{entry['title']}: {entry['summary']}"
             evidence = [{
                 "kind": "world_source",

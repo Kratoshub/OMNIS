@@ -31,7 +31,7 @@ _ACTIVE_WORKFLOW_STATES: frozenset[str] = frozenset({
 
 _ANOMALY_DIAGNOSES: dict[str, str] = {
     "manual_panic": "User-initiated stabilization. Active execution frozen cleanly before any data loss.",
-    "reasoning_timeout": "Reasoning exceeded the 90-second stability threshold. Local model stream safely paused.",
+    "reasoning_timeout": "Reasoning exceeded the 2-minute (120s) stability threshold. Local model stream safely paused.",
     "latency_spike": "Abnormal inference latency spike detected. Execution paused to restore responsiveness.",
     "workflow_stall": "Autonomous workflow stage stalled beyond expected bounds. Execution paused safely.",
     "loop_detected": "Repetitive reasoning loop detected. Safe Resume recommended with trimmed context.",
@@ -187,7 +187,7 @@ class IntelligenceStabilizer:
 
         norm_anomaly = anomaly_type if anomaly_type in _ANOMALY_DIAGNOSES else "manual_panic"
         diagnosis = _ANOMALY_DIAGNOSES[norm_anomaly]
-        if elapsed_ms >= 90_000 and norm_anomaly == "manual_panic":
+        if elapsed_ms >= 120_000 and norm_anomaly == "manual_panic":
             norm_anomaly = "reasoning_timeout"
             diagnosis = _ANOMALY_DIAGNOSES["reasoning_timeout"]
 
