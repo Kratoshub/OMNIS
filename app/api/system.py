@@ -1659,3 +1659,36 @@ def recover_from_stabilization(request: Request, payload: dict | None = None) ->
 @router.get("/stabilize/status")
 def get_stabilization_status(request: Request) -> dict:
     return request.app.state.stabilizer.status()
+
+
+# ---------------------------------------------------------------------------
+# OMNIS V2 CP-1 — Real-Time OS Notifications & Quiet Hours Preferences
+# ---------------------------------------------------------------------------
+@router.get("/notifications/preferences")
+def get_os_notification_preferences(
+    request: Request, user_id: str = "desktop-user",
+) -> dict:
+    return request.app.state.notification_alerts.get_preferences(user_id)
+
+
+@router.post("/notifications/preferences")
+def update_os_notification_preferences(
+    request: Request, payload: dict | None = None,
+) -> dict:
+    body = payload or {}
+    user_id = str(body.get("user_id", "desktop-user"))
+    return request.app.state.notification_alerts.update_preferences(user_id, body)
+
+
+@router.post("/notifications/test-os-alert")
+def emit_test_os_alert(
+    request: Request, payload: dict | None = None,
+) -> dict:
+    body = payload or {}
+    user_id = str(body.get("user_id", "desktop-user"))
+    return request.app.state.notification_alerts.emit_test_alert(
+        user_id,
+        title=str(body.get("title") or "OMNIS Real-Time OS Alerts Active"),
+        body=str(body.get("body") or "High-signal alerts for approvals, workflows, stabilization & Google updates are live."),
+        route=str(body.get("route") or "/activity"),
+    )

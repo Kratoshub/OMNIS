@@ -40,6 +40,11 @@ contextBridge.exposeInMainWorld("omnisDesktop", {
     ipcRenderer.on("omnis:begin-sleep", handler);
     return () => ipcRenderer.removeListener("omnis:begin-sleep", handler);
   },
+  onNavigate: (callback: (route: string) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, route: string) => callback(String(route || "/"));
+    ipcRenderer.on("omnis:navigate", handler);
+    return () => ipcRenderer.removeListener("omnis:navigate", handler);
+  },
   triggerWakeupDigest: (userId?: string, force = true) =>
     ipcRenderer.invoke("omnis:trigger-wakeup-digest", { userId, force }),
   windowControl: (action: "minimize" | "maximize" | "close" | "isMaximized") =>

@@ -497,6 +497,150 @@ function showAndTriggerCommandBar(window: BrowserWindow, openCommandBar = false)
   }
 }
 
+function showAndNavigate(window: BrowserWindow, route: string) {
+  if (window.isMinimized()) window.restore();
+  if (!window.isVisible()) showWindowSmoothly(window, 240);
+  window.focus();
+  if (route && !window.webContents.isDestroyed()) {
+    window.webContents.send("omnis:navigate", route);
+  }
+}
+
+let sseAbortController: AbortController | null = null;
+let sseReconnectTimer: NodeJS.Timeout | null = null;
+let trayAlertCount = 0;
+
+function classifyLiveSseAlert(
+  eventType: string,
+  payload: Record<string, unknown>,
+  prefs: Record<string, unknown>,
+): { title: string; body: string; route: string } | null {
+  const ev = eventType.toLowerCase();
+  if (prefs.muted === true || prefs.os_toasts_enabled === false) return null;
+  if (prefs.in_quiet_hours_now === true && ev !== "system.notification.os_alert") return null;
+
+  if ((ev === "approval.created" || ev === "approval.pending") && prefs.alert_approvals !== false) {
+    return {
+      title: `OMNIS Approval Needed: ${String(payload.title ?? payload.action ?? "Review Required").slice(0, 56)}`,
+      body: String(payload.reason ?? payload.summary ?? "A privileged action awaits your explicit approval.").slice(0, 150),
+      route: "/activity",
+    };
+  }
+  if (
+    (ev === "workflow.completed" || ev === "workflow.failed" || ev === "workflow.awaiting_approval")
+    && prefs.alert_workflows !== false
+  ) {
+    const proj = String(payload.project_name ?? payload.objective ?? "Workflow Studio").slice(0, 50);
+    const label = ev === "workflow.completed" ? "Complete" : ev === "workflow.failed" ? "Needs Attention" : "Approval Gate";
+    return {
+      title: `Workflow ${label}: ${proj}`,
+      body: String(payload.error ?? "Click to inspect status in Workflow Studio.").slice(0, 150),
+      route: "/workflows",
+    };
+  }
+  if (ev === "system.stabilization.triggered" && prefs.alert_stabilization !== false) {
+    return {
+      title: "OMNIS Core Stabilizing",
+      body: String(payload.diagnosis ?? "Execution safely paused. Click to choose a recovery path.").slice(0, 150),
+      route: "/workspace",
+    };
+  }
+  if ((ev === "google.urgent_alert" || ev === "google.meeting_soon") && prefs.alert_google_urgent !== false) {
+    return {
+      title: String(payload.title ?? "Google Workspace Alert").slice(0, 64),
+      body: String(payload.body ?? payload.summary ?? "Urgent workspace update detected.").slice(0, 150),
+      route: "/google",
+    };
+  }
+  if (ev === "system.notification.os_alert") {
+    return {
+      title: String(payload.title ?? "OMNIS Real-Time Alert").slice(0, 64),
+      body: String(payload.body ?? "Real-time notification pipeline verified.").slice(0, 150),
+      route: String(payload.route ?? "/activity"),
+    };
+  }
+  return null;
+}
+
+function startLiveEventStreamAlerts(window: BrowserWindow) {
+  if (!activeApiBase || activeApiBase.endsWith(":0") || isQuitting) return;
+  if (sseAbortController) sseAbortController.abort();
+  const ctrl = new AbortController();
+  sseAbortController = ctrl;
+
+  const connect = async () => {
+    let cachedPrefs: Record<string, unknown> = { os_toasts_enabled: true };
+    let lastPrefFetch = 0;
+    const getPrefs = async () => {
+      if (Date.now() - lastPrefFetch > 10_000) {
+        try {
+          cachedPrefs = (await requestApi("/system/notifications/preferences")) as Record<string, unknown>;
+          lastPrefFetch = Date.now();
+        } catch {
+          // keep last known prefs
+        }
+      }
+      return cachedPrefs;
+    };
+
+    try {
+      const res = await fetch(`${activeApiBase}/events/stream`, { signal: ctrl.signal });
+      if (!res.ok || !res.body) throw new Error(`SSE HTTP ${res.status}`);
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      while (!isQuitting && !ctrl.signal.aborted) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const chunks = buffer.split("\n\n");
+        buffer = chunks.pop() ?? "";
+        for (const chunk of chunks) {
+          const dataLine = chunk
+            .split("\n")
+            .find((l) => l.startsWith("data:"))
+            ?.slice(5)
+            .trim();
+          if (!dataLine) continue;
+          try {
+            const evt = JSON.parse(dataLine) as { event_type?: string; payload?: Record<string, unknown> };
+            const evType = String(evt.event_type ?? "");
+            const evPayload = (evt.payload ?? {}) as Record<string, unknown>;
+            if (!evType) continue;
+            const prefs = await getPrefs();
+            const alert = classifyLiveSseAlert(evType, evPayload, prefs);
+            if (!alert) continue;
+            trayAlertCount += 1;
+            if (tray) {
+              tray.setToolTip(`OMNIS (${trayAlertCount} alert${trayAlertCount === 1 ? "" : "s"}) — ${alert.title}`);
+            }
+            const osDnd = await detectOsDoNotDisturb();
+            if (!osDnd && Notification.isSupported()) {
+              const notif = new Notification({
+                title: alert.title,
+                body: alert.body,
+                silent: false,
+              });
+              notif.on("click", () => {
+                trayAlertCount = 0;
+                showAndNavigate(window, alert.route);
+              });
+              notif.show();
+            }
+          } catch {
+            // ignore malformed SSE chunk
+          }
+        }
+      }
+    } catch {
+      if (!isQuitting && !ctrl.signal.aborted) {
+        sseReconnectTimer = setTimeout(() => startLiveEventStreamAlerts(window), 8000);
+      }
+    }
+  };
+  void connect();
+}
+
 function detectOsDoNotDisturb(): Promise<boolean> {
   if (process.env.OMNIS_FORCE_DND === "1") return Promise.resolve(true);
   if (process.platform !== "win32") return Promise.resolve(false);
@@ -868,6 +1012,7 @@ app.whenReady().then(async () => {
     setupTray(window);
     setupGlobalHotkey(window);
     setupMorningWakeupScheduler(window);
+    startLiveEventStreamAlerts(window);
   }
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -881,6 +1026,11 @@ app.on("before-quit", () => {
     clearInterval(wakeupTimer);
     wakeupTimer = null;
   }
+  if (sseReconnectTimer) {
+    clearTimeout(sseReconnectTimer);
+    sseReconnectTimer = null;
+  }
+  sseAbortController?.abort();
   stopManagedBackend();
 });
 

@@ -496,6 +496,9 @@ export interface ApiClient {
   cancelAutonomousWorkflow(workflowId: string): Promise<Json>;
   checkWorkflowDeadlineBreach(workflowId: string, payload?: { simulated_elapsed_seconds?: number; blocker?: string }): Promise<Json>;
   notificationHub(category?: string): Promise<Json>;
+  notificationPreferences?(): Promise<Json>;
+  updateNotificationPreferences?(patch: Json): Promise<Json>;
+  emitTestOsAlert?(payload?: { title?: string; body?: string; route?: string }): Promise<Json>;
   markNotificationRead(notifId: string): Promise<Json>;
   markAllNotificationsRead(): Promise<Json>;
   dismissNotification(notifId: string): Promise<Json>;
@@ -1099,6 +1102,17 @@ export const api: ApiClient = {
     if (category && category !== "all") qs.set("category", category);
     return get<Json>(`/system/notifications?${qs.toString()}`);
   },
+  notificationPreferences: () => get<Json>(
+    `/system/notifications/preferences?user_id=${encodeURIComponent(userId())}`,
+  ),
+  updateNotificationPreferences: (patch) => post<Json>(
+    "/system/notifications/preferences",
+    { user_id: userId(), ...patch },
+  ),
+  emitTestOsAlert: (payload = {}) => post<Json>(
+    "/system/notifications/test-os-alert",
+    { user_id: userId(), ...payload },
+  ),
   markNotificationRead: (notifId) => post<Json>(
     `/system/notifications/${encodeURIComponent(notifId)}/read`,
     { user_id: userId() },

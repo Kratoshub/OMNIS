@@ -17,6 +17,7 @@ export function SettingsPage() {
   const [googleDash, setGoogleDash] = useState<Json | null>(null);
   const [plugins, setPlugins] = useState<Json[]>([]);
   const [worldData, setWorldData] = useState<Json | null>(null);
+  const [notifPrefs, setNotifPrefs] = useState<Record<string, unknown> | null>(null);
   const [notice, setNotice] = useState("");
 
   const theme = useCoreStore((s) => s.theme);
@@ -34,7 +35,9 @@ export function SettingsPage() {
   const startSleepShutdown = useCoreStore((s) => s.startSleepShutdown);
 
   useEffect(() => {
-    if (tab === "google") {
+    if (tab === "workspace") {
+      void api.notificationPreferences?.().then((p) => setNotifPrefs(p as Record<string, unknown>)).catch(() => {});
+    } else if (tab === "google") {
       void api.googleDashboard?.().then(setGoogleDash).catch(() => setGoogleDash(null));
     } else if (tab === "plugins") {
       void api.plugins?.(true).then((list) => setPlugins(Array.isArray(list) ? list : [])).catch(() => setPlugins([]));
@@ -42,6 +45,42 @@ export function SettingsPage() {
       void api.worldAwareness?.().then(setWorldData).catch(() => setWorldData(null));
     }
   }, [tab]);
+
+  const updateNotifPref = async (patch: Record<string, unknown>) => {
+    try {
+      const updated = await api.updateNotificationPreferences?.(patch);
+      if (updated) setNotifPrefs(updated as Record<string, unknown>);
+      setNotice("Real-time OS notification preferences saved.");
+    } catch {
+      setNotice("Unable to save notification preferences.");
+    }
+  };
+
+  const triggerTestOsAlert = async () => {
+    try {
+      const res = await api.emitTestOsAlert?.({
+        title: "OMNIS Real-Time Alert Verified",
+        body: "Live SSE to OS Toast & click-to-focus routing is active.",
+        route: "/activity",
+      });
+      window.dispatchEvent(
+        new CustomEvent("omnis:live-alert-toast", {
+          detail: {
+            title: String(res?.title ?? "OMNIS Real-Time Alert Verified"),
+            body: String(res?.body ?? "Live SSE to OS Toast & click-to-focus routing is active."),
+            route: String(res?.route ?? "/activity"),
+          },
+        }),
+      );
+      setNotice(
+        res?.should_notify === false
+          ? `Alert recorded (suppressed: ${String(res.suppressed_reason ?? "muted")}).`
+          : "Real-time test alert dispatched.",
+      );
+    } catch {
+      setNotice("Could not dispatch test alert.");
+    }
+  };
 
   const startGoogleSignIn = async () => {
     try {
@@ -221,6 +260,109 @@ export function SettingsPage() {
                   {m.charAt(0).toUpperCase() + m.slice(1)}
                 </button>
               ))}
+            </div>
+          </div>
+          <div style={{ borderTop: "1px solid var(--border)", paddingTop: 14, display: "grid", gap: 12 }} data-testid="os-notifications-settings">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+              <div>
+                <p className="eyebrow" style={{ margin: "0 0 2px" }}>REAL-TIME OS NOTIFICATIONS &amp; TRAY ALERTS</p>
+                <strong>Native Windows Toasts &amp; Quiet Hours</strong>
+                <p className="muted" style={{ margin: "4px 0 0" }}>
+                  High-signal alerts only (Approvals, Workflows, Stabilization &amp; Urgent Google events) with click-to-focus routing.
+                </p>
+              </div>
+              <button type="button" className="btn-gold" onClick={() => void triggerTestOsAlert()}>
+                Send Test Alert
+              </button>
+            </div>
+
+            <div className="omnis-grid-2" style={{ gap: 10 }}>
+              <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5 }}>
+                <input
+                  type="checkbox"
+                  checked={notifPrefs?.os_toasts_enabled !== false}
+                  onChange={(e) => void updateNotifPref({ os_toasts_enabled: e.target.checked })}
+                />
+                Enable native Windows OS toast alerts
+              </label>
+              <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5 }}>
+                <input
+                  type="checkbox"
+                  checked={Boolean(notifPrefs?.muted)}
+                  onChange={(e) => void updateNotifPref({ muted: e.target.checked })}
+                />
+                Mute all real-time notifications
+              </label>
+              <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5 }}>
+                <input
+                  type="checkbox"
+                  checked={notifPrefs?.alert_approvals !== false}
+                  onChange={(e) => void updateNotifPref({ alert_approvals: e.target.checked })}
+                />
+                Approval gates required
+              </label>
+              <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5 }}>
+                <input
+                  type="checkbox"
+                  checked={notifPrefs?.alert_workflows !== false}
+                  onChange={(e) => void updateNotifPref({ alert_workflows: e.target.checked })}
+                />
+                Workflow completed / failed
+              </label>
+              <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5 }}>
+                <input
+                  type="checkbox"
+                  checked={notifPrefs?.alert_stabilization !== false}
+                  onChange={(e) => void updateNotifPref({ alert_stabilization: e.target.checked })}
+                />
+                Core Stabilization / Panic triggered
+              </label>
+              <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5 }}>
+                <input
+                  type="checkbox"
+                  checked={notifPrefs?.alert_google_urgent !== false}
+                  onChange={(e) => void updateNotifPref({ alert_google_urgent: e.target.checked })}
+                />
+                Urgent Google Calendar &amp; Gmail alerts
+              </label>
+            </div>
+
+            <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", paddingTop: 6 }}>
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 12.5 }}>
+                <input
+                  type="checkbox"
+                  checked={Boolean(notifPrefs?.quiet_hours_enabled)}
+                  onChange={(e) => void updateNotifPref({ quiet_hours_enabled: e.target.checked })}
+                />
+                Quiet Hours
+              </label>
+              <span className="muted" style={{ fontSize: 12 }}>From</span>
+              <select
+                className="glass-select"
+                style={{ width: 92 }}
+                aria-label="Quiet hours start"
+                value={Number(notifPrefs?.quiet_start_hour ?? 22)}
+                onChange={(e) => void updateNotifPref({ quiet_start_hour: Number(e.target.value) })}
+              >
+                {Array.from({ length: 24 }, (_, h) => (
+                  <option key={h} value={h}>{String(h).padStart(2, "0")}:00</option>
+                ))}
+              </select>
+              <span className="muted" style={{ fontSize: 12 }}>to</span>
+              <select
+                className="glass-select"
+                style={{ width: 92 }}
+                aria-label="Quiet hours end"
+                value={Number(notifPrefs?.quiet_end_hour ?? 7)}
+                onChange={(e) => void updateNotifPref({ quiet_end_hour: Number(e.target.value) })}
+              >
+                {Array.from({ length: 24 }, (_, h) => (
+                  <option key={h} value={h}>{String(h).padStart(2, "0")}:00</option>
+                ))}
+              </select>
+              {Boolean(notifPrefs?.in_quiet_hours_now) && (
+                <span className="badge badge-gold">Quiet Hours Active</span>
+              )}
             </div>
           </div>
           <div style={{ borderTop: "1px solid var(--border)", paddingTop: 14 }}>

@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useState } from "react";
-import { Link, NavLink, useLocation } from "react-router-dom";
+import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { AnimatePresence, LayoutGroup, motion } from "framer-motion";
 import { api, health } from "../api/client";
 import { spatialEase } from "../motion";
@@ -106,7 +106,9 @@ const DOCK_ITEMS = [
 
 export function WorkspaceShell({ children }: { children: ReactNode }) {
   const location = useLocation();
+  const navigate = useNavigate();
   const isHome = location.pathname === "/";
+  const [liveAlertToast, setLiveAlertToast] = useState<{ title: string; body: string; route: string } | null>(null);
 
   const connected = useAppStore((s) => s.connected);
   const busy = useAppStore((s) => s.busy);
@@ -268,11 +270,32 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
         void window.omnisDesktop?.windowControl?.("close");
       });
     });
+    const unsubscribeNav = window.omnisDesktop?.onNavigate?.((route) => {
+      if (route) navigate(route);
+    });
+    const onLiveToast = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ title?: string; body?: string; route?: string }>).detail;
+      if (!detail?.title) return;
+      setLiveAlertToast({
+        title: detail.title,
+        body: detail.body ?? "",
+        route: detail.route ?? "/activity",
+      });
+    };
+    window.addEventListener("omnis:live-alert-toast", onLiveToast);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("omnis:live-alert-toast", onLiveToast);
       unsubscribeSleep?.();
+      unsubscribeNav?.();
     };
-  }, [setWorkspaceMode, startSleepShutdown]);
+  }, [navigate, setWorkspaceMode, startSleepShutdown]);
+
+  useEffect(() => {
+    if (!liveAlertToast) return;
+    const t = window.setTimeout(() => setLiveAlertToast(null), 6500);
+    return () => window.clearTimeout(t);
+  }, [liveAlertToast]);
 
   // Hydrate real live telemetry from backend (zero hardcoded fake numbers; true /health ping latency!)
   useEffect(() => {
@@ -785,6 +808,66 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
 
         <CommandPalette />
         <StabilizationRecoveryModal />
+
+        <AnimatePresence>
+          {liveAlertToast && (
+            <motion.div
+              key="omnis-live-alert-toast"
+              data-testid="omnis-live-alert-toast"
+              role="status"
+              initial={{ opacity: 0, y: -12, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -10, scale: 0.96 }}
+              transition={{ duration: 0.24, ease: spatialEase }}
+              className="glass-panel glass-panel-gold"
+              style={{
+                position: "fixed",
+                top: 62,
+                right: 22,
+                zIndex: 88,
+                width: "min(360px, 90vw)",
+                padding: "12px 14px",
+                display: "grid",
+                gap: 6,
+              }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 12.5, fontWeight: 600 }}>
+                  <span className="live-dot gold" />
+                  {liveAlertToast.title}
+                </span>
+                <button
+                  type="button"
+                  className="omnis-btn-subtle"
+                  style={{ padding: "2px 6px" }}
+                  aria-label="Dismiss alert"
+                  onClick={() => setLiveAlertToast(null)}
+                >
+                  ×
+                </button>
+              </div>
+              {liveAlertToast.body && (
+                <p className="muted" style={{ margin: 0, fontSize: 11.8, lineHeight: 1.45 }}>
+                  {liveAlertToast.body}
+                </p>
+              )}
+              <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                <button
+                  type="button"
+                  className="btn-gold"
+                  style={{ padding: "4px 10px", fontSize: 11 }}
+                  onClick={() => {
+                    const target = liveAlertToast.route;
+                    setLiveAlertToast(null);
+                    navigate(target);
+                  }}
+                >
+                  Open →
+                </button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     </LayoutGroup>
   );
