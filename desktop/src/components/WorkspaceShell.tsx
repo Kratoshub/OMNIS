@@ -118,6 +118,12 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
 
   const coreState = useCoreStore((s) => s.coreState);
   const coreDetail = useCoreStore((s) => s.coreDetail);
+  const [brainPartitions, setBrainPartitions] = useState<Array<{
+    id: string;
+    label: string;
+    route_count: number;
+    cache?: { fresh?: boolean };
+  }>>([]);
   const setCoreState = useCoreStore((s) => s.setCoreState);
   const transitionNonce = useCoreStore((s) => s.transitionNonce);
   const triggerPageTransition = useCoreStore((s) => s.triggerPageTransition);
@@ -169,6 +175,31 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     triggerPageTransition();
   }, [location.pathname, triggerPageTransition]);
+
+  // Load live 8-Domain Cognitive Partition telemetry whenever the Core Control Center opens
+  useEffect(() => {
+    if (!coreInspectorOpen) return;
+    let active = true;
+    void api.brainPartitions?.()
+      .then((res) => {
+        if (!active) return;
+        const rows = Array.isArray((res as Record<string, unknown>)?.partitions)
+          ? ((res as Record<string, unknown>).partitions as Array<{
+            id: string;
+            label: string;
+            route_count: number;
+            cache?: { fresh?: boolean };
+          }>)
+          : [];
+        setBrainPartitions(rows);
+      })
+      .catch(() => {
+        // Keep last known snapshot silently if offline
+      });
+    return () => {
+      active = false;
+    };
+  }, [coreInspectorOpen]);
 
   // Sync live AppStore status into the Living Core
   useEffect(() => {
@@ -623,6 +654,71 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                   </strong>
                 </div>
               </div>
+
+              {brainPartitions.length > 0 && (
+                <div
+                  style={{
+                    marginBottom: 10,
+                    padding: "9px 10px",
+                    borderRadius: 10,
+                    border: "1px solid rgba(216, 184, 99, 0.16)",
+                    background: "rgba(8, 11, 17, 0.45)",
+                  }}
+                  data-testid="core-brain-partitions"
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      marginBottom: 6,
+                    }}
+                  >
+                    <span className="eyebrow" style={{ margin: 0, fontSize: 9.5 }}>
+                      COGNITIVE PARTITIONS ({brainPartitions.length})
+                    </span>
+                    <span className="muted mono" style={{ fontSize: 9.5 }}>
+                      BrainIntentRouter
+                    </span>
+                  </div>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
+                    {brainPartitions.map((p) => (
+                      <div
+                        key={p.id}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: 6,
+                          padding: "3px 6px",
+                          borderRadius: 7,
+                          background: "rgba(255, 255, 255, 0.025)",
+                          fontSize: 10.5,
+                        }}
+                      >
+                        <span
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 5,
+                            minWidth: 0,
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                            whiteSpace: "nowrap",
+                            color: "var(--text-secondary)",
+                          }}
+                        >
+                          <span className={`live-dot ${p.route_count > 0 ? "emerald" : p.cache?.fresh ? "gold" : "cyan"}`} />
+                          {p.label}
+                        </span>
+                        <span className="mono muted" style={{ fontSize: 9.5, flexShrink: 0 }}>
+                          {p.route_count}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               <div style={{ display: "flex", gap: 6 }}>
                 <button

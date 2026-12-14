@@ -432,6 +432,7 @@ export interface ApiClient {
   googleMeetingBrief(eventId: string): Promise<Json>;
   attachGoogleItem(payload: { service: string; item_id: string; target: "project_brain" | "memory" | "workflow"; project_id?: string }): Promise<Json>;
   googleMorningBriefing(): Promise<Json>;
+  brainPartitions(): Promise<Json>;
   switchGoogleAccount(accountEmail: string): Promise<Json>;
   purgeGoogleCache(): Promise<Json>;
   googleSecuritySummary(): Promise<Json>;
@@ -955,6 +956,7 @@ export const api: ApiClient = {
   googleMeetingBrief: (eventId) => get<Json>(`/system/google/calendar/events/${encodeURIComponent(eventId)}/brief?user_id=${encodeURIComponent(userId())}`),
   attachGoogleItem: (payload) => post<Json>("/system/google/attach", { user_id: userId(), ...payload }),
   googleMorningBriefing: () => get<Json>(`/system/google/morning-briefing?user_id=${encodeURIComponent(userId())}`),
+  brainPartitions: () => get<Json>(`/system/brain/partitions?user_id=${encodeURIComponent(userId())}`),
   switchGoogleAccount: (accountEmail) => post<Json>("/system/google/accounts/switch", { user_id: userId(), account_email: accountEmail }),
   purgeGoogleCache: () => post<Json>("/system/google/cache/purge", { user_id: userId() }),
   googleSecuritySummary: () => get<Json>(`/system/google/security?user_id=${encodeURIComponent(userId())}`),
