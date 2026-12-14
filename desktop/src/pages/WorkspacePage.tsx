@@ -368,22 +368,32 @@ export function WorkspacePage() {
     composerRef.current?.focus();
   };
 
+  const textToBase64 = (text: string): string => {
+    const bytes = new TextEncoder().encode(text);
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 1) {
+      binary += String.fromCharCode(bytes[i]);
+    }
+    return btoa(binary);
+  };
+
   const handleSend = async (e?: FormEvent) => {
     e?.preventDefault();
     const rawText = input.trim();
-    if ((!rawText && selectedFiles.length === 0) || busy) return;
+    if ((!rawText && selectedFiles.length === 0 && stagedContext.length === 0) || busy) return;
     try {
-      const attachments: ChatAttachment[] = await Promise.all(
+      const fileAttachments: ChatAttachment[] = await Promise.all(
         selectedFiles.map(async (file) => ({
           name: file.name,
           content_base64: await fileToBase64(file),
         })),
       );
-      const contextPrefix =
-        stagedContext.length > 0
-          ? `${stagedContext.map((c) => c.content).join("\n")}\n\nUser request:\n`
-          : "";
-      const finalPrompt = `${contextPrefix}${rawText || "Please review the attached file(s)."}`;
+      const contextAttachments: ChatAttachment[] = stagedContext.map((chip) => ({
+        name: `${chip.label.replace(/[\\/:*?"<>|]+/g, " ").trim()}.txt`,
+        content_base64: textToBase64(chip.content),
+      }));
+      const attachments: ChatAttachment[] = [...fileAttachments, ...contextAttachments];
+      const finalPrompt = rawText || "Please analyze and summarize the attached context.";
       setInput("");
       setSelectedFiles([]);
       setStagedContext([]);
@@ -1086,14 +1096,16 @@ export function WorkspacePage() {
                               <button
                                 type="button"
                                 className="omnis-btn-subtle is-gold"
-                                onClick={() =>
+                                onClick={() => {
+                                  const rawKind = String(doc.kind ?? "Doc");
+                                  const cleanKind = /^google\b/i.test(rawKind) ? rawKind : `Google ${rawKind}`;
                                   stageContextItem({
                                     id: `gdoc-${String(doc.id)}`,
                                     source: "google",
-                                    label: `Doc: ${title.slice(0, 26)}`,
-                                    content: `[Google ${String(doc.kind ?? "Doc")}] ${title} — ${String(doc.summary ?? "")}`,
-                                  })
-                                }
+                                    label: `${cleanKind}: ${title.slice(0, 26)}`,
+                                    content: `Document Type: ${cleanKind}\nTitle: ${title}\nSynced Details: ${String(doc.summary ?? "No additional content synced yet.")}`,
+                                  });
+                                }}
                               >
                                 + Attach
                               </button>

@@ -437,12 +437,24 @@ class CrossSourceEntityGraph:
             "total_entities": len(entities_list),
         }
 
+    _SYSTEM_ENTITY_STOP_ALIASES: ClassVar[frozenset[str]] = frozenset({
+        "google", "gmail", "drive", "docs", "sheets", "calendar", "tasks",
+        "workspace", "noreply", "no-reply", "donotreply", "notifications",
+        "support", "security", "accounts", "team", "admin", "info", "omnis",
+    })
+
     def match_prompt_entities(self, user_id: str, prompt: str) -> list[dict[str, Any]]:
         graph = self.build_graph(user_id)
         matches: list[dict[str, Any]] = []
         for ent in graph["entities"]:
+            ent_email = str(ent.get("email") or "").lower()
+            if any(tok in ent_email for tok in ("noreply", "no-reply", "donotreply", "mailer-daemon", "notifications@")):
+                continue
             for alias in ent["aliases"]:
-                if len(alias) >= 3 and re.search(rf"\b{re.escape(alias)}\b", prompt, re.IGNORECASE):
+                alias_low = alias.strip().lower()
+                if len(alias_low) < 3 or alias_low in self._SYSTEM_ENTITY_STOP_ALIASES:
+                    continue
+                if re.search(rf"\b{re.escape(alias)}\b", prompt, re.IGNORECASE):
                     matches.append(ent)
                     break
         return matches
@@ -1297,7 +1309,7 @@ class ConversationBrain:
         ):
             return False
         if re.search(
-            r"\b(?:affects?\s+my|impact\s+(?:on|of)|what\s+do\s+you\s+know\s+about|tell\s+me\s+about\s+[a-z0-9]|how\s+does\s+.+\s+work)\b",
+            r"\b(?:affects?\s+my|impact\s+(?:on|of)|what\s+do\s+you\s+know\s+about|tell\s+me\s+about\s+[a-z0-9]|how\s+does\s+.+\s+work|what\s+did\s+(?:you|u)\s+understand|what\s+do\s+(?:you|u)\s+understand|from\s+this\s+(?:document|doc|sheet|file|email|attachment))\b",
             lower,
         ):
             return False

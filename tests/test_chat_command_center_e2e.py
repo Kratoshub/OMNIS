@@ -201,5 +201,47 @@ def test_all_chat_modes_e2e_and_message_ordering(tmp_path: Path, monkeypatch) ->
         assert msgs[8]["content"] == "Check my Google Workspace for recent emails and docs"
         assert "Hospital API Spec Review" in msgs[9]["content"]
         assert "Hospital Architecture Doc" in msgs[9]["content"]
+
+        # 7. Attached Google Doc/Sheet comprehension must NEVER be hijacked by
+        #    noreply-accounts@google.com entity briefings or generic inbox dumps!
+        import base64
+        app_instance.state.database.upsert_google_item(
+            item_id="gmail-noreply-google",
+            user_id="desktop-user",
+            service="gmail",
+            title="You shared some Google Account data with ElevenLabs",
+            subtitle="From: Google <noreply-accounts@google.com>",
+            summary="Keep track of your Google Account data.",
+            status="unread",
+        )
+        sheet_text = (
+            "Document Type: Google Sheet\n"
+            "Title: GCF 5TH SEM\n"
+            "Synced Details: Table 1 (1000x26), Sheet3 (1000x26), Sheet2 (1000x26), Sheet1 (1000x26)"
+        )
+        prompts_before = len(fake_provider.prompts)
+        att_resp = client.post(
+            "/experience/stream",
+            json={
+                "user_id": "desktop-user",
+                "message": "Check my Google Workspace for what did u understand from this document?",
+                "conversation_id": conv_id,
+                "project_id": project_id,
+                "attachments": [{
+                    "name": "Google Sheet GCF 5TH SEM.txt",
+                    "content_base64": base64.b64encode(sheet_text.encode("utf-8")).decode("ascii"),
+                }],
+            },
+        )
+        assert att_resp.status_code == 200
+        att_events = [json.loads(line) for line in att_resp.text.splitlines() if line.strip()]
+        att_final = [e for e in att_events if e["event_type"] == "response"]
+        assert len(att_final) == 1
+        att_msg = att_final[0]["message"]
+        assert "Cross-Source Briefing: Google" not in att_msg, f"Hijacked by noreply Google entity: {att_msg}"
+        assert "noreply-accounts@google.com" not in att_msg, f"Leaked noreply emails: {att_msg}"
+        assert "INSUFFICIENT EVIDENCE" not in att_msg
+        assert len(fake_provider.prompts) > prompts_before, "Model was never called for attached Google Sheet!"
+        assert "GCF 5TH SEM" in fake_provider.prompts[-1], "Attached Google Sheet content missing from model prompt!"
     finally:
         client.__exit__(None, None, None)

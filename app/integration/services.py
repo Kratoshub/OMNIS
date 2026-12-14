@@ -1036,11 +1036,29 @@ class RequestPipeline:
         )
 
         google_suite = getattr(self, "_google_suite", None)
-        is_google_mutation_or_route = bool(
+        is_explicit_google_mutation = bool(
             re.search(
-                r"\b(?:schedule|reschedule|cancel|send|draft|create\s+(?:a\s+)?google\s+doc|append|add\s+(?:a\s+)?google\s+task|complete\s+(?:google\s+task)|traffic\s+to|route\s+from|commute\s+to|automate\s+google|sync\s+google|google\s+workspace(?:\s+summary)?|check\s+(?:my\s+)?google\s+(?:workspace|drive|gmail|docs|calendar|tasks)|search\s+(?:my\s+)?google\s+(?:drive|gmail|docs|calendar|tasks))\b",
+                r"\b(?:schedule|reschedule|cancel|send|draft|create\s+(?:a\s+)?google\s+doc|append|add\s+(?:a\s+)?google\s+task|complete\s+(?:google\s+task)|traffic\s+to|route\s+from|commute\s+to|automate\s+google|sync\s+google)\b",
                 request.message,
                 re.IGNORECASE,
+            )
+        )
+        is_doc_comprehension = bool(
+            re.search(
+                r"\b(?:what\s+did\s+(?:you|u)\s+understand|what\s+do\s+(?:you|u)\s+understand|summarize|summarise|explain|analyze|analyse|from\s+this\s+(?:document|doc|sheet|file|email|attachment))\b",
+                request.message,
+                re.IGNORECASE,
+            )
+        )
+        is_google_mutation_or_route = is_explicit_google_mutation or (
+            not attachments
+            and not is_doc_comprehension
+            and bool(
+                re.search(
+                    r"\b(?:google\s+workspace(?:\s+summary)?|check\s+(?:my\s+)?google\s+(?:workspace|drive|gmail|docs|calendar|tasks)|search\s+(?:my\s+)?google\s+(?:drive|gmail|docs|calendar|tasks))\b",
+                    request.message,
+                    re.IGNORECASE,
+                )
             )
         )
         if (
