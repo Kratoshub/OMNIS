@@ -443,10 +443,23 @@ export function GoogleWorkspacePage() {
   const auditLog = (Array.isArray(dash?.audit) ? dash.audit : []) as Record<string, unknown>[];
 
   useEffect(() => {
-    if (signedIn && awaitingActions.length > 0) {
+    if (!signedIn) return;
+    if (awaitingActions.length > 0) {
       setCoreState("AWAITING_APPROVAL", `${awaitingActions.length} Google Workspace action(s) awaiting your approval.`);
+    } else if (!replyTargetId && useCoreStore.getState().coreState === "AWAITING_APPROVAL") {
+      setCoreState("IDLE");
     }
-  }, [signedIn, awaitingActions.length, setCoreState]);
+  }, [signedIn, awaitingActions.length, replyTargetId, setCoreState]);
+
+  // Clear temporary draft-approval Core glow if user navigates away from Google Workspace with 0 pending approvals
+  useEffect(() => {
+    return () => {
+      const st = useCoreStore.getState();
+      if (st.coreState === "AWAITING_APPROVAL" && st.coreDetail.toLowerCase().includes("reply draft")) {
+        st.setCoreState("IDLE");
+      }
+    };
+  }, []);
 
   const qNorm = searchQuery.trim().toLowerCase();
 
@@ -1250,7 +1263,11 @@ export function GoogleWorkspacePage() {
                         <button
                           type="button"
                           className="btn-glass"
-                          onClick={() => { setReplyTargetId(null); setReplyData(null); }}
+                          onClick={() => {
+                            setReplyTargetId(null);
+                            setReplyData(null);
+                            if (awaitingActions.length === 0) setCoreState("IDLE");
+                          }}
                         >
                           Close
                         </button>

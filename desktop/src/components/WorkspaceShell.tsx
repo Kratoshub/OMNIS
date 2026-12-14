@@ -180,8 +180,14 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
       setCoreState("AWAITING_APPROVAL", `${approvals.length} pending approval gate(s) awaiting review.`);
     } else if (!busy && !error && (coreState === "AI_THINKING" || coreState === "ERROR")) {
       setCoreState("IDLE");
+    } else if (
+      approvals.length === 0
+      && coreState === "AWAITING_APPROVAL"
+      && !location.pathname.startsWith("/google")
+    ) {
+      setCoreState("IDLE");
     }
-  }, [busy, error, approvals.length]);
+  }, [busy, error, approvals.length, location.pathname, coreState, setCoreState]);
 
   // Global shortcuts: Ctrl+1/2/3 workspace modes, Esc dismisses popovers/drawers, '/' focuses composer
   useEffect(() => {

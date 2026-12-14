@@ -230,18 +230,31 @@ export function CorePresenceHud() {
                   </>
                 )}
                 {isApprovalState && (
-                  <button
-                    type="button"
-                    className="btn-gold"
-                    style={{ padding: "5px 12px", fontSize: 11.5 }}
-                    onClick={() => {
-                      setGuideOpen(false);
-                      setDismissedAlertKey(alertKey);
-                      navigate(liveReason.toLowerCase().includes("google") ? "/google" : "/activity");
-                    }}
-                  >
-                    Review Pending Approval →
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      className="btn-gold"
+                      style={{ padding: "5px 12px", fontSize: 11.5 }}
+                      onClick={() => {
+                        setGuideOpen(false);
+                        setDismissedAlertKey(alertKey);
+                        navigate(liveReason.toLowerCase().includes("google") || liveReason.toLowerCase().includes("reply") ? "/google" : "/activity");
+                      }}
+                    >
+                      Review Pending Approval →
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-glass"
+                      style={{ padding: "5px 12px", fontSize: 11.5 }}
+                      onClick={() => {
+                        setCoreState("IDLE");
+                        setGuideOpen(false);
+                      }}
+                    >
+                      Clear Status
+                    </button>
+                  </>
                 )}
               </div>
             )}
