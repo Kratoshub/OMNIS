@@ -56,6 +56,13 @@ export function HomePage() {
   const [miniCardTab, setMiniCardTab] = useState<"brain" | "google">("brain");
   const [googleSnap, setGoogleSnap] = useState<Record<string, unknown> | null>(null);
   const [gwsSyncingHome, setGwsSyncingHome] = useState(false);
+  const [nowClock, setNowClock] = useState<Date>(() => new Date());
+  const [worldTopStory, setWorldTopStory] = useState<{ title: string; topic: string; source: string } | null>(null);
+
+  useEffect(() => {
+    const tick = window.setInterval(() => setNowClock(new Date()), 10_000);
+    return () => window.clearInterval(tick);
+  }, []);
 
   const refreshGoogleSnap = async (activeRef?: { current: boolean }) => {
     try {
@@ -71,6 +78,22 @@ export function HomePage() {
   useEffect(() => {
     const activeRef = { current: true };
     void refreshGoogleSnap(activeRef);
+    void api.worldAwareness?.()
+      .then((res) => {
+        if (!activeRef.current || !res || typeof res !== "object") return;
+        const items = Array.isArray((res as Record<string, unknown>).items)
+          ? ((res as Record<string, unknown>).items as Record<string, unknown>[])
+          : [];
+        const first = items[0];
+        if (first && first.title) {
+          setWorldTopStory({
+            title: String(first.title),
+            topic: String(first.topic ?? "Live"),
+            source: String(first.source ?? ""),
+          });
+        }
+      })
+      .catch(() => {});
     return () => {
       activeRef.current = false;
     };
@@ -134,6 +157,33 @@ export function HomePage() {
 
   const gwsHealthScore = Number(gwsHealth.overall_score ?? gwsBriefing.workspace_health_score ?? 0);
   const gwsWaiting = Number(gwsBriefing.workflows_waiting_approval ?? approvals.length);
+
+  // Frameless Top-Left live clock, date & next Calendar event
+  const clockHours24 = nowClock.getHours();
+  const clockAmPm = clockHours24 >= 12 ? "PM" : "AM";
+  const clockHours12 = clockHours24 % 12 || 12;
+  const clockMinutes = String(nowClock.getMinutes()).padStart(2, "0");
+  const clockTimeText = `${clockHours12}:${clockMinutes}`;
+  const clockDateText = nowClock
+    .toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" })
+    .replace(",", " ·")
+    .toUpperCase();
+
+  const nextCalendarEvent = (() => {
+    const first = gwsCalList[0];
+    if (!first) return null;
+    const title = String(first.title ?? first.summary ?? "").trim();
+    if (!title) return null;
+    const rawStart = String(first.start ?? first.start_time ?? first.when ?? "");
+    let timeHint = "";
+    if (rawStart) {
+      const dt = new Date(rawStart);
+      if (!Number.isNaN(dt.getTime())) {
+        timeHint = dt.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+      }
+    }
+    return { title, timeHint };
+  })();
   const gwsLastSync = (() => {
     const raw = gwsStatus.last_synced_at ? String(gwsStatus.last_synced_at) : "";
     if (!raw) return "Not synced";
@@ -388,6 +438,113 @@ export function HomePage() {
 
   return (
     <div className="omnis-home-canvas">
+      {/* Frameless Top-Left Ambient HUD: Live Time, Date & Calendar Signal */}
+      <AnimatePresence>
+        {!projectBrainOpen && (
+          <motion.div
+            key="home-ambient-left"
+            className="omnis-home-ambient-left"
+            data-testid="home-ambient-clock-calendar"
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.38, ease: spatialEase }}
+          >
+            <div className="omnis-ambient-time-row" aria-label="Current local time">
+              <span className="omnis-ambient-time">{clockTimeText}</span>
+              <span className="omnis-ambient-ampm">{clockAmPm}</span>
+            </div>
+            <div className="omnis-ambient-date">{clockDateText}</div>
+            <button
+              type="button"
+              className="omnis-ambient-cal-link"
+              onClick={() => navigate("/google")}
+              title="Open Google Calendar & Schedule"
+            >
+              <span className={`live-dot ${nextCalendarEvent ? "cyan" : gwsSignedIn ? "emerald" : "gold"}`} />
+              <span className="omnis-ambient-cal-copy">
+                <span className="omnis-ambient-kicker">
+                  {nextCalendarEvent
+                    ? `CALENDAR${nextCalendarEvent.timeHint ? ` · ${nextCalendarEvent.timeHint}` : ""}`
+                    : gwsSignedIn
+                      ? "CALENDAR · CLEAR TODAY"
+                      : "CALENDAR"}
+                </span>
+                <span className="omnis-ambient-headline">
+                  {nextCalendarEvent
+                    ? nextCalendarEvent.title
+                    : gwsSignedIn
+                      ? "No upcoming meetings scheduled"
+                      : "Connect Google Calendar ↗"}
+                </span>
+              </span>
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Frameless Top-Right Ambient HUD: Live System Vitals + Latest World Signal */}
+      <AnimatePresence>
+        {!projectBrainOpen && (
+          <motion.div
+            key="home-ambient-right"
+            className="omnis-home-ambient-right"
+            data-testid="home-ambient-vitals-world"
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.38, ease: spatialEase }}
+          >
+            <button
+              type="button"
+              className="omnis-ambient-vitals-btn"
+              onClick={() => toggleCoreInspector()}
+              title="Inspect live runtime & hardware vitals"
+            >
+              <span className="omnis-ambient-kicker">SYSTEM VITALS</span>
+              <span className="omnis-ambient-vitals-line mono">
+                {[
+                  telemetry.ramGb !== null ? `${telemetry.ramGb.toFixed(1)} GB RAM` : null,
+                  telemetry.vramGb !== null ? `${telemetry.vramGb.toFixed(0)} GB VRAM` : null,
+                  telemetry.cpuCount !== null ? `${telemetry.cpuCount}T` : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ") || (connected ? "Local Engine Ready" : "Checking Runtime")}
+              </span>
+              <span className="omnis-ambient-vitals-sub">
+                <span className={`live-dot ${modeMeta.tone}`} />
+                <span>
+                  {connectivityMode === "online" && telemetry.omniroutePhase === "connected"
+                    ? `OmniRoute (${telemetry.omnirouteModelsCount})`
+                    : modelLabel}
+                  {telemetry.latencyMs !== null ? ` · ${telemetry.latencyMs}ms` : ""}
+                </span>
+              </span>
+            </button>
+
+            <div className="omnis-ambient-divider" aria-hidden="true" />
+
+            <button
+              type="button"
+              className="omnis-ambient-world-btn"
+              onClick={() => navigate("/world")}
+              title="Open World Awareness Live Briefings"
+            >
+              <span className="omnis-ambient-kicker">
+                {worldTopStory
+                  ? `WORLD · ${worldTopStory.topic.replace(/_/g, " ").toUpperCase()}`
+                  : "WORLD AWARENESS"}
+              </span>
+              <span className="omnis-ambient-headline omnis-ambient-headline-right">
+                {worldTopStory
+                  ? worldTopStory.title
+                  : "Sync live verified world briefings ↗"}
+              </span>
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* Subtle Core <-> Project Brain Optical Neural Synapse Line (visible only when mini card floats right) */}
       <AnimatePresence>
         {!projectBrainOpen && (

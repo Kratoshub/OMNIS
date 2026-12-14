@@ -43,6 +43,8 @@ test.describe("OMNIS v2 Living Intelligence OS — Every-Page & Every-Button E2E
     await expect(miniCore).toBeVisible();
     await expect(page.getByTestId("omnis-ambient-pulse")).toBeVisible();
     await expect(page.getByTestId("omnis-ambient-field")).toBeVisible();
+    await expect(page.getByTestId("home-ambient-clock-calendar")).toBeVisible();
+    await expect(page.getByTestId("home-ambient-vitals-world")).toBeVisible();
     const coreBox = await heroCore.boundingBox();
     expect(coreBox && coreBox.width >= 200 && coreBox.height >= 200).toBeTruthy();
     expect(await page.locator('img[src*="omnis-icon.png"]').count()).toBe(0);
