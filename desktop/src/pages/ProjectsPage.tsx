@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { api, getApiBaseUrl, type Json, type RepairHistory } from "../api/client";
 import { spatialEase } from "../motion";
 import { ProjectConstellation } from "../components/ProjectConstellation";
+import { StructuredMemoryCard } from "../components/StructuredMemoryCard";
 import { useAppStore } from "../state/app-store";
 import { useCoreStore } from "../state/core-store";
 import { extractLabelList } from "../utils/format";
@@ -216,6 +217,7 @@ export function ProjectsPage() {
   const summaryText = String(summary?.summary ?? summary?.overview ?? "");
 
   const activeProjNameLow = (activeProject?.name ?? "").trim().toLowerCase();
+  const seenMemoryKeys = new Set<string>();
   const projectMemories = memories.filter((m) => {
     const content = (m.content ?? "").trim();
     if (!content) return false;
@@ -226,13 +228,18 @@ export function ProjectsPage() {
     ) {
       return false;
     }
-    if (!selectedId) return true;
-    const memProjId = String((m as unknown as Record<string, unknown>).project_id ?? "").trim();
-    if (memProjId) return memProjId === selectedId;
-    if (m.scope === "project" && activeProjNameLow.length >= 3) {
-      return content.toLowerCase().includes(activeProjNameLow);
+    if (selectedId) {
+      const memProjId = String((m as unknown as Record<string, unknown>).project_id ?? "").trim();
+      if (memProjId) {
+        if (memProjId !== selectedId) return false;
+      } else if (!(m.scope === "project" && activeProjNameLow.length >= 3 && content.toLowerCase().includes(activeProjNameLow))) {
+        return false;
+      }
     }
-    return false;
+    const dedupKey = content.toLowerCase().replace(/\s+/g, " ").slice(0, 140);
+    if (seenMemoryKeys.has(dedupKey)) return false;
+    seenMemoryKeys.add(dedupKey);
+    return true;
   });
 
   const openTasks = tasks.filter((t) => {
@@ -647,15 +654,9 @@ export function ProjectsPage() {
                       <b>{projectMemories.length} connected</b>
                     </header>
                     {projectMemories.length > 0 ? (
-                      <div style={{ display: "grid", gap: 8 }}>
+                      <div style={{ display: "grid", gap: 10 }}>
                         {projectMemories.slice(0, 12).map((m) => (
-                          <div key={m.id} style={{ padding: "8px 10px", borderRadius: 10, border: "1px solid var(--border)", background: "rgba(255,255,255,0.02)" }}>
-                            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10.5, marginBottom: 4 }}>
-                              <span className="badge badge-gold">{(m.scope ?? "project").toUpperCase()} · {m.source}</span>
-                              <span className="muted mono">Confidence {Math.round((m.confidence ?? 0.85) * 100)}%</span>
-                            </div>
-                            <p style={{ margin: 0, fontSize: 12.5, lineHeight: 1.5 }}>{m.content}</p>
-                          </div>
+                          <StructuredMemoryCard key={m.id} memory={m} />
                         ))}
                       </div>
                     ) : (
