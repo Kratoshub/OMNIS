@@ -1617,3 +1617,45 @@ def skip_onboarding(request: Request, payload: dict | None = None) -> dict:
     body = payload or {}
     user_id = str(body.get("user_id", "desktop-user"))
     return request.app.state.onboarding_service.skip(user_id)
+
+
+# ---------------------------------------------------------------------------
+# OMNIS V2.5 — Core Panic Button & Intelligence Stabilization System
+# ---------------------------------------------------------------------------
+@router.post("/stabilize/panic")
+def trigger_intelligence_panic(request: Request, payload: dict | None = None) -> dict:
+    body = payload or {}
+    user_id = str(body.get("user_id", "desktop-user"))
+    return request.app.state.stabilizer.trigger_panic(
+        user_id,
+        reason=str(body.get("reason") or "Manual stabilization requested"),
+        anomaly_type=str(body.get("anomaly_type") or "manual_panic"),
+        active_project_id=str(body.get("active_project_id")) if body.get("active_project_id") else None,
+        conversation_id=str(body.get("conversation_id")) if body.get("conversation_id") else None,
+        active_model=str(body.get("active_model") or "local"),
+        elapsed_ms=int(body.get("elapsed_ms") or 0),
+        previous_core_state=str(body.get("previous_core_state") or "AI_THINKING"),
+    )
+
+
+@router.post("/stabilize/recover")
+def recover_from_stabilization(request: Request, payload: dict | None = None) -> dict:
+    from fastapi import HTTPException
+
+    body = payload or {}
+    user_id = str(body.get("user_id", "desktop-user"))
+    action = str(body.get("action") or "resume")
+    snapshot_id = str(body.get("snapshot_id")) if body.get("snapshot_id") else None
+    try:
+        return request.app.state.stabilizer.recover(
+            user_id,
+            action=action,
+            snapshot_id=snapshot_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/stabilize/status")
+def get_stabilization_status(request: Request) -> dict:
+    return request.app.state.stabilizer.status()

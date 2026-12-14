@@ -43,6 +43,8 @@ function getCorePalette(state: CoreState, isLight: boolean) {
       return { core: 0x22c55e, glow: 0x38e8ff, gold: isLight ? 0x9c751e : 0xecd289 };
     case "AWAITING_APPROVAL":
       return { core: 0xf59e0b, glow: 0xecd289, gold: 0xf5b74f };
+    case "STABILIZING":
+      return { core: 0xd8b863, glow: 0xecd289, gold: 0xf7de93 };
     case "ERROR":
       return { core: 0xef4444, glow: 0xff8a96, gold: 0xb08b49 };
     case "MEMORY_RETRIEVAL":
@@ -698,7 +700,8 @@ export function OmnisCore({
         const secondaryBeat = Math.pow(0.5 + 0.5 * Math.sin(beatPhase - 0.62), 6.0);
         const heartbeat = primaryBeat * 0.058 + secondaryBeat * 0.032;
 
-        const targetEmissive = cur === "MEMORY_RETRIEVAL" ? 0.28 : cur === "AWAITING_APPROVAL" ? 0.18 : 0;
+        const targetEmissive =
+          cur === "MEMORY_RETRIEVAL" ? 0.28 : cur === "STABILIZING" ? 0.24 : cur === "AWAITING_APPROVAL" ? 0.18 : 0;
         smoothEmissiveBoost += (targetEmissive - smoothEmissiveBoost) * damp;
 
         plasmaUniforms.uTime.value = elapsed;

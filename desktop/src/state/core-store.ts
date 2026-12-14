@@ -9,6 +9,7 @@ export type CoreState =
   | "WORKFLOW_EXECUTION"
   | "SUCCESS"
   | "AWAITING_APPROVAL"
+  | "STABILIZING"
   | "ERROR";
 
 export type ThemeMode = "obsidian" | "alabaster";
@@ -100,6 +101,15 @@ export const CORE_STATE_META: Record<CoreState, CoreStateMeta> = {
     accent: "#f59e0b",
     ringSpeed: 1.05,
   },
+  STABILIZING: {
+    label: "Stabilizing",
+    colorName: "Calm Gold",
+    description: "Execution safely paused — state snapshotted and preserved.",
+    why: "Slow gold rotation means OMNIS froze active reasoning/workflows cleanly without losing your project or memory.",
+    guidance: "Choose Resume, Safe Resume, Terminate Workflow, or Reset Context in the Stabilization Panel.",
+    accent: "#ecd289",
+    ringSpeed: 0.55,
+  },
   ERROR: {
     label: "Attention Needed",
     colorName: "Crimson Red",
@@ -175,6 +185,28 @@ export interface RuntimeTelemetry {
   runningWorkflows: number;
 }
 
+export interface StabilizationReport {
+  snapshot_id: string;
+  triggered_at: string;
+  anomaly_type: string;
+  trigger_reason: string;
+  diagnosis: string;
+  previous_core_state: string;
+  elapsed_ms: number;
+  active_model: string;
+  conversation_id?: string | null;
+  active_project?: { id: string; name: string; root_path?: string } | null;
+  paused_workflows: Array<{ id: string; project_name: string; current_stage: string; progress_percent: number }>;
+  running_apps_count: number;
+  memory_nodes_preserved: number;
+  preserved: {
+    project_brain: boolean;
+    second_brain_memory: boolean;
+    google_workspace: boolean;
+    workspace_state: boolean;
+  };
+}
+
 interface CoreStoreState {
   coreState: CoreState;
   coreDetail: string;
@@ -187,6 +219,9 @@ interface CoreStoreState {
   projectBrainOpen: boolean;
   coreInspectorOpen: boolean;
   commandPaletteOpen: boolean;
+  stabilizationOpen: boolean;
+  stabilizationReport: StabilizationReport | null;
+  autoStabilizeEnabled: boolean;
   alwaysPlayIntro: boolean;
   awakeningPace: AwakeningPace;
   replayIntroNonce: number;
@@ -205,6 +240,9 @@ interface CoreStoreState {
   toggleProjectBrain: (open?: boolean) => void;
   toggleCoreInspector: (open?: boolean) => void;
   toggleCommandPalette: (open?: boolean) => void;
+  setStabilizationOpen: (open: boolean) => void;
+  setStabilizationReport: (report: StabilizationReport | null) => void;
+  setAutoStabilizeEnabled: (enabled: boolean) => void;
   setAlwaysPlayIntro: (enabled: boolean) => void;
   setAwakeningPace: (pace: AwakeningPace) => void;
   replayIntro: () => void;
@@ -238,6 +276,9 @@ export const useCoreStore = create<CoreStoreState>((set, get) => ({
   projectBrainOpen: false,
   coreInspectorOpen: false,
   commandPaletteOpen: false,
+  stabilizationOpen: false,
+  stabilizationReport: null,
+  autoStabilizeEnabled: readStorage("omnis.v2.auto_stabilize", "1") !== "0",
   alwaysPlayIntro: initialAlwaysIntro,
   awakeningPace: initialAwakeningPace,
   replayIntroNonce: 0,
@@ -406,4 +447,13 @@ export const useCoreStore = create<CoreStoreState>((set, get) => ({
   },
 
   setLatestActivity: (latestActivity) => set({ latestActivity }),
+
+  setStabilizationOpen: (stabilizationOpen) => set({ stabilizationOpen }),
+
+  setStabilizationReport: (stabilizationReport) => set({ stabilizationReport }),
+
+  setAutoStabilizeEnabled: (autoStabilizeEnabled) => {
+    writeStorage("omnis.v2.auto_stabilize", autoStabilizeEnabled ? "1" : "0");
+    set({ autoStabilizeEnabled });
+  },
 }));

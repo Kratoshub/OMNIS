@@ -10,6 +10,7 @@ import { CorePresenceHud } from "./CorePresenceHud";
 import { AmbientIntelligenceField } from "./AmbientIntelligenceField";
 import { ProjectBrainDrawer } from "./ProjectBrainDrawer";
 import { CommandPalette } from "./CommandPalette";
+import { StabilizationRecoveryModal, StabilizePanicButton } from "./StabilizationController";
 
 export function timeOfDayGreeting(date = new Date()): string {
   const hour = date.getHours();
@@ -410,6 +411,9 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
               ))}
             </div>
 
+            {/* Active-Only Obsidian/Gold Core Panic & Stabilization Trigger */}
+            <StabilizePanicButton />
+
             {/* Single Calm Unified Engine Status Pill (opens Core Inspector) */}
             <button
               type="button"
@@ -772,6 +776,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
         )}
 
         <CommandPalette />
+        <StabilizationRecoveryModal />
       </div>
     </LayoutGroup>
   );

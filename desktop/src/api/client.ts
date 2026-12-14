@@ -478,6 +478,17 @@ export interface ApiClient {
   startLiveApp?(projectId: string, restart?: boolean): Promise<Json>;
   stopLiveApp?(projectId: string): Promise<Json>;
   liveAppStatus?(projectId: string): Promise<Json>;
+  stabilizePanic?(payload?: {
+    reason?: string;
+    anomaly_type?: string;
+    active_project_id?: string | null;
+    conversation_id?: string | null;
+    active_model?: string;
+    elapsed_ms?: number;
+    previous_core_state?: string;
+  }): Promise<Json>;
+  stabilizeRecover?(action: "resume" | "safe_resume" | "terminate_workflow" | "reset_context", snapshotId?: string): Promise<Json>;
+  stabilizeStatus?(): Promise<Json>;
   startAutonomousWorkflow(objective: string, options?: { project_id?: string; project_name?: string; project_brief?: string; attachments?: ChatAttachment[]; run_async?: boolean }): Promise<Json>;
   getAutonomousWorkflow(workflowId: string): Promise<Json>;
   pauseAutonomousWorkflow(workflowId: string): Promise<Json>;
@@ -1051,6 +1062,16 @@ export const api: ApiClient = {
   liveAppStatus: (projectId) => get<Json>(
     `/system/projects/${encodeURIComponent(projectId)}/runner-status`,
   ),
+  stabilizePanic: (payload = {}) => post<Json>("/system/stabilize/panic", {
+    user_id: userId(),
+    ...payload,
+  }),
+  stabilizeRecover: (action, snapshotId) => post<Json>("/system/stabilize/recover", {
+    user_id: userId(),
+    action,
+    ...(snapshotId ? { snapshot_id: snapshotId } : {}),
+  }),
+  stabilizeStatus: () => get<Json>("/system/stabilize/status"),
   startAutonomousWorkflow: (objective, options = {}) => post<Json>("/system/workflows/start", {
     user_id: userId(), objective, ...options,
   }),

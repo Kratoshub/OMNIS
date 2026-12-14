@@ -542,9 +542,17 @@ async def lifespan(app: FastAPI):
         live_app_runner=app.state.live_app_runner,
     )
     from app.cognition.brain_router import BrainIntentRouter
+    from app.runtime.stabilizer import IntelligenceStabilizer
 
     app.state.brain_router = BrainIntentRouter(
         identity_service=app.state.identity_service,
+    )
+    app.state.stabilizer = IntelligenceStabilizer(
+        autonomous_engine=app.state.autonomous_engine,
+        project_service=app.state.project_service,
+        memory_service=app.state.memory_service,
+        live_app_runner=app.state.live_app_runner,
+        event_bus=app.state.event_bus,
     )
     integration_pipeline._brain_router = app.state.brain_router
     integration_pipeline._unified_orchestrator = app.state.unified_orchestrator
