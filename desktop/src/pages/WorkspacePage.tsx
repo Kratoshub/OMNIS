@@ -926,13 +926,13 @@ export function WorkspacePage() {
             )}
 
             {/* Contextual Command Surface (calm single trigger in Focus Mode, smoothly animated on toggle or '/') */}
-            <div className="omnis-chat-context-ribbon" data-testid="chat-intelligence-ribbon" aria-label="Command modes">
+            <div className="omnis-chat-context-ribbon" data-testid="chat-intelligence-ribbon" aria-label="Command modes" style={{ flexWrap: "nowrap", minHeight: 30 }}>
               {isFocusMode && (
                 <motion.button
                   type="button"
-                  layout
                   whileTap={{ scale: 0.96 }}
                   className="omnis-ctx-chip omnis-cmd-chip"
+                  style={{ flexShrink: 0 }}
                   onClick={() => setShowCommandChips((v) => !v)}
                 >
                   <WorkflowStudioIcon size={12} />
@@ -943,29 +943,32 @@ export function WorkspacePage() {
                 {(showCommandChips || input.startsWith("/")) && (
                   <motion.div
                     key="command-modes-tray"
-                    initial={{ opacity: 0, width: 0, x: -8 }}
-                    animate={{ opacity: 1, width: "auto", x: 0 }}
-                    exit={{ opacity: 0, width: 0, x: -8 }}
+                    initial={{ opacity: 0, maxWidth: 0, x: -6 }}
+                    animate={{ opacity: 1, maxWidth: 520, x: 0 }}
+                    exit={{ opacity: 0, maxWidth: 0, x: -6 }}
                     transition={{ duration: 0.24, ease: spatialEase }}
                     style={{
                       display: "inline-flex",
                       alignItems: "center",
                       gap: 6,
-                      flexWrap: "wrap",
+                      flexWrap: "nowrap",
+                      whiteSpace: "nowrap",
                       overflow: "hidden",
+                      flexShrink: 0,
                     }}
                   >
                     {COMMAND_MODES.map((cmd, idx) => (
                       <motion.button
                         key={cmd.id}
                         type="button"
-                        initial={{ opacity: 0, scale: 0.9, x: -6 }}
+                        initial={{ opacity: 0, scale: 0.92, x: -6 }}
                         animate={{ opacity: 1, scale: 1, x: 0 }}
-                        exit={{ opacity: 0, scale: 0.9, x: -6 }}
-                        transition={{ duration: 0.2, delay: idx * 0.028, ease: spatialEase }}
+                        exit={{ opacity: 0, scale: 0.92, x: -6 }}
+                        transition={{ duration: 0.18, delay: idx * 0.025, ease: spatialEase }}
                         whileHover={{ y: -1 }}
                         whileTap={{ scale: 0.96 }}
                         className="omnis-ctx-chip omnis-cmd-chip"
+                        style={{ flexShrink: 0, whiteSpace: "nowrap" }}
                         title={cmd.hint}
                         onClick={() => {
                           handleApplyCommandMode(cmd.prefix, cmd.id);
@@ -980,7 +983,7 @@ export function WorkspacePage() {
                 )}
               </AnimatePresence>
               {selectedFiles.length > 0 && (
-                <span className="omnis-ctx-chip">
+                <span className="omnis-ctx-chip" style={{ flexShrink: 0 }}>
                   📎 <strong>{selectedFiles.length}</strong> file(s)
                 </span>
               )}
