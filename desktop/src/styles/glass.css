@@ -1727,7 +1727,7 @@ html[data-theme="alabaster"] .omnis-home-mode-line {
 
 .omnis-chat-main {
   flex: 1;
-  min-width: 0;
+  min-width: 340px;
   display: flex;
   flex-direction: column;
   overflow: hidden;

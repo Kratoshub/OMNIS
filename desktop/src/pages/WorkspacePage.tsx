@@ -7,6 +7,7 @@ import { ProjectConstellation } from "../components/ProjectConstellation";
 import { IntelligenceReport } from "../components/IntelligenceReport";
 import { useAppStore } from "../state/app-store";
 import { useCoreStore } from "../state/core-store";
+import { extractLabelList } from "../utils/format";
 
 type IntelTab = "project" | "memory" | "google";
 
@@ -127,17 +128,20 @@ export function WorkspacePage() {
   const triggerKeystrokePulse = useCoreStore((s) => s.triggerKeystrokePulse);
   const setCoreState = useCoreStore((s) => s.setCoreState);
   const toggleProjectBrain = useCoreStore((s) => s.toggleProjectBrain);
+  const projectBrainOpen = useCoreStore((s) => s.projectBrainOpen);
   const telemetry = useCoreStore((s) => s.telemetry);
   const workspaceMode = useCoreStore((s) => s.workspaceMode);
 
-  const [showThreads, setShowThreads] = useState(() => workspaceMode !== "focus");
-  const [showIntelRail, setShowIntelRail] = useState(() => workspaceMode !== "focus");
+  const [showThreads, setShowThreads] = useState(() => workspaceMode !== "focus" && !projectBrainOpen);
+  const [showIntelRail, setShowIntelRail] = useState(
+    () => workspaceMode === "builder" || (workspaceMode !== "focus" && !projectBrainOpen),
+  );
   const [intelTab, setIntelTab] = useState<IntelTab>("project");
 
   useEffect(() => {
-    setShowThreads(workspaceMode !== "focus");
-    setShowIntelRail(workspaceMode !== "focus");
-  }, [workspaceMode]);
+    setShowThreads(workspaceMode !== "focus" && !projectBrainOpen);
+    setShowIntelRail(workspaceMode === "builder" || (workspaceMode !== "focus" && !projectBrainOpen));
+  }, [workspaceMode, projectBrainOpen]);
 
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? projects[0] ?? null;
   const openTasks = useMemo(
@@ -426,14 +430,16 @@ export function WorkspacePage() {
     && /\b(build|create|generate|make|develop)\b/i.test(input)
     && /\b(app|application|platform|crm|dashboard|portal|store|website|saas|system|game)\b/i.test(input);
 
-  const archStack = Array.isArray((builderArch as Record<string, unknown> | null)?.frameworks)
-    ? ((builderArch as Record<string, unknown>).frameworks as string[])
-    : Array.isArray((builderArch as Record<string, unknown> | null)?.languages)
-      ? ((builderArch as Record<string, unknown>).languages as string[])
-      : [];
-  const archDeps = Array.isArray((builderArch as Record<string, unknown> | null)?.dependencies)
-    ? ((builderArch as Record<string, unknown>).dependencies as string[])
-    : [];
+  const activeProjRec = (activeProject ?? null) as Record<string, unknown> | null;
+  const archStack = extractLabelList(
+    (builderArch as Record<string, unknown> | null)?.frameworks,
+    (builderArch as Record<string, unknown> | null)?.languages,
+    activeProjRec?.frameworks,
+    activeProjRec?.languages,
+  );
+  const archDeps = extractLabelList(
+    (builderArch as Record<string, unknown> | null)?.dependencies,
+  );
   const graphNodesCount = Array.isArray((builderGraph as Record<string, unknown> | null)?.nodes)
     ? ((builderGraph as Record<string, unknown>).nodes as unknown[]).length
     : 0;
@@ -541,7 +547,11 @@ export function WorkspacePage() {
                 type="button"
                 className={`btn-glass ${showIntelRail ? "btn-gold" : ""}`}
                 style={{ fontSize: 12 }}
-                onClick={() => setShowIntelRail((v) => !v)}
+                onClick={() => {
+                  const next = !showIntelRail;
+                  if (next && projectBrainOpen) toggleProjectBrain(false);
+                  setShowIntelRail(next);
+                }}
                 aria-pressed={showIntelRail}
                 data-testid="toggle-intelligence-rail"
               >

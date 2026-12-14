@@ -4,6 +4,7 @@ import { api, getApiBaseUrl, type Json, type RepairHistory } from "../api/client
 import { ProjectConstellation } from "../components/ProjectConstellation";
 import { useAppStore } from "../state/app-store";
 import { useCoreStore } from "../state/core-store";
+import { extractLabelList } from "../utils/format";
 
 type BrainLens = "overview" | "architecture" | "graph" | "memory" | "risks";
 
@@ -170,10 +171,11 @@ export function ProjectsPage() {
   const filteredNodes = rawNodes
     .filter((n) => !graphFilter.trim() || String(n.label ?? n.path ?? n.name ?? "").toLowerCase().includes(graphFilter.toLowerCase()))
     .slice(0, 24);
-  const langs = Array.isArray(arch?.languages) ? arch.languages.map(String) : [];
-  const frameworks = Array.isArray(arch?.frameworks) ? arch.frameworks.map(String) : [];
-  const entryPoints = Array.isArray(arch?.entry_points) ? arch.entry_points.map(String) : [];
-  const deps = Array.isArray(arch?.dependencies) ? arch.dependencies.map(String).slice(0, 24) : [];
+  const activeProjRec = (activeProject ?? null) as Record<string, unknown> | null;
+  const langs = extractLabelList(arch?.languages, activeProjRec?.languages);
+  const frameworks = extractLabelList(arch?.frameworks, activeProjRec?.frameworks);
+  const entryPoints = extractLabelList(arch?.entry_points);
+  const deps = extractLabelList(arch?.dependencies).slice(0, 24);
   const running = Boolean(liveStatus?.running);
   const summaryText = String(summary?.summary ?? summary?.overview ?? "");
 

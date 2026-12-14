@@ -5,6 +5,7 @@ import { api, type Json } from "../api/client";
 import { drawerSlideVariants } from "../motion";
 import { useAppStore } from "../state/app-store";
 import { useCoreStore } from "../state/core-store";
+import { extractLabelList } from "../utils/format";
 
 export function ProjectBrainDrawer() {
   const open = useCoreStore((s) => s.projectBrainOpen);
@@ -110,10 +111,11 @@ export function ProjectBrainDrawer() {
     }
   };
 
-  const languages = Array.isArray(arch?.languages) ? arch.languages.map(String) : [];
-  const frameworks = Array.isArray(arch?.frameworks) ? arch.frameworks.map(String) : [];
-  const dependencies = Array.isArray(arch?.dependencies) ? arch.dependencies.map(String).slice(0, 12) : [];
-  const entryPoints = Array.isArray(arch?.entry_points) ? arch.entry_points.map(String).slice(0, 4) : [];
+  const activeProjRec = (activeProject ?? null) as Record<string, unknown> | null;
+  const languages = extractLabelList(arch?.languages, activeProjRec?.languages);
+  const frameworks = extractLabelList(arch?.frameworks, activeProjRec?.frameworks);
+  const dependencies = extractLabelList(arch?.dependencies).slice(0, 12);
+  const entryPoints = extractLabelList(arch?.entry_points).slice(0, 4);
   const openTasks = tasks.filter((t) => String(t.status ?? "") !== "completed").slice(0, 5);
   const meaningfulMemories = memories.filter((m) => {
     const text = (m.content ?? "").trim();

@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import type { Json } from "../api/client";
+import { extractLabelList } from "../utils/format";
 
 export interface ConstellationNode {
   id: string;
@@ -47,9 +48,9 @@ export function ProjectConstellation({
       });
     }
 
-    const langs = Array.isArray(architecture?.languages) ? architecture.languages.map(String) : [];
-    const fws = Array.isArray(architecture?.frameworks) ? architecture.frameworks.map(String) : [];
-    const deps = Array.isArray(architecture?.dependencies) ? architecture.dependencies.map(String) : [];
+    const langs = extractLabelList(architecture?.languages);
+    const fws = extractLabelList(architecture?.frameworks);
+    const deps = extractLabelList(architecture?.dependencies);
 
     for (const fw of [...fws, ...langs]) {
       pushNode({
