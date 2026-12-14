@@ -628,11 +628,21 @@ export function OmnisCore({
 
       let lastTime = 0;
       let elapsed = 0;
+      let beatPhase = 0;
+      let sweepPhase = 0;
+      let labyrinthPhase = 0;
+      let ripplePhase = 0;
       let lastPulse = pulseRef.current;
       let lastKeystrokeSeq = getLiveKeystrokeSeq();
       let targetPulse = 0;
       let smoothPulse = 0;
       let smoothSpeed = CORE_STATE_META[stateRef.current].ringSpeed;
+      let smoothBeatFreq = 1.55;
+      let smoothSweepSpeed = 0.52;
+      let smoothLabSpeed = 0.55;
+      let smoothLabAmp = 0.018;
+      let smoothEmissiveBoost = 0;
+      let smoothRippleFade = 0;
 
       // Pre-allocated scratch colors so the 60fps render loop performs zero GC allocations
       const tmpCoreColor = new THREE.Color();
@@ -648,88 +658,100 @@ export function OmnisCore({
         rafId = window.requestAnimationFrame(animate);
         if (document.hidden) return;
 
+        // Run smoothly at native 60fps across ALL 9 states (never throttle reasoning/loading to 20fps!)
+        if (lastTime > 0 && now - lastTime < 14) return;
+        const dt = lastTime > 0 ? Math.min((now - lastTime) / 1000, 0.05) : 0.016;
+        lastTime = now;
+        elapsed += dt;
+
         const cur = stateRef.current;
         const heavyLoad =
           cur === "AI_THINKING" || cur === "STREAMING_RESPONSE" || cur === "WORKFLOW_EXECUTION";
-        const minInterval = heavyLoad ? 50 : 16;
-        if (now - lastTime < minInterval) return;
-
-        const dt = Math.min((now - lastTime) / 1000, 0.064) || 0.016;
-        lastTime = now;
-        elapsed += dt;
+        const damp = Math.min(1, dt * 6.5);
 
         // Smoothly absorb discrete state pulses & live 60fps keystrokes without sudden jumps or flicker
         if (pulseRef.current !== lastPulse) {
           lastPulse = pulseRef.current;
-          targetPulse = Math.min(0.32, targetPulse + 0.16);
+          targetPulse = Math.min(0.28, targetPulse + 0.14);
         }
         const liveKeySeq = getLiveKeystrokeSeq();
         if (liveKeySeq !== lastKeystrokeSeq) {
           lastKeystrokeSeq = liveKeySeq;
-          targetPulse = Math.min(0.28, targetPulse + 0.09);
+          targetPulse = Math.min(0.26, targetPulse + 0.08);
         }
         targetPulse = Math.max(0, targetPulse - dt * 1.15);
         smoothPulse += (targetPulse - smoothPulse) * Math.min(1, dt * 8.5);
 
         const targetSpeed = CORE_STATE_META[cur].ringSpeed;
-        smoothSpeed += (targetSpeed - smoothSpeed) * Math.min(1, dt * 5.0);
+        smoothSpeed += (targetSpeed - smoothSpeed) * Math.min(1, dt * 4.5);
         const speed = smoothSpeed;
         const pal = getCorePalette(cur, themeRef.current === "alabaster");
         tmpCoreColor.set(pal.core);
         tmpGlowColor.set(pal.glow);
         tmpGoldColor.set(pal.gold);
 
-        // Organic dual-beat Living Heartbeat pulse (calm lub-dub cadence in Idle, heightened in cognition)
-        const beatFreq = cur === "IDLE" ? 1.55 : Math.min(3.4, 1.55 * speed);
-        const primaryBeat = Math.pow(0.5 + 0.5 * Math.sin(elapsed * beatFreq), 3.0);
-        const secondaryBeat = Math.pow(0.5 + 0.5 * Math.sin(elapsed * beatFreq - 0.62), 6.0);
-        const heartbeat = primaryBeat * 0.062 + secondaryBeat * 0.036;
+        // Monotonically integrated heartbeat phase — 100% flicker-free across every colour transition!
+        const targetBeatFreq = cur === "IDLE" ? 1.55 : Math.min(3.2, 1.55 * speed);
+        smoothBeatFreq += (targetBeatFreq - smoothBeatFreq) * damp;
+        beatPhase += dt * smoothBeatFreq;
+        const primaryBeat = Math.pow(0.5 + 0.5 * Math.sin(beatPhase), 3.0);
+        const secondaryBeat = Math.pow(0.5 + 0.5 * Math.sin(beatPhase - 0.62), 6.0);
+        const heartbeat = primaryBeat * 0.058 + secondaryBeat * 0.032;
+
+        const targetEmissive = cur === "MEMORY_RETRIEVAL" ? 0.28 : cur === "AWAITING_APPROVAL" ? 0.18 : 0;
+        smoothEmissiveBoost += (targetEmissive - smoothEmissiveBoost) * damp;
 
         plasmaUniforms.uTime.value = elapsed;
-        plasmaUniforms.uEnergy.value = speed + heartbeat * 4.5 + smoothPulse * 1.5;
-        plasmaUniforms.uCoreColor.value.lerp(tmpCoreColor, 0.08);
-        plasmaUniforms.uGlowColor.value.lerp(tmpGlowColor, 0.08);
-        goldMat.color.lerp(tmpGoldColor, 0.08);
-        goldMat.emissiveIntensity = 0.54 + heartbeat * 1.9 + smoothPulse * 0.45 + (cur === "MEMORY_RETRIEVAL" ? 0.28 : 0);
-        coreLight.color.lerp(tmpCoreColor, 0.08);
-        coreLight.intensity = 3.4 + heartbeat * 10.0 + smoothPulse * 1.8;
-        haloUniforms.uGlowColor.value.lerp(tmpCoreColor, 0.08);
-        haloUniforms.uPulse.value = 0.38 + heartbeat * 4.8 + smoothPulse * 1.1;
+        plasmaUniforms.uEnergy.value = speed + heartbeat * 4.2 + smoothPulse * 1.4;
+        plasmaUniforms.uCoreColor.value.lerp(tmpCoreColor, damp);
+        plasmaUniforms.uGlowColor.value.lerp(tmpGlowColor, damp);
+        goldMat.color.lerp(tmpGoldColor, damp);
+        goldMat.emissiveIntensity = 0.54 + heartbeat * 1.8 + smoothPulse * 0.4 + smoothEmissiveBoost;
+        coreLight.color.lerp(tmpCoreColor, damp);
+        coreLight.intensity = 3.4 + heartbeat * 9.5 + smoothPulse * 1.6;
+        haloUniforms.uGlowColor.value.lerp(tmpCoreColor, damp);
+        haloUniforms.uPulse.value = 0.38 + heartbeat * 4.4 + smoothPulse * 1.05;
 
-        const sweepSpeed = heavyLoad || cur === "MEMORY_RETRIEVAL" ? 2.1 : 0.52;
-        sweepLight.position.x = Math.cos(elapsed * sweepSpeed) * 3.5;
-        sweepLight.position.y = Math.sin(elapsed * sweepSpeed) * 3.5;
+        const targetSweepSpeed = heavyLoad || cur === "MEMORY_RETRIEVAL" ? 1.95 : 0.52;
+        smoothSweepSpeed += (targetSweepSpeed - smoothSweepSpeed) * damp;
+        sweepPhase += dt * smoothSweepSpeed;
+        sweepLight.position.x = Math.cos(sweepPhase) * 3.5;
+        sweepLight.position.y = Math.sin(sweepPhase) * 3.5;
 
-        const breathe = 1 + heartbeat + smoothPulse * 0.16;
+        const breathe = 1 + heartbeat + smoothPulse * 0.14;
         coreMesh.scale.setScalar(breathe);
-        coreMesh.rotation.y += dt * (0.42 + heartbeat * 1.8) * speed;
+        coreMesh.rotation.y += dt * (0.42 + heartbeat * 1.6) * speed;
         coreMesh.position.x += (targetTiltY * 0.14 - coreMesh.position.x) * 0.08;
         coreMesh.position.y += (-targetTiltX * 0.14 - coreMesh.position.y) * 0.08;
-        haloMesh.scale.setScalar(1 + heartbeat * 2.1 + smoothPulse * 0.2);
+        haloMesh.scale.setScalar(1 + heartbeat * 2.0 + smoothPulse * 0.18);
 
-        // Keep gold labyrinth iconic with living depth parallax & gentle harmonic swing during thinking
-        labyrinthGroup.position.z = 0.09 + Math.sin(elapsed * 1.35) * 0.045;
-        labyrinthGroup.rotation.z = heavyLoad
-          ? Math.sin(elapsed * 1.6) * 0.085
-          : Math.sin(elapsed * 0.55) * 0.018;
+        // Smoothly integrated labyrinth harmonic sway (zero phase jump when entering/leaving AI_THINKING)
+        const targetLabSpeed = heavyLoad ? 1.45 : 0.55;
+        const targetLabAmp = heavyLoad ? 0.068 : 0.018;
+        smoothLabSpeed += (targetLabSpeed - smoothLabSpeed) * damp;
+        smoothLabAmp += (targetLabAmp - smoothLabAmp) * damp;
+        labyrinthPhase += dt * smoothLabSpeed;
+        labyrinthGroup.position.z = 0.09 + Math.sin(elapsed * 1.25) * 0.04;
+        labyrinthGroup.rotation.z = Math.sin(labyrinthPhase) * smoothLabAmp;
         celestialGroup.rotation.z -= dt * 0.14 * speed;
 
-        // Nano-Banana Kinetic Thinking Energy Arc (ONLY visible during active thinking/streaming/building!)
-        const energyActive = heavyLoad;
-        const targetEnergyOpacity = energyActive ? 0.82 : cur === "MEMORY_RETRIEVAL" ? 0.55 : 0;
-        energyArcMat.opacity += (targetEnergyOpacity - energyArcMat.opacity) * 0.14;
+        // Smooth Kinetic Energy Arc during Thinking / Streaming / Building / Memory Recall
+        const targetEnergyOpacity = heavyLoad ? 0.8 : cur === "MEMORY_RETRIEVAL" ? 0.55 : 0;
+        energyArcMat.opacity += (targetEnergyOpacity - energyArcMat.opacity) * damp;
         tmpEnergyColor.setHex(cur === "MEMORY_RETRIEVAL" ? 0xf5d67b : 0x62f0ff);
-        energyArcMat.color.lerp(tmpEnergyColor, 0.1);
-        energyArcMesh.rotation.z -= dt * (heavyLoad ? 3.2 : 1.15);
+        energyArcMat.color.lerp(tmpEnergyColor, damp);
+        energyArcMesh.rotation.z -= dt * (heavyLoad ? 2.6 : 1.1);
 
-        const rippleActive = energyActive || cur === "SUCCESS";
-        if (rippleActive) {
-          const waveCycle = (elapsed * (heavyLoad ? 0.95 : 0.6)) % 1;
-          rippleMesh.scale.setScalar(0.85 + waveCycle * 1.25);
-          rippleMat.color.lerp(tmpCoreColor, 0.12);
-          rippleMat.opacity = Math.sin(waveCycle * Math.PI) * (cur === "SUCCESS" ? 0.55 : 0.36);
+        // Smooth envelope-faded ripple wave (zero abrupt opacity snap)
+        const rippleActive = heavyLoad || cur === "SUCCESS";
+        smoothRippleFade += ((rippleActive ? 1 : 0) - smoothRippleFade) * damp;
+        if (smoothRippleFade > 0.01) {
+          ripplePhase = (ripplePhase + dt * (heavyLoad ? 0.85 : 0.55)) % 1;
+          rippleMesh.scale.setScalar(0.86 + ripplePhase * 1.2);
+          rippleMat.color.lerp(tmpCoreColor, damp);
+          rippleMat.opacity = Math.sin(ripplePhase * Math.PI) * (cur === "SUCCESS" ? 0.52 : 0.32) * smoothRippleFade;
         } else {
-          rippleMat.opacity += (0 - rippleMat.opacity) * 0.12;
+          rippleMat.opacity = 0;
         }
 
         // Live 3D Workflow Execution Progress Ring

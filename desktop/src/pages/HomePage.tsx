@@ -53,18 +53,39 @@ export function HomePage() {
   const [pulseIndex, setPulseIndex] = useState(0);
   const [miniCardTab, setMiniCardTab] = useState<"brain" | "google">("brain");
   const [googleSnap, setGoogleSnap] = useState<Record<string, unknown> | null>(null);
+  const [gwsSyncingHome, setGwsSyncingHome] = useState(false);
+
+  const refreshGoogleSnap = async (activeRef?: { current: boolean }) => {
+    try {
+      const d = await api.googleDashboard?.();
+      if ((!activeRef || activeRef.current) && d && typeof d === "object") {
+        setGoogleSnap(d);
+      }
+    } catch {
+      // ignore when offline
+    }
+  };
 
   useEffect(() => {
-    let active = true;
-    void api.googleDashboard?.()
-      .then((d) => {
-        if (active && d && typeof d === "object") setGoogleSnap(d);
-      })
-      .catch(() => undefined);
+    const activeRef = { current: true };
+    void refreshGoogleSnap(activeRef);
     return () => {
-      active = false;
+      activeRef.current = false;
     };
   }, []);
+
+  const handleQuickHomeSync = async () => {
+    if (gwsSyncingHome) return;
+    setGwsSyncingHome(true);
+    try {
+      await api.syncGoogleSuite?.();
+      await refreshGoogleSnap();
+    } catch {
+      // keep existing snap
+    } finally {
+      setGwsSyncingHome(false);
+    }
+  };
 
   const projects = useAppStore((s) => s.projects);
   const activeProjectId = useAppStore((s) => s.activeProjectId);
@@ -78,16 +99,48 @@ export function HomePage() {
   const gwsHealth = (googleSnap?.workspace_health ?? {}) as Record<string, unknown>;
   const gwsSignedIn = Boolean(gwsStatus.signed_in);
   const gwsEmail = String(gwsStatus.account_email ?? "");
-  const gwsUnread = Number(gwsBriefing.unread_emails_count ?? 0);
+
+  // Exact 1-to-1 live counts directly from synced Workspace arrays (matches /google identically)
+  const gwsEmailList = (Array.isArray(googleSnap?.email_intelligence)
+    ? googleSnap.email_intelligence
+    : Array.isArray(googleSnap?.gmail)
+      ? googleSnap.gmail
+      : []) as Record<string, unknown>[];
+  const gwsDocList = (Array.isArray(googleSnap?.document_intelligence)
+    ? googleSnap.document_intelligence
+    : []) as Record<string, unknown>[];
+  const gwsCalList = (Array.isArray(googleSnap?.calendar) ? googleSnap.calendar : []) as Record<string, unknown>[];
+
+  const gwsTotalEmails = gwsEmailList.length;
+  const gwsUnread = gwsEmailList.length > 0
+    ? gwsEmailList.filter((e) => Boolean(e.unread || e.status === "unread" || e.status === "action_required")).length
+    : Number(gwsBriefing.unread_emails_count ?? 0);
   const gwsPriority = Number(gwsBriefing.high_priority_emails_count ?? 0);
-  const gwsMeetings = Number(gwsBriefing.upcoming_meetings_count ?? 0);
-  const gwsDocs = Number(gwsBriefing.recent_documents_count ?? 0);
-  const gwsForms = Number(gwsBriefing.active_forms_count ?? 0);
+  const gwsMeetings = gwsCalList.length || Number(gwsBriefing.upcoming_meetings_count ?? 0);
+
+  const gwsRealDocs = gwsDocList.length > 0
+    ? gwsDocList.filter((d) => String(d.kind ?? "") === "Google Doc").length
+    : Number(gwsBriefing.google_docs_count ?? 0);
+  const gwsSheets = gwsDocList.length > 0
+    ? gwsDocList.filter((d) => String(d.kind ?? "") === "Google Sheet").length
+    : Array.isArray(googleSnap?.sheets) ? googleSnap.sheets.length : 0;
+  const gwsForms = gwsDocList.length > 0
+    ? gwsDocList.filter((d) => String(d.kind ?? "") === "Google Form").length
+    : Array.isArray(googleSnap?.forms) ? googleSnap.forms.length : Number(gwsBriefing.active_forms_count ?? 0);
+  const gwsTotalFiles = gwsDocList.length || Number(gwsBriefing.recent_documents_count ?? 0);
+  const gwsDocs = gwsRealDocs || gwsTotalFiles;
+
   const gwsHealthScore = Number(gwsHealth.overall_score ?? gwsBriefing.workspace_health_score ?? 0);
   const gwsWaiting = Number(gwsBriefing.workflows_waiting_approval ?? approvals.length);
-  const gwsLastSync = gwsStatus.last_synced_at
-    ? String(gwsStatus.last_synced_at).replace("T", " ").slice(0, 16)
-    : "Not synced";
+  const gwsLastSync = (() => {
+    const raw = gwsStatus.last_synced_at ? String(gwsStatus.last_synced_at) : "";
+    if (!raw) return "Not synced";
+    const dt = new Date(raw);
+    if (!Number.isNaN(dt.getTime())) {
+      return dt.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    }
+    return raw.replace("T", " ").slice(0, 16);
+  })();
 
   const telemetry = useCoreStore((s) => s.telemetry);
   const latestActivity = useCoreStore((s) => s.latestActivity);
@@ -392,15 +445,29 @@ export function HomePage() {
           >
             <div className="omnis-home-brain-mini-head">
               <span style={{ color: "var(--gold-bright)", whiteSpace: "nowrap" }}>✦ WORKSPACE</span>
-              <button
-                type="button"
-                className="omnis-topbar-action-btn"
-                style={{ padding: "2px 6px", whiteSpace: "nowrap" }}
-                onClick={() => navigate("/google")}
-                title="Open Google Workspace Intelligence Center"
-              >
-                Open ↗
-              </button>
+              <div style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                {gwsSignedIn && (
+                  <button
+                    type="button"
+                    className="omnis-topbar-action-btn"
+                    style={{ padding: "2px 6px", whiteSpace: "nowrap" }}
+                    disabled={gwsSyncingHome}
+                    onClick={() => void handleQuickHomeSync()}
+                    title="Sync Google Workspace now"
+                  >
+                    {gwsSyncingHome ? "…" : "↻"}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="omnis-topbar-action-btn"
+                  style={{ padding: "2px 6px", whiteSpace: "nowrap" }}
+                  onClick={() => navigate("/google")}
+                  title="Open Google Workspace Intelligence Center"
+                >
+                  Open ↗
+                </button>
+              </div>
             </div>
             <div className="omnis-brain-mini-kv">
               <div>
@@ -412,13 +479,13 @@ export function HomePage() {
               {gwsSignedIn ? (
                 <>
                   <div>
-                    Unread Mail: <strong style={{ color: gwsPriority > 0 ? "var(--amber)" : "var(--cyan)" }}>{gwsUnread} ({gwsPriority} priority)</strong>
+                    Inbox: <strong style={{ color: "var(--cyan)" }}>{gwsTotalEmails} synced · {gwsUnread} unread</strong>
                   </div>
                   <div>
                     Meetings: <strong>{gwsMeetings} upcoming</strong>
                   </div>
                   <div>
-                    Docs &amp; Forms: <strong>{gwsDocs} docs · {gwsForms} forms</strong>
+                    Files: <strong>{gwsTotalFiles} ({gwsRealDocs} docs · {gwsSheets} sheets · {gwsForms} forms)</strong>
                   </div>
                   <div>
                     Health: <strong style={{ color: "var(--gold-bright)" }}>{gwsHealthScore}%</strong>

@@ -3043,7 +3043,18 @@ class GoogleWorkspaceIntelligenceService:
             "unread_count": 0, "high_priority_count": 0, "commitments": [],
         }
         drive_items = self._database.list_google_items(user_id, "drive") if (online and signed_in) else []
+        sheets_items = self._database.list_google_items(user_id, "sheets") if (online and signed_in) else []
         forms_items = self._database.list_google_items(user_id, "forms") if (online and signed_in) else []
+        google_docs_count = sum(
+            1 for d in drive_items
+            if "document" in str((d.get("metadata") or {}).get("mime_type") or "").lower()
+            or str((d.get("metadata") or {}).get("kind") or "") == "Google Doc"
+        )
+        forms_from_drive = sum(
+            1 for d in drive_items
+            if "vnd.google-apps.form" in str((d.get("metadata") or {}).get("mime_type") or "").lower()
+            or str((d.get("metadata") or {}).get("kind") or "") == "Google Form"
+        )
         tasks_items = [
             t for t in (self._database.list_google_items(user_id, "tasks") if (online and signed_in) else [])
             if t.get("status") != "completed"
@@ -3065,7 +3076,9 @@ class GoogleWorkspaceIntelligenceService:
             "unread_emails_count": gmail_insights.get("unread_count", 0),
             "high_priority_emails_count": gmail_insights.get("high_priority_count", 0),
             "recent_documents_count": len(drive_items),
-            "active_forms_count": len(forms_items),
+            "google_docs_count": google_docs_count,
+            "sheets_count": len(sheets_items),
+            "active_forms_count": max(len(forms_items), forms_from_drive),
             "open_google_tasks_count": len(tasks_items),
             "workflows_waiting_approval": len(pending_approvals) + len(google_pending),
             "last_synced_at": cfg.get("last_synced_at"),
