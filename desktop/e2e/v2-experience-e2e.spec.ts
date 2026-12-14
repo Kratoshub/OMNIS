@@ -227,27 +227,36 @@ test.describe("OMNIS v2 Living Intelligence OS — Every-Page & Every-Button E2E
     await page.waitForTimeout(300);
     await page.screenshot({ path: join(SHOTS_DIR, "16-google-security-revoke.png") });
 
-    // 11. ACTIVITY & APPROVALS: Click all 4 tabs
+    // 10b. WORLD AWARENESS (Promoted to Left Main Navigation Rail!)
+    await page.getByRole("link", { name: "World", exact: true }).click();
+    await expect(page.getByTestId("world-awareness-page")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "World Awareness" })).toBeVisible();
+
+    // 11. ACTIVITY, APPROVALS & OMNIS ANALYTIC INTELLIGENCE (CP-5)
     await page.getByRole("link", { name: "Activity", exact: true }).click();
     await expect(page.getByRole("heading", { name: /Activity & Approvals/i })).toBeVisible();
+    await page.getByRole("button", { name: /Analytic Intelligence/i }).click();
+    await expect(page.getByTestId("omnis-analytic-intelligence")).toBeVisible();
+    await expect(page.getByTestId("export-analytics-pdf-btn")).toBeVisible();
     await page.getByRole("button", { name: /Approvals \(/i }).click();
     await page.getByRole("button", { name: /Tasks \(/i }).click();
     await page.getByRole("button", { name: /Terminal Runs \(/i }).click();
     await page.getByRole("button", { name: /Activity Feed \(/i }).click();
 
-    // 12. SETTINGS: Click all 6 tabs, test Lite 2D, Awakening Preview, Intro Replay & Sleep Preview
+    // 12. SETTINGS: Audit Profile (Delete OMNIS Data), Workspace & Voice (OS Alerts + Signature Voice), Firewall & Trust, Lite 2D & Previews
     await page.getByRole("link", { name: "Settings", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
-    for (const tabName of [
-      "Workspace & Voice",
-      "Google Suite Sign-In",
-      "Plugins & Automation",
-      "World Awareness",
-      "Privacy & Trust",
-      "Appearance & Core",
-    ]) {
-      await page.getByRole("tab", { name: tabName }).click();
-    }
+    await page.getByRole("tab", { name: "Profile" }).click();
+    await expect(page.getByTestId("settings-profile-section")).toBeVisible();
+    await expect(page.getByTestId("delete-omnis-data-card")).toBeVisible();
+    await page.getByRole("tab", { name: "Workspace & Voice" }).click();
+    await expect(page.getByTestId("os-notifications-settings")).toBeVisible();
+    await expect(page.getByTestId("signature-voice-settings")).toBeVisible();
+    await page.getByRole("tab", { name: "Google Suite Sign-In" }).click();
+    await page.getByRole("tab", { name: "Plugins & Automation" }).click();
+    await page.getByRole("tab", { name: "Firewall & Trust" }).click();
+    await expect(page.getByTestId("omnis-security-firewall-panel")).toBeVisible();
+    await page.getByRole("tab", { name: "Appearance & Core" }).click();
 
     // Lite 2D removes WebGL canvas & Ambient Field cleanly
     const qualitySelect = page.getByLabel("Living Core graphics quality");

@@ -549,7 +549,11 @@ async def lifespan(app: FastAPI):
     from app.runtime.omniroute_engine import OmniRouteEngine
     from app.runtime.stabilizer import IntelligenceStabilizer
     from app.runtime.voice_engine import SignatureVoiceEngine
+    from app.security.firewall import OmnisSecurityFirewall
 
+    app.state.security_firewall = OmnisSecurityFirewall(
+        audit_log_path=Path(settings.database_path).parent / "security_audit.jsonl",
+    )
     app.state.brain_router = BrainIntentRouter(
         identity_service=app.state.identity_service,
     )
@@ -656,6 +660,9 @@ class APITokenASGIMiddleware:
 
 
 def _authentication_middleware(app: FastAPI) -> None:
+    from app.security.firewall import LocalhostOriginFirewallASGIMiddleware
+
+    app.add_middleware(LocalhostOriginFirewallASGIMiddleware)
     app.add_middleware(APITokenASGIMiddleware)
 
 

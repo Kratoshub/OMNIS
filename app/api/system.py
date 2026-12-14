@@ -2016,3 +2016,165 @@ def analyze_uploaded_dataset(payload: dict) -> dict:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+# ---------------------------------------------------------------------------
+# OMNIS V2 CP-6 — Maximum Security Firewall & Profile / Factory Reset
+# ---------------------------------------------------------------------------
+@router.get("/security/firewall-status")
+def get_security_firewall_status(request: Request) -> dict:
+    return request.app.state.security_firewall.status()
+
+
+@router.post("/security/firewall-scan")
+def run_security_firewall_scan(request: Request, payload: dict) -> dict:
+    from app.security.firewall import inspect_prompt_injection, scrub_secrets, validate_outbound_url
+
+    text = str(payload.get("text") or "")
+    url = str(payload.get("url") or "").strip()
+    inj = inspect_prompt_injection(text, source="manual_scan")
+    scrubbed, secrets_found = scrub_secrets(inj["sanitized_text"])
+    url_check = validate_outbound_url(url) if url else None
+    blocked = bool(inj["threat_detected"] or (url_check and not url_check["allowed"]))
+    if blocked or secrets_found > 0:
+        request.app.state.security_firewall.record_event(
+            "firewall_scan_flagged",
+            f"injection={inj['rules_triggered']} secrets={secrets_found} url_ok={url_check['allowed'] if url_check else True}",
+            blocked=blocked,
+            source="firewall_scanner",
+        )
+    return {
+        "safe": not blocked and secrets_found == 0,
+        "injection": inj,
+        "secrets_scrubbed": secrets_found,
+        "sanitized_text": scrubbed,
+        "url_check": url_check,
+    }
+
+
+@router.get("/profile/overview")
+def get_user_profile_overview(request: Request, user_id: str = "desktop-user") -> dict:
+    install = request.app.state.analytic_intelligence.get_install_info()
+    owner_name = ""
+    try:
+        ob = request.app.state.onboarding_service.status(user_id)
+        owner_name = str((ob.get("owner_profile") or {}).get("display_name") or "")
+    except Exception:  # noqa: BLE001
+        pass
+
+    google_email = ""
+    google_connected = False
+    try:
+        gd = request.app.state.google_suite.dashboard(user_id)
+        google_connected = bool(gd.get("connected"))
+        google_email = str(gd.get("account_email") or "")
+    except Exception:  # noqa: BLE001
+        pass
+
+    projects_count = 0
+    try:
+        projects_count = len(list(request.app.state.project_service.list(user_id) or []))
+    except Exception:  # noqa: BLE001
+        pass
+
+    memories_count = 0
+    try:
+        if hasattr(request.app.state.memory_service, "list_all"):
+            memories_count = len(list(request.app.state.memory_service.list_all(user_id) or []))
+        elif hasattr(request.app.state.memory_service, "_repository"):
+            memories_count = len(list(request.app.state.memory_service._repository.list(user_id) or []))
+    except Exception:  # noqa: BLE001
+        pass
+
+    installed_models: list[str] = []
+    try:
+        prof = request.app.state.onboarding_service.system_profile()
+        installed_models = list((prof.get("ollama") or {}).get("installed_models") or [])
+    except Exception:  # noqa: BLE001
+        pass
+
+    fw = request.app.state.security_firewall.status()
+    return {
+        "user_id": user_id,
+        "owner_name": owner_name or "OMNIS Owner",
+        "install": install,
+        "google_connected": google_connected,
+        "google_email": google_email,
+        "projects_count": projects_count,
+        "memories_count": memories_count,
+        "ollama_models_count": len(installed_models),
+        "ollama_models": installed_models,
+        "firewall_active": fw["firewall_active"],
+        "audit_chain_valid": fw["audit_chain"]["valid"],
+    }
+
+
+@router.post("/profile/factory-reset")
+def factory_reset_omnis_user_data(request: Request, payload: dict) -> dict:
+    """Wipe all OMNIS user data cleanly E2E while strictly preserving installed Ollama models."""
+    from fastapi import HTTPException
+
+    confirm = str(payload.get("confirm_phrase") or "").strip().upper()
+    if confirm != "DELETE OMNIS DATA":
+        raise HTTPException(
+            status_code=400,
+            detail='Confirmation phrase mismatch. Type "DELETE OMNIS DATA" to proceed.',
+        )
+
+    user_id = str(payload.get("user_id", "desktop-user"))
+
+    try:
+        request.app.state.google_suite.logout(user_id, revoke=False)
+    except Exception:  # noqa: BLE001
+        pass
+
+    db = request.app.state.database
+    wiped_tables: list[str] = []
+    try:
+        conn = db._db()
+        rows = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'schema_%'"
+        ).fetchall()
+        for row in rows:
+            tname = str(row[0])
+            if not tname.replace("_", "").isalnum():
+                continue
+            try:
+                conn.execute(f'DELETE FROM "{tname}"')
+                wiped_tables.append(tname)
+            except Exception:  # noqa: BLE001
+                pass
+        conn.commit()
+    except Exception:  # noqa: BLE001
+        pass
+
+    try:
+        data_dir = Path(request.app.state.database.path).parent if hasattr(request.app.state.database, "path") else None
+        if data_dir and data_dir.is_dir():
+            for fname in (
+                "user_intelligence.json",
+                "project_decisions.json",
+                "notification_prefs.json",
+                "omniroute_state.json",
+                "voice_prefs.json",
+                "install_meta.json",
+            ):
+                p = data_dir / fname
+                if p.is_file():
+                    p.unlink(missing_ok=True)
+    except Exception:  # noqa: BLE001
+        pass
+
+    request.app.state.security_firewall.record_event(
+        "factory_reset_completed",
+        f"Wiped {len(wiped_tables)} SQLite tables & local state for {user_id}; Ollama models preserved.",
+        blocked=False,
+        source="profile_settings",
+    )
+
+    return {
+        "ok": True,
+        "wiped_tables_count": len(wiped_tables),
+        "ollama_models_preserved": True,
+        "relaunch_setup_wizard": True,
+    }

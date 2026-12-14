@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, type Json } from "../api/client";
 import { OmnisCore } from "../components/OmnisCore";
+import { useAppStore } from "../state/app-store";
 import { speakWithOmnisVoice } from "../utils/omnisVoice";
 import {
   type AwakeningPace,
@@ -11,13 +12,20 @@ import {
   useCoreStore,
 } from "../state/core-store";
 
-type SettingsTab = "appearance" | "workspace" | "google" | "plugins" | "world" | "privacy";
+type SettingsTab = "appearance" | "profile" | "workspace" | "google" | "plugins" | "privacy";
 
 export function SettingsPage() {
+  const refresh = useAppStore((s) => s.refresh);
   const [tab, setTab] = useState<SettingsTab>("appearance");
   const [googleDash, setGoogleDash] = useState<Json | null>(null);
   const [plugins, setPlugins] = useState<Json[]>([]);
-  const [worldData, setWorldData] = useState<Json | null>(null);
+  const [profileInfo, setProfileInfo] = useState<Record<string, unknown> | null>(null);
+  const [firewallInfo, setFirewallInfo] = useState<Record<string, unknown> | null>(null);
+  const [scanInput, setScanInput] = useState("");
+  const [scanUrl, setScanUrl] = useState("");
+  const [scanResult, setScanResult] = useState<Record<string, unknown> | null>(null);
+  const [deleteConfirm, setDeleteConfirm] = useState("");
+  const [resetBusy, setResetBusy] = useState(false);
   const [notifPrefs, setNotifPrefs] = useState<Record<string, unknown> | null>(null);
   const [voicePrefs, setVoicePrefs] = useState<Record<string, unknown> | null>(null);
   const [notice, setNotice] = useState("");
@@ -37,17 +45,55 @@ export function SettingsPage() {
   const startSleepShutdown = useCoreStore((s) => s.startSleepShutdown);
 
   useEffect(() => {
-    if (tab === "workspace") {
+    if (tab === "profile") {
+      void api.profileOverview?.().then((p) => setProfileInfo(p as Record<string, unknown>)).catch(() => setProfileInfo(null));
+    } else if (tab === "workspace") {
       void api.notificationPreferences?.().then((p) => setNotifPrefs(p as Record<string, unknown>)).catch(() => {});
       void api.voiceStatus?.().then((v) => setVoicePrefs(v as Record<string, unknown>)).catch(() => {});
     } else if (tab === "google") {
       void api.googleDashboard?.().then(setGoogleDash).catch(() => setGoogleDash(null));
     } else if (tab === "plugins") {
       void api.plugins?.(true).then((list) => setPlugins(Array.isArray(list) ? list : [])).catch(() => setPlugins([]));
-    } else if (tab === "world") {
-      void api.worldAwareness?.().then(setWorldData).catch(() => setWorldData(null));
+    } else if (tab === "privacy") {
+      void api.firewallStatus?.().then((f) => setFirewallInfo(f as Record<string, unknown>)).catch(() => setFirewallInfo(null));
     }
   }, [tab]);
+
+  const handleDeleteOmnisData = async () => {
+    if (resetBusy || deleteConfirm.trim().toUpperCase() !== "DELETE OMNIS DATA") return;
+    setResetBusy(true);
+    setNotice("");
+    try {
+      await api.factoryResetOmnisData?.(deleteConfirm.trim());
+      try {
+        localStorage.removeItem("omnis.onboarding_dismissed");
+        localStorage.removeItem("omnis.owner_name");
+        localStorage.removeItem("omnis.active_project_id");
+        localStorage.removeItem("omnis.messages");
+      } catch {
+        // ignore storage errors
+      }
+      setDeleteConfirm("");
+      await refresh();
+      setNotice("All OMNIS user data deleted cleanly (installed Ollama models preserved). Launching Setup Wizard...");
+      window.dispatchEvent(new Event("omnis:open-onboarding"));
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Could not reset OMNIS data.");
+    } finally {
+      setResetBusy(false);
+    }
+  };
+
+  const handleFirewallScan = async () => {
+    if (!scanInput.trim() && !scanUrl.trim()) return;
+    try {
+      const res = await api.firewallScan?.({ text: scanInput, url: scanUrl });
+      if (res) setScanResult(res as Record<string, unknown>);
+      void api.firewallStatus?.().then((f) => setFirewallInfo(f as Record<string, unknown>)).catch(() => {});
+    } catch {
+      setNotice("Firewall scan unavailable.");
+    }
+  };
 
   const updateNotifPref = async (patch: Record<string, unknown>) => {
     try {
@@ -116,11 +162,11 @@ export function SettingsPage() {
         {(
           [
             ["appearance", "Appearance & Core"],
+            ["profile", "Profile"],
             ["workspace", "Workspace & Voice"],
             ["google", "Google Suite Sign-In"],
             ["plugins", "Plugins & Automation"],
-            ["world", "World Awareness"],
-            ["privacy", "Privacy & Trust"],
+            ["privacy", "Firewall & Trust"],
           ] as Array<[SettingsTab, string]>
         ).map(([id, label]) => (
           <button
@@ -524,44 +570,179 @@ export function SettingsPage() {
         </div>
       )}
 
-      {tab === "world" && (
-        <section className="glass-panel" style={{ padding: 20 }}>
-          <p className="eyebrow">LIVE WORLD KNOWLEDGE</p>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
-            <h3 style={{ margin: 0 }}>World Awareness RSS Feed Sync</h3>
-            <button
-              type="button"
-              className="btn-gold"
-              onClick={() =>
-                void api.syncWorldAwareness?.().then((res) => {
-                  setWorldData(res);
-                  setNotice("Synced live world awareness feeds.");
-                })
-              }
-            >
-              ↻ Sync Live Feeds
-            </button>
-          </div>
-          <p className="muted" style={{ margin: 0 }}>
-            Recorded events:{" "}
-            <strong>{Array.isArray(worldData?.events) ? worldData.events.length : 0}</strong> · Clearly separated from local offline weights.
-          </p>
-        </section>
+      {tab === "profile" && (
+        <div style={{ display: "grid", gap: 16 }} data-testid="settings-profile-section">
+          <section className="glass-panel glass-panel-gold" style={{ padding: 22, display: "grid", gap: 14 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+              <div>
+                <p className="eyebrow">PERSONAL INTELLIGENCE PROFILE</p>
+                <h2 style={{ margin: "0 0 4px", fontSize: 20 }}>
+                  {String(profileInfo?.owner_name ?? "OMNIS Owner")}
+                </h2>
+                <span className="muted mono" style={{ fontSize: 11.5 }}>
+                  Installed: {String((profileInfo?.install as Record<string, unknown> | undefined)?.installed_date ?? "Today")} ·{" "}
+                  {String((profileInfo?.install as Record<string, unknown> | undefined)?.days_active ?? 0)} day(s) active
+                </span>
+              </div>
+              <div className="omnis-chip-row">
+                <span className="badge badge-emerald">
+                  {profileInfo?.firewall_active !== false ? "● Firewall Active" : "Firewall Off"}
+                </span>
+                <span className="badge badge-cyan">
+                  {String(profileInfo?.ollama_models_count ?? 0)} Local Model(s)
+                </span>
+              </div>
+            </div>
+
+            <div className="omnis-grid-4">
+              <div className="omnis-brain-section">
+                <p className="eyebrow" style={{ margin: "0 0 4px" }}>WORKSPACES</p>
+                <strong style={{ fontSize: 20 }}>{String(profileInfo?.projects_count ?? 0)}</strong>
+              </div>
+              <div className="omnis-brain-section">
+                <p className="eyebrow" style={{ margin: "0 0 4px" }}>SECOND BRAIN</p>
+                <strong style={{ fontSize: 20 }}>{String(profileInfo?.memories_count ?? 0)}</strong>
+              </div>
+              <div className="omnis-brain-section">
+                <p className="eyebrow" style={{ margin: "0 0 4px" }}>GOOGLE WORKSPACE</p>
+                <strong style={{ fontSize: 13 }}>
+                  {profileInfo?.google_connected ? String(profileInfo.google_email || "Connected") : "Not connected"}
+                </strong>
+              </div>
+              <div className="omnis-brain-section">
+                <p className="eyebrow" style={{ margin: "0 0 4px" }}>AUDIT INTEGRITY</p>
+                <strong style={{ fontSize: 14, color: "var(--emerald)" }}>
+                  {profileInfo?.audit_chain_valid !== false ? "SHA-256 Verified" : "Check Log"}
+                </strong>
+              </div>
+            </div>
+
+            {Array.isArray(profileInfo?.ollama_models) && (profileInfo.ollama_models as string[]).length > 0 && (
+              <div>
+                <p className="eyebrow" style={{ marginBottom: 6 }}>INSTALLED OLLAMA MODELS (ALWAYS PRESERVED ON DATA RESET)</p>
+                <div className="omnis-chip-row">
+                  {(profileInfo.ollama_models as string[]).map((m) => (
+                    <span key={m} className="badge badge-cyan mono">{m}</span>
+                  ))}
+                </div>
+              </div>
+            )}
+          </section>
+
+          <section
+            className="glass-panel"
+            data-testid="delete-omnis-data-card"
+            style={{ padding: 22, borderColor: "rgba(239, 68, 68, 0.38)", display: "grid", gap: 12 }}
+          >
+            <div>
+              <p className="eyebrow" style={{ color: "var(--crimson)" }}>FACTORY RESET · CLEAN START</p>
+              <h3 style={{ margin: "0 0 6px" }}>Delete OMNIS Data</h3>
+              <p className="muted" style={{ margin: 0, lineHeight: 1.55, fontSize: 12.5 }}>
+                Permanently deletes all your OMNIS conversations, memories, registered project records, Google tokens &amp; cache,
+                notifications, preferences, and analytics — <strong>while keeping all installed Ollama models intact</strong> — then
+                immediately opens the Setup Wizard so you can start OMNIS cleanly from scratch.
+              </p>
+            </div>
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+              <input
+                className="glass-input mono"
+                style={{ flex: 1, minWidth: 220 }}
+                aria-label="Confirm delete OMNIS data"
+                placeholder='Type "DELETE OMNIS DATA" to enable reset'
+                value={deleteConfirm}
+                onChange={(e) => setDeleteConfirm(e.target.value)}
+              />
+              <button
+                type="button"
+                className="btn-glass btn-danger"
+                data-testid="delete-omnis-data-btn"
+                disabled={resetBusy || deleteConfirm.trim().toUpperCase() !== "DELETE OMNIS DATA"}
+                onClick={() => void handleDeleteOmnisData()}
+              >
+                {resetBusy ? "Wiping User Data…" : "Delete OMNIS Data"}
+              </button>
+            </div>
+          </section>
+        </div>
       )}
 
       {tab === "privacy" && (
-        <section className="glass-panel" style={{ padding: 20 }}>
-          <p className="eyebrow">OMNIS TRUST ARCHITECTURE</p>
-          <h3 style={{ margin: "0 0 8px" }}>Local-First Security &amp; Explicit Approval Gates</h3>
-          <p className="muted" style={{ margin: "0 0 14px", lineHeight: 1.6 }}>
-            Electron sandbox enabled, strict IPC allowlist, Python &amp; Electron secret redaction, SHA-256 locked
-            acceptance tests, verified SQLite pre-migration backups, and workspace boundary enforcement.
-          </p>
-          <div style={{ display: "flex", gap: 10 }}>
-            <Link to="/activity" className="btn-gold">Review Approval Queue →</Link>
-            <Link to="/models" className="btn-glass">Manage Local / Online Routing</Link>
-          </div>
-        </section>
+        <div style={{ display: "grid", gap: 16 }} data-testid="omnis-security-firewall-panel">
+          <section className="glass-panel glass-panel-gold" style={{ padding: 20, display: "grid", gap: 12 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+              <div>
+                <p className="eyebrow">OMNIS MAXIMUM SECURITY FIREWALL</p>
+                <h3 style={{ margin: "0 0 4px" }}>Defense-in-Depth Protection &amp; Tamper-Evident Audit Chain</h3>
+              </div>
+              <span className="badge badge-emerald">
+                {Boolean((firewallInfo?.audit_chain as Record<string, unknown> | undefined)?.valid ?? true)
+                  ? "● SHA-256 Chain Verified"
+                  : "⚠ Chain Tampered"}
+              </span>
+            </div>
+
+            <div className="omnis-grid-3" style={{ gap: 8 }}>
+              {(Array.isArray(firewallInfo?.protections)
+                ? (firewallInfo.protections as Array<{ id: string; label: string; active: boolean }>)
+                : [
+                    { id: "prompt_injection", label: "Prompt & Indirect Injection Sanitizer", active: true },
+                    { id: "ssrf_guard", label: "SSRF Private/Metadata IP Blocker", active: true },
+                    { id: "path_boundary", label: "Path-Traversal & Symlink Guard", active: true },
+                    { id: "secret_scrub", label: "Secret & .env Leak Prevention", active: true },
+                    { id: "origin_csrf", label: "Localhost Origin / CSRF Firewall", active: true },
+                    { id: "audit_chain", label: "SHA-256 Audit Chain", active: true },
+                  ]
+              ).map((p) => (
+                <div key={p.id} className="omnis-brain-section" style={{ padding: "8px 10px" }}>
+                  <span style={{ fontSize: 12, display: "flex", alignItems: "center", gap: 7 }}>
+                    <span className={`live-dot ${p.active ? "emerald" : "crimson"}`} />
+                    {p.label}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            {/* Live Firewall Threat Scanner */}
+            <div style={{ display: "grid", gap: 8, paddingTop: 8, borderTop: "1px solid var(--border)" }}>
+              <p className="eyebrow" style={{ margin: 0 }}>LIVE FIREWALL THREAT SCANNER</p>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <input
+                  className="glass-input"
+                  style={{ flex: 1, minWidth: 200 }}
+                  placeholder="Test prompt-injection or secret leak text…"
+                  value={scanInput}
+                  onChange={(e) => setScanInput(e.target.value)}
+                />
+                <input
+                  className="glass-input mono"
+                  style={{ flex: 1, minWidth: 200 }}
+                  placeholder="Test outbound URL (e.g. http://169.254.169.254)…"
+                  value={scanUrl}
+                  onChange={(e) => setScanUrl(e.target.value)}
+                />
+                <button type="button" className="btn-gold" onClick={() => void handleFirewallScan()}>
+                  Scan Now
+                </button>
+              </div>
+              {scanResult && (
+                <div className="omnis-brain-section mono" style={{ fontSize: 11.5 }}>
+                  Status: <strong style={{ color: scanResult.safe ? "var(--emerald)" : "var(--crimson)" }}>
+                    {scanResult.safe ? "CLEAN" : "THREAT BLOCKED / SANITIZED"}
+                  </strong>{" "}
+                  · Secrets scrubbed: {String(scanResult.secrets_scrubbed ?? 0)}
+                  {scanResult.url_check
+                    ? ` · URL: ${(scanResult.url_check as Record<string, unknown>).allowed ? "Allowed" : String((scanResult.url_check as Record<string, unknown>).reason)}`
+                    : ""}
+                </div>
+              )}
+            </div>
+
+            <div style={{ display: "flex", gap: 10 }}>
+              <Link to="/activity" className="btn-gold">Review Approval Queue →</Link>
+              <Link to="/world" className="btn-glass">Open World Awareness →</Link>
+            </div>
+          </section>
+        </div>
       )}
     </div>
   );

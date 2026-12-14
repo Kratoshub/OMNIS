@@ -535,6 +535,10 @@ export interface ApiClient {
   updateVoicePreferences?(patch: Json): Promise<Json>;
   analyticOverview?(startDate?: string, endDate?: string): Promise<Json>;
   analyzeDataset?(payload: { filename: string; content_base64?: string; content_text?: string; question?: string; sql_query?: string }): Promise<Json>;
+  firewallStatus?(): Promise<Json>;
+  firewallScan?(payload: { text?: string; url?: string }): Promise<Json>;
+  profileOverview?(): Promise<Json>;
+  factoryResetOmnisData?(confirmPhrase: string): Promise<Json>;
   growth(): Promise<GrowthReport>;
   explainability(requestId: string): Promise<Json>;
   worldAwareness(): Promise<Json>;
@@ -1253,6 +1257,13 @@ export const api: ApiClient = {
     return get<Json>(`/system/analytics/overview?${qs.toString()}`);
   },
   analyzeDataset: (payload) => post<Json>("/system/analytics/data-analyze", payload),
+  firewallStatus: () => get<Json>("/system/security/firewall-status"),
+  firewallScan: (payload) => post<Json>("/system/security/firewall-scan", payload),
+  profileOverview: () => get<Json>(`/system/profile/overview?user_id=${encodeURIComponent(userId())}`),
+  factoryResetOmnisData: (confirmPhrase) => post<Json>("/system/profile/factory-reset", {
+    user_id: userId(),
+    confirm_phrase: confirmPhrase,
+  }),
   growth: () => get<GrowthReport>(`/growth?user_id=${encodeURIComponent(userId())}`),
   explainability: (requestId) => get<Json>(`/agent/requests/${requestId}/explainability?user_id=${encodeURIComponent(userId())}`),
   worldAwareness: () => get<Json>(`/world-awareness?user_id=${encodeURIComponent(userId())}`),

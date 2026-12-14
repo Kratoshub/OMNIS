@@ -14,6 +14,7 @@ import { ProjectsPage } from "./pages/ProjectsPage";
 import { MemoryPage } from "./pages/MemoryPage";
 import { ModelManagerPage } from "./pages/ModelManagerPage";
 import { GoogleWorkspacePage } from "./pages/GoogleWorkspacePage";
+import { WorldAwarenessPage } from "./pages/WorldAwarenessPage";
 import { ActivityPage } from "./pages/ActivityPage";
 import { SettingsPage } from "./pages/SettingsPage";
 
@@ -152,7 +153,7 @@ export default function App() {
                 <Route path="/google" element={<GoogleWorkspacePage />} />
                 <Route path="/google-workspace" element={<GoogleWorkspacePage />} />
                 <Route path="/tools" element={<SettingsPage />} />
-                <Route path="/world" element={<SettingsPage />} />
+                <Route path="/world" element={<WorldAwarenessPage />} />
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
             </motion.div>

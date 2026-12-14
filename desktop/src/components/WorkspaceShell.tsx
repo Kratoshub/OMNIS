@@ -76,6 +76,14 @@ function DockIcon({ kind }: { kind: string }) {
           <path d="M15.8 7.5A5.8 5.8 0 1 0 17.5 14" />
         </svg>
       );
+    case "world":
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M3.6 9h16.8M3.6 15h16.8" />
+          <path d="M12 3a13.5 13.5 0 0 1 0 18M12 3a13.5 13.5 0 0 0 0 18" />
+        </svg>
+      );
     case "activity":
       return (
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
@@ -100,7 +108,8 @@ const DOCK_ITEMS = [
   { to: "/memory", icon: "memory", label: "Memory", title: "Second Brain — Long-Term Memory" },
   { to: "/models", icon: "models", label: "Models", title: "Model Manager — Local & Hybrid AI" },
   { to: "/google", icon: "google", label: "Google", title: "Google Workspace Intelligence" },
-  { to: "/activity", icon: "activity", label: "Activity", title: "Activity & Approval Gates" },
+  { to: "/world", icon: "world", label: "World", title: "World Awareness — Live Online News & Briefings" },
+  { to: "/activity", icon: "activity", label: "Activity", title: "Activity, Approvals & Analytic Intelligence" },
   { to: "/settings", icon: "settings", label: "Settings", title: "Environment Settings" },
 ] as const;
 
