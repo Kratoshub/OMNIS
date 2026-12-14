@@ -116,15 +116,32 @@ export function ProjectBrainDrawer() {
   const frameworks = extractLabelList(arch?.frameworks, activeProjRec?.frameworks);
   const dependencies = extractLabelList(arch?.dependencies).slice(0, 12);
   const entryPoints = extractLabelList(arch?.entry_points).slice(0, 4);
-  const openTasks = tasks.filter((t) => String(t.status ?? "") !== "completed").slice(0, 5);
+  const activeProjNameLow = (activeProject?.name ?? "").trim().toLowerCase();
+  const openTasks = tasks
+    .filter((t) => {
+      if (String(t.status ?? "").toLowerCase() === "completed") return false;
+      if (!selectedId) return true;
+      const tPid = String((t as Record<string, unknown>).project_id ?? "");
+      if (tPid && tPid === selectedId) return true;
+      const hay = `${String(t.title ?? "")} ${String(t.description ?? "")}`.toLowerCase();
+      return Boolean(activeProjNameLow) && activeProjNameLow.length >= 3 && hay.includes(activeProjNameLow);
+    })
+    .slice(0, 5);
   const meaningfulMemories = memories.filter((m) => {
     const text = (m.content ?? "").trim();
     if (!text) return false;
-    return (
-      !text.startsWith("INSUFFICIENT EVIDENCE:")
-      && !text.startsWith("Welcome back. Morning Briefing:")
-      && !text.startsWith("Offline fallback:")
-    );
+    if (
+      text.startsWith("INSUFFICIENT EVIDENCE:")
+      || text.startsWith("Welcome back.")
+      || text.startsWith("Offline fallback:")
+      || text.startsWith("I couldn't verify a reliable answer")
+    ) {
+      return false;
+    }
+    if (!selectedId) return true;
+    const mPid = String((m as unknown as Record<string, unknown>).project_id ?? "");
+    if (mPid && mPid === selectedId) return true;
+    return Boolean(activeProjNameLow) && activeProjNameLow.length >= 3 && text.toLowerCase().includes(activeProjNameLow);
   });
   const projectMemories = meaningfulMemories.slice(0, 5);
   const appRunning = Boolean(liveStatus?.running);

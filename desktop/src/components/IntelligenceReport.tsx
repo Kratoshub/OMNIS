@@ -353,14 +353,40 @@ export function parseIntelligenceReport(
     }
   }
 
+  // Filter out raw boilerplate metadata labels (ID, Name, Root Path) so real findings surface first
+  const isTrivialMetaLabel = (label: string) => {
+    const norm = label.toLowerCase().replace(/[:*`_\s-]+/g, " ").trim();
+    return (
+      norm === "id"
+      || norm === "project id"
+      || norm === "name"
+      || norm === "project name"
+      || norm === "root path"
+      || norm === "path"
+      || norm === "workspace path"
+      || norm === "created at"
+      || norm === "updated at"
+    );
+  };
+
   // Build concise Executive Summary
   let summary = introParagraphs.join(" ").trim();
   if (!summary && sections.length > 0) {
-    const firstSec = sections[0];
-    if (firstSec.paragraphs.length > 0) {
-      summary = firstSec.paragraphs[0];
-    } else if (firstSec.items.length > 0) {
-      summary = `Synthesized ${sections.reduce((acc, s) => acc + s.items.length, 0)} structured insight(s) across ${sections.length} intelligence section(s).`;
+    const firstParaSec = sections.find((s) => s.paragraphs.length > 0);
+    if (firstParaSec) {
+      summary = firstParaSec.paragraphs[0];
+    } else {
+      const meaningfulItems = sections
+        .flatMap((s) => s.items)
+        .filter((it) => !isTrivialMetaLabel(it.label || "") && it.text.trim().length > 16);
+      if (meaningfulItems.length > 0) {
+        summary = meaningfulItems
+          .slice(0, 2)
+          .map((it) => (it.label ? `${it.label}: ${it.text}` : it.text))
+          .join(" · ");
+      } else {
+        summary = `Synthesized ${sections.reduce((acc, s) => acc + s.items.length, 0)} structured insight(s) across ${sections.length} intelligence section(s).`;
+      }
     }
   }
 
@@ -374,14 +400,29 @@ export function parseIntelligenceReport(
     insights.push({ kind, label, detail });
   };
 
+  // First pass: high-signal non-boilerplate items
   for (const sec of sections) {
     for (const item of sec.items) {
       if (insights.length >= 4) break;
       const lbl = item.label || sec.title;
+      if (isTrivialMetaLabel(lbl)) continue;
       const det = item.text.length > 110 ? `${item.text.slice(0, 107)}…` : item.text;
       pushInsight(item.kind ?? "finding", lbl, det);
     }
     if (insights.length >= 4) break;
+  }
+
+  // Fallback pass only if zero non-boilerplate items existed
+  if (insights.length === 0) {
+    for (const sec of sections) {
+      for (const item of sec.items) {
+        if (insights.length >= 4) break;
+        const lbl = item.label || sec.title;
+        const det = item.text.length > 110 ? `${item.text.slice(0, 107)}…` : item.text;
+        pushInsight(item.kind ?? "finding", lbl, det);
+      }
+      if (insights.length >= 4) break;
+    }
   }
 
   // For briefing sentences (e.g. "0 approval(s), 3 active mission(s), 8 open task(s)"), parse crisp metric chips!

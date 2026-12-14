@@ -578,13 +578,58 @@ class EvidenceAggregator:
             else:
                 arch_missing = True
 
+        # Pull indexed repository_architecture & project-scoped architectural memories for imported repos
+        repo_arch_snippets: list[str] = []
+        target_id = str(getattr(target, "id", "") or "")
+        target_name_low = str(getattr(target, "name", "") or "").strip().lower()
+        if self._memory is not None and target_id:
+            try:
+                if hasattr(self._memory, "list_all"):
+                    proj_mems = list(self._memory.list_all(user_id) or [])
+                elif hasattr(self._memory, "_repository") and hasattr(self._memory._repository, "list_for_search"):
+                    proj_mems = list(self._memory._repository.list_for_search(user_id, None, target_id, None) or [])
+                elif hasattr(self._memory, "_repository") and hasattr(self._memory._repository, "list"):
+                    proj_mems = list(self._memory._repository.list(user_id) or [])
+                else:
+                    proj_mems = []
+                for m in proj_mems:
+                    is_d = isinstance(m, dict)
+                    m_pid = str(m.get("project_id", "") if is_d else getattr(m, "project_id", "") or "")
+                    if m_pid != target_id:
+                        continue
+                    m_content = str(m.get("content", "") if is_d else getattr(m, "content", "")).strip()
+                    m_src = str(m.get("source", "") if is_d else getattr(m, "source", "") or "")
+                    if (
+                        not m_content
+                        or m_content.startswith(("INSUFFICIENT EVIDENCE:", "Welcome back.", "Offline fallback:"))
+                        or "I couldn't verify a reliable answer" in m_content
+                    ):
+                        continue
+                    if m_src == "repository_architecture" or "Repository architecture for" in m_content:
+                        repo_arch_snippets.append(m_content[:500])
+                        items.append({
+                            "kind": "architecture_index",
+                            "title": f"{target.name} Indexed Repository Architecture",
+                            "subtitle": "Project Brain AST & Dependency Scan",
+                            "detail": m_content[:500],
+                            "status": "verified",
+                            "project_id": target_id,
+                        })
+                        if not arch_text_extra:
+                            arch_text_extra = m_content[:360]
+                        arch_missing = False
+                        if len(repo_arch_snippets) >= 3:
+                            break
+            except Exception:  # noqa: BLE001
+                pass
+
         items.append({
             "kind": "project",
             "title": str(target.name),
-            "subtitle": f"Languages: {', '.join(langs) if langs else 'Unscanned'} · Stack: {', '.join(fws) if fws else 'Unscanned'}",
+            "subtitle": f"Languages: {', '.join(langs) if langs else 'Indexed'} · Stack: {', '.join(fws) if fws else 'Indexed'}",
             "detail": " ".join(x for x in (summary, arch_text_extra, f"Requirements: {', '.join(reqs)}." if reqs else "") if x),
             "status": "active" if getattr(target, "is_active", False) else "indexed",
-            "project_id": getattr(target, "id", ""),
+            "project_id": target_id,
         })
 
         for req in reqs[:6]:
@@ -594,7 +639,7 @@ class EvidenceAggregator:
                 "subtitle": "Project Brain Architecture",
                 "detail": f"Recorded requirement for {target.name}: {req}",
                 "status": "recorded",
-                "project_id": getattr(target, "id", ""),
+                "project_id": target_id,
             })
 
         open_tasks: list[dict[str, Any]] = []
@@ -603,8 +648,19 @@ class EvidenceAggregator:
                 raw_tasks = self._tasks.list_tasks(user_id)
                 for t in raw_tasks:
                     t_dict = t if isinstance(t, dict) else getattr(t, "__dict__", {})
-                    if str(t_dict.get("status", "")).lower() not in {"completed", "done"}:
-                        open_tasks.append(t_dict)
+                    if str(t_dict.get("status", "")).lower() in {"completed", "done"}:
+                        continue
+                    t_pid = str(t_dict.get("project_id") or "").strip()
+                    t_title = str(t_dict.get("title") or t_dict.get("description") or "").strip()
+                    if t_pid:
+                        if t_pid != target_id:
+                            continue
+                    else:
+                        if t_title.startswith("[Gmail]"):
+                            continue
+                        if len(target_name_low) < 3 or target_name_low not in t_title.lower():
+                            continue
+                    open_tasks.append(t_dict)
             except Exception:  # noqa: BLE001
                 pass
 
@@ -615,17 +671,17 @@ class EvidenceAggregator:
                 "subtitle": str(t.get("status") or "pending"),
                 "detail": str(t.get("description") or "")[:180],
                 "status": str(t.get("status") or "pending"),
-                "project_id": str(t.get("project_id") or ""),
+                "project_id": str(t.get("project_id") or target_id),
             })
 
         missing: list[str] = []
-        if not langs and not fws and not arch_text_extra:
+        if not langs and not fws and not arch_text_extra and not repo_arch_snippets:
             missing.append(f"Project '{target.name}' has not had its repository stack scanned yet.")
-        if arch_missing:
+        if arch_missing and not repo_arch_snippets:
             missing.append(f"No architecture.json blueprint found in '{target.name}'.")
 
         ev_count = len(items)
-        conf = round(min(0.95, 0.72 + (0.12 if (langs or fws or arch_text_extra) else 0.0) + (0.10 if reqs else 0.0)), 3)
+        conf = round(min(0.95, 0.72 + (0.14 if (langs or fws or arch_text_extra or repo_arch_snippets) else 0.0) + (0.09 if reqs else 0.0)), 3)
         return EvidencePackage(
             source="project_brain",
             label="Project Brain",
@@ -637,7 +693,7 @@ class EvidenceAggregator:
                 "projects": len(all_projects),
                 "requirements": len(reqs),
                 "open_tasks": len(open_tasks),
-                "stack_detected": len(langs) + len(fws) + (1 if arch_text_extra else 0),
+                "stack_detected": len(langs) + len(fws) + (1 if (arch_text_extra or repo_arch_snippets) else 0),
             },
             missing_notes=missing,
             verified=True,
@@ -712,7 +768,11 @@ class EvidenceAggregator:
         for idx, m in enumerate(raw_mems[:120]):
             is_d = isinstance(m, dict)
             content = str(m.get("content", "") if is_d else getattr(m, "content", "")).strip()
-            if not content or content.startswith(("INSUFFICIENT EVIDENCE:", "Welcome back.", "Offline fallback:")):
+            if (
+                not content
+                or content.startswith(("INSUFFICIENT EVIDENCE:", "Welcome back.", "Offline fallback:"))
+                or "I couldn't verify a reliable answer" in content
+            ):
                 continue
             src = str(m.get("source", "memory") if is_d else getattr(m, "source", "memory"))
             pid = str(m.get("project_id", "") if is_d else getattr(m, "project_id", "") or "")

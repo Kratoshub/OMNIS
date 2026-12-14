@@ -1,6 +1,8 @@
 import { FormEvent, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { AnimatePresence, motion } from "framer-motion";
 import { api, getApiBaseUrl, type Json, type RepairHistory } from "../api/client";
+import { spatialEase } from "../motion";
 import { ProjectConstellation } from "../components/ProjectConstellation";
 import { useAppStore } from "../state/app-store";
 import { useCoreStore } from "../state/core-store";
@@ -39,6 +41,8 @@ export function ProjectsPage() {
   const [liveStatus, setLiveStatus] = useState<Json | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  const [importStage, setImportStage] = useState<string | null>(null);
+  const [importError, setImportError] = useState("");
 
   useEffect(() => {
     if (!selectedId) {
@@ -74,21 +78,53 @@ export function ProjectsPage() {
 
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault();
-    const clean = newName.trim();
-    if (!clean || busy) return;
+    const cleanedPath = newPath.trim().replace(/^["']+|["']+$/g, "").trim();
+    const derivedName =
+      newName.trim()
+      || cleanedPath.replace(/[\\/]+$/, "").split(/[\\/]/).filter(Boolean).pop()
+      || "";
+    if (!derivedName || busy) return;
     setBusy(true);
     setNotice("");
+    setImportError("");
+    setImportStage(`Registering "${derivedName}" workspace…`);
+    setCoreState("AI_THINKING", `Importing ${derivedName} into Project Brain...`);
     try {
-      const created = await api.createProject(clean, newPath.trim() || undefined);
+      const created = await api.createProject(derivedName, cleanedPath || undefined);
       addProjectToState(created);
       setActiveProject(created.id);
       setNewName("");
       setNewPath("");
-      setNotice(`Registered workspace "${created.name}".`);
-      setCoreState("SUCCESS", `Registered ${created.name}.`);
+
+      setImportStage(`Indexing ${created.name} architecture, dependencies & AST…`);
+      setCoreState("MEMORY_RETRIEVAL", `Understanding ${created.name} codebase...`);
+      try {
+        const res = await api.analyzeProject(created.id);
+        setArch(res);
+      } catch {
+        // Non-fatal if empty workspace; still refresh graph & summary
+      }
+
+      setImportStage(`Mapping ${created.name} Knowledge Graph & context…`);
+      const [g, s, sym] = await Promise.allSettled([
+        api.projectGraph?.(created.id),
+        api.projectSummary?.(created.id),
+        api.projectSymbols?.(created.id),
+      ]);
+      if (g.status === "fulfilled" && g.value) setGraph(g.value);
+      if (s.status === "fulfilled" && s.value) setSummary(s.value);
+      if (sym.status === "fulfilled" && Array.isArray(sym.value)) setSymbols(sym.value.slice(0, 24));
+      await refresh();
+
+      setNotice(`Imported and indexed "${created.name}" into Project Brain.`);
+      setCoreState("SUCCESS", `${created.name} understood and indexed.`);
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : "Unable to register project.");
+      const msg = err instanceof Error ? err.message : "Unable to register project.";
+      setImportError(msg);
+      setNotice(msg);
+      setCoreState("ERROR", "Repository import failed.");
     } finally {
+      setImportStage(null);
       setBusy(false);
     }
   };
@@ -179,16 +215,39 @@ export function ProjectsPage() {
   const running = Boolean(liveStatus?.running);
   const summaryText = String(summary?.summary ?? summary?.overview ?? "");
 
+  const activeProjNameLow = (activeProject?.name ?? "").trim().toLowerCase();
   const projectMemories = memories.filter((m) => {
     const content = (m.content ?? "").trim();
     if (!content) return false;
-    if (content.startsWith("INSUFFICIENT EVIDENCE:") || content.startsWith("Welcome back. Morning Briefing:")) {
+    if (
+      content.startsWith("INSUFFICIENT EVIDENCE:")
+      || content.startsWith("Welcome back. Morning Briefing:")
+      || content.includes("I couldn't verify a reliable answer")
+    ) {
       return false;
     }
-    return !selectedId || m.scope !== "project" || String((m as unknown as Record<string, unknown>).project_id ?? "") === selectedId || content.toLowerCase().includes((activeProject?.name ?? "").toLowerCase());
+    if (!selectedId) return true;
+    const memProjId = String((m as unknown as Record<string, unknown>).project_id ?? "").trim();
+    if (memProjId) return memProjId === selectedId;
+    if (m.scope === "project" && activeProjNameLow.length >= 3) {
+      return content.toLowerCase().includes(activeProjNameLow);
+    }
+    return false;
   });
 
-  const openTasks = tasks.filter((t) => String(t.status ?? "") !== "completed");
+  const openTasks = tasks.filter((t) => {
+    if (String(t.status ?? "").toLowerCase() === "completed") return false;
+    if (!selectedId) return true;
+    const taskRec = t as unknown as Record<string, unknown>;
+    const taskProjId = String(taskRec.project_id ?? "").trim();
+    if (taskProjId) return taskProjId === selectedId;
+    const title = String(t.title ?? "").trim();
+    if (title.startsWith("[Gmail]")) return false;
+    if (activeProjNameLow.length >= 3 && title.toLowerCase().includes(activeProjNameLow)) {
+      return true;
+    }
+    return false;
+  });
   const repairRatePct =
     repairHistory && typeof repairHistory.success_rate === "number"
       ? Math.round(repairHistory.success_rate * 100)
@@ -215,19 +274,81 @@ export function ProjectsPage() {
           <form onSubmit={(e) => void handleCreate(e)} style={{ display: "grid", gap: 8, marginBottom: 16 }}>
             <input
               className="glass-input"
-              placeholder="Project name"
+              placeholder="Project name (auto-filled from folder)"
               value={newName}
-              onChange={(e) => setNewName(e.target.value)}
+              onChange={(e) => {
+                setNewName(e.target.value);
+                if (importError) setImportError("");
+              }}
             />
             <input
               className="glass-input"
               placeholder="Existing repo folder path (optional)"
               value={newPath}
-              onChange={(e) => setNewPath(e.target.value)}
+              onChange={(e) => {
+                setNewPath(e.target.value);
+                if (importError) setImportError("");
+              }}
             />
-            <button type="submit" className="btn-gold" disabled={busy || !newName.trim()}>
-              + Register / Import Repository
+            <button type="submit" className="btn-gold" disabled={busy || (!newName.trim() && !newPath.trim())}>
+              {importStage ? "Importing & Understanding…" : "+ Register / Import Repository"}
             </button>
+            <AnimatePresence initial={false}>
+              {importStage && (
+                <motion.div
+                  key="import-progress"
+                  data-testid="project-import-progress"
+                  initial={{ opacity: 0, y: -6, scale: 0.98 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: -6, scale: 0.98 }}
+                  transition={{ duration: 0.28, ease: spatialEase }}
+                  style={{
+                    padding: "10px 12px",
+                    borderRadius: 12,
+                    border: "1px solid var(--border-cyan)",
+                    background: "linear-gradient(135deg, rgba(56, 232, 255, 0.08), rgba(216, 184, 99, 0.07))",
+                    display: "grid",
+                    gap: 6,
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <motion.span
+                      animate={{ scale: [1, 1.35, 1], opacity: [0.65, 1, 0.65] }}
+                      transition={{ duration: 1.2, repeat: Infinity, ease: "easeInOut" }}
+                      style={{
+                        width: 7,
+                        height: 7,
+                        borderRadius: "50%",
+                        background: "var(--cyan)",
+                        boxShadow: "0 0 10px var(--cyan)",
+                        flexShrink: 0,
+                      }}
+                    />
+                    <span className="eyebrow" style={{ margin: 0, color: "var(--cyan)", fontSize: 10 }}>
+                      OMNIS IS UNDERSTANDING REPOSITORY
+                    </span>
+                  </div>
+                  <span style={{ fontSize: 12, color: "var(--text-primary)" }}>{importStage}</span>
+                  <div style={{ height: 3, borderRadius: 999, background: "rgba(255,255,255,0.08)", overflow: "hidden" }}>
+                    <motion.div
+                      animate={{ x: ["-100%", "140%"] }}
+                      transition={{ duration: 1.35, repeat: Infinity, ease: "easeInOut" }}
+                      style={{
+                        width: "48%",
+                        height: "100%",
+                        borderRadius: 999,
+                        background: "linear-gradient(90deg, transparent, var(--cyan), var(--gold-bright), transparent)",
+                      }}
+                    />
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+            {importError && (
+              <p role="alert" style={{ margin: 0, fontSize: 11.5, color: "var(--crimson)" }}>
+                {importError}
+              </p>
+            )}
           </form>
 
           <p className="eyebrow">WORKSPACES</p>

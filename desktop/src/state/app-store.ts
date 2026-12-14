@@ -766,8 +766,18 @@ export const useAppStore = create<AppState>((set, get) => ({
     refreshGeneration += 1;
     refreshAbortController?.abort();
     refreshAbortController = undefined;
-    set({ activeProjectId: selectedProjectId, plans: [] });
+    set({
+      activeProjectId: selectedProjectId,
+      projects: currentProjects.map((p) => ({
+        ...p,
+        is_active: selectedProjectId !== null && p.id === selectedProjectId,
+      })),
+      plans: [],
+    });
     saveActiveProjectId(selectedProjectId);
+    if (selectedProjectId) {
+      void api.setActiveProject?.(selectedProjectId).catch(() => {});
+    }
   },
   addProjectToState: (project) => {
     const { projects, activeProjectId } = get();
