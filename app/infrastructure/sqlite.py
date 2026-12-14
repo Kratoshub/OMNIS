@@ -5091,6 +5091,14 @@ class SQLiteDatabase:
         ).fetchall()
         return [self._hydrate_workflow_row(r) for r in rows]
 
+    def delete_autonomous_workflow(self, workflow_id: str, user_id: str) -> bool:
+        with self._lock, self._db():
+            cur = self._db().execute(
+                "DELETE FROM autonomous_workflows WHERE id=? AND user_id=?",
+                (workflow_id, user_id),
+            )
+            return cur.rowcount > 0
+
     def record_stage_velocity(self, stage_name: str, duration_seconds: float) -> None:
         now_iso = datetime.now(UTC).isoformat(timespec="seconds")
         dur = max(0.05, float(duration_seconds))

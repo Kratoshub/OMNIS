@@ -275,6 +275,12 @@ class OmniRouteEngine:
         self._fallback_reason: str = ""
         self._total_tokens_saved: int = 0
         self._total_pii_redacted: int = 0
+        self._requests_succeeded: int = 0
+        self._requests_failed: int = 0
+        self._requests_rate_limited: int = 0
+        self._last_request_at: str | None = None
+        self._last_model_used: str = ""
+        self._cli_telemetry_cache: tuple[float, dict[str, Any]] | None = None
         self._envelope = CanonicalContextEnvelope()
         self._synced_workflow: dict[str, Any] | None = None
         self._last_sync_at: str | None = None
@@ -307,6 +313,11 @@ class OmniRouteEngine:
                         self._omniroute_url = raw["omniroute_url"].strip().rstrip("/")
                     self._total_tokens_saved = int(raw.get("total_tokens_saved") or 0)
                     self._total_pii_redacted = int(raw.get("total_pii_redacted") or 0)
+                    self._requests_succeeded = int(raw.get("requests_succeeded") or 0)
+                    self._requests_failed = int(raw.get("requests_failed") or 0)
+                    self._requests_rate_limited = int(raw.get("requests_rate_limited") or 0)
+                    self._last_request_at = raw.get("last_request_at")
+                    self._last_model_used = str(raw.get("last_model_used") or "")
                     stored_key = str(raw.get("omniroute_api_key_enc") or "")
                     if stored_key and not self._api_key:
                         self._api_key = _deobfuscate_local_secret(stored_key).strip()
@@ -321,6 +332,11 @@ class OmniRouteEngine:
                 "omniroute_url": self._omniroute_url,
                 "total_tokens_saved": self._total_tokens_saved,
                 "total_pii_redacted": self._total_pii_redacted,
+                "requests_succeeded": self._requests_succeeded,
+                "requests_failed": self._requests_failed,
+                "requests_rate_limited": self._requests_rate_limited,
+                "last_request_at": self._last_request_at,
+                "last_model_used": self._last_model_used,
             }
             if self._api_key:
                 payload["omniroute_api_key_enc"] = _obfuscate_local_secret(self._api_key)
@@ -570,17 +586,150 @@ class OmniRouteEngine:
         probe = self.probe_omniroute(timeout=0.8)
         return bool(probe["reachable"] and not probe["auth_required"] and probe["models"])
 
-    def select_gateway_model(self, preferred_role: str = "general") -> str | None:
+    def _probe_cli_usage_and_providers(self, *, force: bool = False) -> dict[str, Any]:
+        """Collect real OmniRoute provider connections & usage analytics via CLI (cached 20s)."""
+        now = time.monotonic()
+        with self._lock:
+            if not force and self._cli_telemetry_cache is not None:
+                cached_at, cached_val = self._cli_telemetry_cache
+                if now - cached_at < 20.0:
+                    return dict(cached_val)
+
+        out: dict[str, Any] = {
+            "configured_providers_count": None,
+            "configured_providers": [],
+            "gateway_requests_total": 0,
+            "gateway_tokens_in": 0,
+            "gateway_tokens_out": 0,
+            "provider_usage": [],
+        }
+        bin_path = self._find_omniroute_bin()
+        if not bin_path:
+            return out
+
+        def _extract_json(raw: str) -> Any:
+            idx_obj = raw.find("{")
+            idx_arr = raw.find("[")
+            starts = [i for i in (idx_obj, idx_arr) if i != -1]
+            if not starts:
+                return None
+            try:
+                return json.loads(raw[min(starts):])
+            except Exception:  # noqa: BLE001
+                return None
+
+        cflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+        try:
+            p_res = subprocess.run(
+                [bin_path, "--quiet", "--output", "json", "providers", "status"],
+                capture_output=True, text=True, timeout=6.0, check=False, creationflags=cflags,
+            )
+            parsed_p = _extract_json(p_res.stdout or "")
+            if isinstance(parsed_p, dict):
+                conns = parsed_p.get("connections") if isinstance(parsed_p.get("connections"), list) else []
+                out["configured_providers_count"] = int(parsed_p.get("count", len(conns)))
+                out["configured_providers"] = [
+                    {
+                        "name": str(c.get("name") or c.get("provider") or "Provider"),
+                        "provider": str(c.get("provider") or ""),
+                        "status": str(c.get("status") or c.get("health") or "active"),
+                        "cooldown_until": c.get("cooldownUntil") or c.get("cooldown_until"),
+                    }
+                    for c in conns[:12]
+                    if isinstance(c, dict)
+                ]
+        except Exception:  # noqa: BLE001
+            pass
+
+        try:
+            u_res = subprocess.run(
+                [bin_path, "--quiet", "--output", "json", "usage", "analytics"],
+                capture_output=True, text=True, timeout=6.0, check=False, creationflags=cflags,
+            )
+            parsed_u = _extract_json(u_res.stdout or "")
+            if isinstance(parsed_u, list):
+                total_req = 0
+                total_in = 0
+                total_out = 0
+                breakdown = []
+                for row in parsed_u[:8]:
+                    if not isinstance(row, dict):
+                        continue
+                    req = int(row.get("requests") or 0)
+                    tin = int(row.get("tokensIn") or 0)
+                    tout = int(row.get("tokensOut") or 0)
+                    total_req += req
+                    total_in += tin
+                    total_out += tout
+                    breakdown.append({
+                        "provider": str(row.get("provider") or row.get("group") or "Gateway"),
+                        "requests": req,
+                        "tokens_in": tin,
+                        "tokens_out": tout,
+                        "cost_usd": float(row.get("costUsd") or 0.0),
+                    })
+                out["gateway_requests_total"] = total_req
+                out["gateway_tokens_in"] = total_in
+                out["gateway_tokens_out"] = total_out
+                out["provider_usage"] = breakdown
+        except Exception:  # noqa: BLE001
+            pass
+
+        with self._lock:
+            self._cli_telemetry_cache = (now, out)
+        return out
+
+    def select_gateway_models(self, preferred_role: str = "general") -> list[str]:
+        """Return prioritized candidate gateway models, favoring reliable auto/* aliases over unconfigured vendor IDs."""
         probe = self.probe_omniroute(timeout=0.9)
-        models = probe.get("models") or []
+        models = list(probe.get("models") or [])
         if not models:
-            return None
-        if preferred_role in {"coding", "architecture", "workflow"}:
-            for kw in ("claude", "sonnet", "gemini-2.5", "gemini", "gpt-4o", "qwen", "coder", "deepseek"):
-                for m in models:
-                    if kw in m.lower():
-                        return m
-        return models[0]
+            return []
+
+        def _score(m: str) -> tuple[int, str]:
+            low = m.lower()
+            is_auto = low.startswith("auto/")
+            is_dva_experimental = low.startswith("dva/")
+            base = 0
+            if preferred_role in {"coding", "architecture", "workflow"}:
+                if low == "auto/gemini":
+                    base = 100
+                elif low == "auto/claude":
+                    base = 98
+                elif low == "auto/gpt":
+                    base = 96
+                elif low == "auto/qwen":
+                    base = 94
+                elif low == "auto/glm":
+                    base = 92
+                elif low == "auto/llama":
+                    base = 88
+                elif low == "auto/kimi":
+                    base = 86
+                elif is_auto:
+                    base = 84
+                elif any(k in low for k in ("gemini-2.5", "claude-3", "sonnet", "gpt-4o", "qwen", "deepseek")) and not is_dva_experimental:
+                    base = 80
+                elif not is_dva_experimental:
+                    base = 65
+                else:
+                    base = 30
+            else:
+                if low in {"auto/gemini", "auto/gpt", "auto/claude", "auto/qwen", "auto/glm", "auto/llama"}:
+                    base = 95
+                elif is_auto:
+                    base = 88
+                elif not is_dva_experimental:
+                    base = 70
+                else:
+                    base = 30
+            return (base, low)
+
+        return sorted(models, key=_score, reverse=True)
+
+    def select_gateway_model(self, preferred_role: str = "general") -> str | None:
+        ranked = self.select_gateway_models(preferred_role=preferred_role)
+        return ranked[0] if ranked else None
 
     def sync_project_context(
         self,
@@ -658,7 +807,27 @@ class OmniRouteEngine:
                     pass
 
             phase, guidance = self._compute_connection_phase(probe)
-            active_gateway_model = probe["models"][0] if probe["models"] else ""
+            active_gateway_model = self.select_gateway_model("coding") or (probe["models"][0] if probe["models"] else "")
+            cli_telemetry = (
+                self._probe_cli_usage_and_providers(force=force_probe)
+                if probe["reachable"]
+                else {
+                    "configured_providers_count": None,
+                    "configured_providers": [],
+                    "gateway_requests_total": 0,
+                    "gateway_tokens_in": 0,
+                    "gateway_tokens_out": 0,
+                    "provider_usage": [],
+                }
+            )
+            quota_reset_in_seconds: int | None = None
+            if self._quota_exhausted and self._quota_reset_at:
+                try:
+                    rem = int((datetime.fromisoformat(self._quota_reset_at) - datetime.now(UTC)).total_seconds())
+                    quota_reset_in_seconds = max(0, rem)
+                except ValueError:
+                    quota_reset_in_seconds = None
+
             if phase == "connected" and self._mode == "online":
                 self._fallback_active = False
                 if not self._last_sync_at:
@@ -686,6 +855,20 @@ class OmniRouteEngine:
                 "log_tail": list(self._log_tail),
                 "quota_exhausted": self._quota_exhausted,
                 "quota_reset_at": self._quota_reset_at,
+                "quota_reset_in_seconds": quota_reset_in_seconds,
+                "usage_limits": {
+                    "configured_providers_count": cli_telemetry["configured_providers_count"],
+                    "configured_providers": cli_telemetry["configured_providers"],
+                    "omnis_requests_succeeded": self._requests_succeeded,
+                    "omnis_requests_failed": self._requests_failed,
+                    "omnis_requests_rate_limited": self._requests_rate_limited,
+                    "last_request_at": self._last_request_at,
+                    "last_model_used": self._last_model_used,
+                    "gateway_requests_total": cli_telemetry["gateway_requests_total"],
+                    "gateway_tokens_in": cli_telemetry["gateway_tokens_in"],
+                    "gateway_tokens_out": cli_telemetry["gateway_tokens_out"],
+                    "provider_usage": cli_telemetry["provider_usage"],
+                },
                 "fallback_active": self._fallback_active,
                 "fallback_reason": self._fallback_reason,
                 "ponytail_stats": {
@@ -1109,9 +1292,9 @@ class OmniRouteEngine:
         timeout: float = 45.0,
         on_token: Callable[[str], None] | None = None,
     ) -> dict[str, Any]:
-        """Call the live OmniRoute OpenAI-compatible /v1/chat/completions endpoint with Ponytail + Shared Envelope."""
-        model = self.select_gateway_model(preferred_role=role)
-        if not model:
+        """Call the live OmniRoute OpenAI-compatible /v1/chat/completions endpoint with automatic multi-model failover."""
+        candidates = self.select_gateway_models(preferred_role=role)[:3]
+        if not candidates:
             raise RuntimeError("No OmniRoute gateway models available.")
 
         with self._lock:
@@ -1130,55 +1313,81 @@ class OmniRouteEngine:
         ]
 
         headers = {"Content-Type": "application/json", **self._auth_headers()}
-        payload: dict[str, Any] = {
-            "model": model,
-            "messages": messages,
-            "max_tokens": max_tokens,
-            "temperature": temperature,
-            "stream": False,
-        }
         url = f"{self._omniroute_url}/chat/completions"
-        with httpx.Client(timeout=httpx.Timeout(connect=6.0, read=timeout, write=15.0, pool=6.0)) as client:
-            resp = client.post(url, headers=headers, json=payload)
-            if resp.status_code == 429:
-                raise RuntimeError("HTTP 429 rate limit exceeded on OmniRoute free-tier provider")
-            resp.raise_for_status()
-            data = resp.json()
+        last_exc: Exception | None = None
 
-        choices = data.get("choices") or []
-        text = ""
-        if choices and isinstance(choices[0], dict):
-            msg = choices[0].get("message") or {}
-            text = str(msg.get("content") or "").strip()
-        if not text:
-            raise RuntimeError(f"Empty response returned by OmniRoute model '{model}'")
+        for model in candidates:
+            payload: dict[str, Any] = {
+                "model": model,
+                "messages": messages,
+                "max_tokens": max_tokens,
+                "temperature": temperature,
+                "stream": False,
+            }
+            try:
+                with httpx.Client(timeout=httpx.Timeout(connect=6.0, read=timeout, write=15.0, pool=6.0)) as client:
+                    resp = client.post(url, headers=headers, json=payload)
+                    if resp.status_code == 429:
+                        retry_after = resp.headers.get("Retry-After") or resp.headers.get("retry-after") or ""
+                        raise RuntimeError(
+                            f"HTTP 429 rate limit exceeded on OmniRoute model '{model}'"
+                            + (f" (retry-after={retry_after})" if retry_after else "")
+                        )
+                    resp.raise_for_status()
+                    data = resp.json()
 
-        if on_token is not None:
-            on_token(text)
+                choices = data.get("choices") or []
+                text = ""
+                if choices and isinstance(choices[0], dict):
+                    msg = choices[0].get("message") or {}
+                    text = str(msg.get("content") or "").strip()
+                if not text:
+                    raise RuntimeError(f"Empty response returned by OmniRoute model '{model}'")
 
-        used_model = str(data.get("model") or model)
-        with self._lock:
-            if self._envelope.active_model != used_model:
-                self._envelope.record_handoff(self._envelope.active_model, used_model, f"OmniRoute {role} routing")
-            self._fallback_active = False
-            self._fallback_reason = ""
-            self._total_tokens_saved += comp_prompt["saved_tokens_est"]
-            self._total_pii_redacted += comp_prompt["pii_redacted_count"]
-            self._save_state()
+                if on_token is not None:
+                    on_token(text)
 
-        return {
-            "text": text,
-            "model": used_model,
-            "route": "online_omniroute",
-            "tokens_saved_est": comp_prompt["saved_tokens_est"] + envelope_snap["saved_tokens_est"],
-            "pii_redacted": comp_prompt["pii_redacted_count"] + envelope_snap["pii_redacted_count"],
-        }
+                used_model = str(data.get("model") or model)
+                now_iso = datetime.now(UTC).isoformat(timespec="seconds")
+                with self._lock:
+                    if self._envelope.active_model != used_model:
+                        self._envelope.record_handoff(self._envelope.active_model, used_model, f"OmniRoute {role} routing")
+                    self._fallback_active = False
+                    self._fallback_reason = ""
+                    self._requests_succeeded += 1
+                    self._last_request_at = now_iso
+                    self._last_model_used = used_model
+                    self._total_tokens_saved += comp_prompt["saved_tokens_est"]
+                    self._total_pii_redacted += comp_prompt["pii_redacted_count"]
+                    self._save_state()
+
+                return {
+                    "text": text,
+                    "model": used_model,
+                    "route": "online_omniroute",
+                    "tokens_saved_est": comp_prompt["saved_tokens_est"] + envelope_snap["saved_tokens_est"],
+                    "pii_redacted": comp_prompt["pii_redacted_count"] + envelope_snap["pii_redacted_count"],
+                }
+            except Exception as exc:  # noqa: BLE001
+                last_exc = exc
+                continue
+
+        if last_exc is not None:
+            raise last_exc
+        raise RuntimeError("All OmniRoute gateway candidates failed.")
 
     def record_gateway_fallback(self, exc: Exception, *, local_model_name: str = "ollama-local") -> None:
         err_str = str(exc).lower()
         is_quota = "429" in err_str or "quota" in err_str or "rate limit" in err_str
-        reset_iso = (datetime.now(UTC) + timedelta(hours=1)).isoformat(timespec="seconds") if is_quota else None
+        retry_secs = 3600
+        m_retry = re.search(r"retry-after=(\d+)", err_str)
+        if m_retry:
+            retry_secs = max(30, min(86400, int(m_retry.group(1))))
+        reset_iso = (datetime.now(UTC) + timedelta(seconds=retry_secs)).isoformat(timespec="seconds") if is_quota else None
         with self._lock:
+            self._requests_failed += 1
+            if is_quota:
+                self._requests_rate_limited += 1
             self._quota_exhausted = is_quota
             self._quota_reset_at = reset_iso
             self._fallback_active = True
@@ -1188,6 +1397,7 @@ class OmniRouteEngine:
                 else f"OmniRoute unavailable ({str(exc)[:80]}). Continuing on Local Ollama."
             )
             self._envelope.record_handoff(self._envelope.active_model, local_model_name, self._fallback_reason)
+            self._save_state()
         self._publish_event("system.notification.os_alert", {
             "title": "OMNIS Switched to Local Ollama Fallback",
             "body": self._fallback_reason,

@@ -57,12 +57,22 @@ export function HomePage() {
   const [googleSnap, setGoogleSnap] = useState<Record<string, unknown> | null>(null);
   const [gwsSyncingHome, setGwsSyncingHome] = useState(false);
   const [nowClock, setNowClock] = useState<Date>(() => new Date());
-  const [worldTopStory, setWorldTopStory] = useState<{ title: string; topic: string; source: string } | null>(null);
+  const [worldStories, setWorldStories] = useState<Array<{ title: string; topic: string; source: string }>>([]);
+  const [worldStoryIdx, setWorldStoryIdx] = useState(0);
 
   useEffect(() => {
     const tick = window.setInterval(() => setNowClock(new Date()), 10_000);
     return () => window.clearInterval(tick);
   }, []);
+
+  // Rotate verified World Awareness headline on Home every 10 seconds
+  useEffect(() => {
+    if (worldStories.length <= 1) return;
+    const timer = window.setInterval(() => {
+      setWorldStoryIdx((i) => (i + 1) % worldStories.length);
+    }, 10_000);
+    return () => window.clearInterval(timer);
+  }, [worldStories.length]);
 
   const refreshGoogleSnap = async (activeRef?: { current: boolean }) => {
     try {
@@ -78,24 +88,33 @@ export function HomePage() {
   useEffect(() => {
     const activeRef = { current: true };
     void refreshGoogleSnap(activeRef);
-    void api.worldAwareness?.()
-      .then((res) => {
-        if (!activeRef.current || !res || typeof res !== "object") return;
-        const items = Array.isArray((res as Record<string, unknown>).items)
-          ? ((res as Record<string, unknown>).items as Record<string, unknown>[])
-          : [];
-        const first = items[0];
-        if (first && first.title) {
-          setWorldTopStory({
-            title: String(first.title),
-            topic: String(first.topic ?? "Live"),
-            source: String(first.source ?? ""),
-          });
-        }
-      })
-      .catch(() => {});
+    const loadWorld = () => {
+      void api.worldAwareness?.()
+        .then((res) => {
+          if (!activeRef.current || !res || typeof res !== "object") return;
+          const items = Array.isArray((res as Record<string, unknown>).items)
+            ? ((res as Record<string, unknown>).items as Record<string, unknown>[])
+            : [];
+          const clean = items
+            .filter((item) => Boolean(item?.title))
+            .slice(0, 20)
+            .map((item) => ({
+              title: String(item.title),
+              topic: String(item.topic ?? "Live"),
+              source: String(item.source ?? ""),
+            }));
+          if (clean.length > 0) setWorldStories(clean);
+        })
+        .catch(() => {});
+    };
+    loadWorld();
+    const onCalUpdate = () => void refreshGoogleSnap(activeRef);
+    window.addEventListener("omnis:google-calendar-updated", onCalUpdate);
+    const calPoll = window.setInterval(() => void refreshGoogleSnap(activeRef), 30_000);
     return () => {
       activeRef.current = false;
+      window.removeEventListener("omnis:google-calendar-updated", onCalUpdate);
+      window.clearInterval(calPoll);
     };
   }, []);
 
@@ -170,20 +189,30 @@ export function HomePage() {
     .toUpperCase();
 
   const nextCalendarEvent = (() => {
-    const first = gwsCalList[0];
-    if (!first) return null;
-    const title = String(first.title ?? first.summary ?? "").trim();
-    if (!title) return null;
-    const rawStart = String(first.start ?? first.start_time ?? first.when ?? "");
+    const nowMs = Date.now() - 5 * 60_000;
+    const parsed = gwsCalList
+      .map((ev) => {
+        const title = String(ev.title ?? ev.summary ?? "").trim();
+        const rawStart = String(ev.scheduled_at ?? ev.start ?? ev.start_time ?? ev.when ?? "").trim();
+        const dt = rawStart ? new Date(rawStart) : null;
+        const ms = dt && !Number.isNaN(dt.getTime()) ? dt.getTime() : Number.POSITIVE_INFINITY;
+        return { title, dt, ms };
+      })
+      .filter((item) => Boolean(item.title))
+      .sort((a, b) => a.ms - b.ms);
+    const upcoming = parsed.find((item) => item.ms >= nowMs) ?? parsed[0];
+    if (!upcoming) return null;
     let timeHint = "";
-    if (rawStart) {
-      const dt = new Date(rawStart);
-      if (!Number.isNaN(dt.getTime())) {
-        timeHint = dt.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-      }
+    if (upcoming.dt && Number.isFinite(upcoming.ms)) {
+      const sameDay = upcoming.dt.toDateString() === nowClock.toDateString();
+      timeHint = sameDay
+        ? upcoming.dt.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
+        : upcoming.dt.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
     }
-    return { title, timeHint };
+    return { title: upcoming.title, timeHint };
   })();
+
+  const worldTopStory = worldStories.length > 0 ? worldStories[worldStoryIdx % worldStories.length] : null;
   const gwsLastSync = (() => {
     const raw = gwsStatus.last_synced_at ? String(gwsStatus.last_synced_at) : "";
     if (!raw) return "Not synced";
@@ -528,18 +557,27 @@ export function HomePage() {
               type="button"
               className="omnis-ambient-world-btn"
               onClick={() => navigate("/world")}
-              title="Open World Awareness Live Briefings"
+              title="Open World Awareness Live Briefings (rotates every 10s)"
             >
               <span className="omnis-ambient-kicker">
                 {worldTopStory
-                  ? `WORLD · ${worldTopStory.topic.replace(/_/g, " ").toUpperCase()}`
+                  ? `WORLD · ${worldTopStory.topic.replace(/_/g, " ").toUpperCase()}${worldStories.length > 1 ? ` · ${(worldStoryIdx % worldStories.length) + 1}/${worldStories.length}` : ""}`
                   : "WORLD AWARENESS"}
               </span>
-              <span className="omnis-ambient-headline omnis-ambient-headline-right">
-                {worldTopStory
-                  ? worldTopStory.title
-                  : "Sync live verified world briefings ↗"}
-              </span>
+              <AnimatePresence mode="wait">
+                <motion.span
+                  key={worldTopStory ? `${worldStoryIdx}-${worldTopStory.title}` : "world-empty"}
+                  className="omnis-ambient-headline omnis-ambient-headline-right"
+                  initial={{ opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4 }}
+                  transition={{ duration: 0.28, ease: spatialEase }}
+                >
+                  {worldTopStory
+                    ? worldTopStory.title
+                    : "Sync live verified world briefings ↗"}
+                </motion.span>
+              </AnimatePresence>
             </button>
           </motion.div>
         )}

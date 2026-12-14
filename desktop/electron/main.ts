@@ -22,6 +22,11 @@ const BACKEND_HEALTH_MAX_POLLS = 100; // 100 * 300ms = 30s cold-start tolerance
 const BACKEND_HEALTH_POLL_MS = 300;
 const MAX_LOG_BYTES = 5 * 1024 * 1024;
 
+// Required on Windows 10/11 so Electron native OS notifications render reliably in Action Center (including dev mode)
+if (process.platform === "win32") {
+  app.setAppUserModelId("com.omnis.desktop");
+}
+
 interface BackendStartupDiagnostics {
   status: "ready" | "starting" | "crashed" | "port_conflict" | "launch_failed" | "external";
   backendUrl: string;
@@ -509,22 +514,51 @@ function showAndNavigate(window: BrowserWindow, route: string) {
 let sseAbortController: AbortController | null = null;
 let sseReconnectTimer: NodeJS.Timeout | null = null;
 let trayAlertCount = 0;
+const seenWorkflowToastKeys = new Set<string>();
 
 function classifyLiveSseAlert(
   eventType: string,
   payload: Record<string, unknown>,
   prefs: Record<string, unknown>,
-): { title: string; body: string; route: string } | null {
+): { title: string; body: string; route: string; urgent?: boolean } | null {
   const ev = eventType.toLowerCase();
   if (prefs.muted === true || prefs.os_toasts_enabled === false) return null;
-  if (prefs.in_quiet_hours_now === true && ev !== "system.notification.os_alert") return null;
+  if (
+    prefs.in_quiet_hours_now === true
+    && ev !== "system.notification.os_alert"
+    && ev !== "google.meeting_soon"
+  ) {
+    return null;
+  }
 
-  if ((ev === "approval.created" || ev === "approval.pending") && prefs.alert_approvals !== false) {
+  if (
+    (ev === "approval.created" || ev === "approval.pending" || (ev === "approval.changed" && Boolean(payload.added)))
+    && prefs.alert_approvals !== false
+  ) {
     return {
       title: `OMNIS Approval Needed: ${String(payload.title ?? payload.action ?? "Review Required").slice(0, 56)}`,
-      body: String(payload.reason ?? payload.summary ?? "A privileged action awaits your explicit approval.").slice(0, 150),
+      body: String(payload.reason ?? payload.summary ?? "Open Approval Center to review and execute.").slice(0, 150),
       route: "/activity",
     };
+  }
+  if (ev === "workflow.updated" && prefs.alert_workflows !== false) {
+    const wf = (payload.workflow ?? {}) as Record<string, unknown>;
+    const wfId = String(wf.id ?? "");
+    const wfState = String(wf.state ?? "").toUpperCase();
+    if (wfId && ["COMPLETED", "FAILED", "AWAITING_APPROVAL"].includes(wfState)) {
+      const dedupeKey = `${wfId}:${wfState}`;
+      if (!seenWorkflowToastKeys.has(dedupeKey)) {
+        seenWorkflowToastKeys.add(dedupeKey);
+        if (seenWorkflowToastKeys.size > 80) seenWorkflowToastKeys.clear();
+        const proj = String(wf.project_name ?? wf.objective ?? "Workflow Studio").slice(0, 50);
+        const label = wfState === "COMPLETED" ? "Complete" : wfState === "FAILED" ? "Needs Attention" : "Approval Gate";
+        return {
+          title: `Workflow ${label}: ${proj}`,
+          body: String(wf.blocker_reason ?? "Click to inspect or launch in Workflow Studio.").slice(0, 150),
+          route: "/workflows",
+        };
+      }
+    }
   }
   if (
     (ev === "workflow.completed" || ev === "workflow.failed" || ev === "workflow.awaiting_approval")
@@ -543,13 +577,15 @@ function classifyLiveSseAlert(
       title: "OMNIS Core Stabilizing",
       body: String(payload.diagnosis ?? "Execution safely paused. Click to choose a recovery path.").slice(0, 150),
       route: "/workspace",
+      urgent: true,
     };
   }
   if ((ev === "google.urgent_alert" || ev === "google.meeting_soon") && prefs.alert_google_urgent !== false) {
     return {
       title: String(payload.title ?? "Google Workspace Alert").slice(0, 64),
-      body: String(payload.body ?? payload.summary ?? "Urgent workspace update detected.").slice(0, 150),
+      body: String(payload.body ?? payload.summary ?? "Upcoming meeting or urgent workspace update.").slice(0, 150),
       route: "/google",
+      urgent: ev === "google.meeting_soon",
     };
   }
   if (ev === "system.notification.os_alert") {
@@ -557,6 +593,7 @@ function classifyLiveSseAlert(
       title: String(payload.title ?? "OMNIS Real-Time Alert").slice(0, 64),
       body: String(payload.body ?? "Real-time notification pipeline verified.").slice(0, 150),
       route: String(payload.route ?? "/activity"),
+      urgent: true,
     };
   }
   return null;
@@ -614,11 +651,12 @@ function startLiveEventStreamAlerts(window: BrowserWindow) {
             if (tray) {
               tray.setToolTip(`OMNIS (${trayAlertCount} alert${trayAlertCount === 1 ? "" : "s"}) — ${alert.title}`);
             }
-            const osDnd = await detectOsDoNotDisturb();
+            const osDnd = alert.urgent ? false : await detectOsDoNotDisturb();
             if (!osDnd && Notification.isSupported()) {
               const notif = new Notification({
                 title: alert.title,
                 body: alert.body,
+                icon: createTrayIcon(),
                 silent: false,
               });
               notif.on("click", () => {

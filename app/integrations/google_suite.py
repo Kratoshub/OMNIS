@@ -296,6 +296,7 @@ class GoogleWorkspaceIntelligenceService:
             timeout=httpx.Timeout(8.0, connect=3.5),
             limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
         )
+        self._notified_meeting_ids: set[str] = set()
 
     # -------------------------------------------------------------------------
     # ENDPOINT BASES (100% Real Google Cloud URLs by default; configurable for E2E)
@@ -389,12 +390,52 @@ class GoogleWorkspaceIntelligenceService:
             pass
 
     def _scheduler_loop(self) -> None:
-        while not self._stop.wait(timeout=self._poll_interval):
+        while not self._stop.wait(timeout=min(60, max(15, int(self._poll_interval)))):
             try:
+                self.check_upcoming_meeting_reminders("desktop-user")
                 if self.check_online():
                     self.run_due_automations("desktop-user")
             except Exception:
                 logger.debug("Google background sync skipped", exc_info=True)
+
+    def check_upcoming_meeting_reminders(self, user_id: str, *, lead_minutes: int = 60) -> list[dict[str, Any]]:
+        """Notify user via OS-level notification + SSE whenever a synced Google Calendar meeting starts within 1 hour."""
+        fired: list[dict[str, Any]] = []
+        now = datetime.now(UTC)
+        try:
+            events = self._database.list_google_items(user_id, "calendar")
+        except Exception:  # noqa: BLE001
+            return fired
+
+        for ev in events:
+            ev_id = str(ev.get("id") or "")
+            raw_sched = str(ev.get("scheduled_at") or "").strip()
+            if not ev_id or not raw_sched or ev_id in self._notified_meeting_ids:
+                continue
+            try:
+                ev_dt = datetime.fromisoformat(raw_sched.replace("Z", "+00:00"))
+                if ev_dt.tzinfo is None:
+                    ev_dt = ev_dt.replace(tzinfo=UTC)
+            except ValueError:
+                continue
+            mins_away = (ev_dt - now).total_seconds() / 60.0
+            if 0.0 < mins_away <= float(lead_minutes):
+                self._notified_meeting_ids.add(ev_id)
+                mins_label = max(1, round(mins_away))
+                title = str(ev.get("title") or "Upcoming Meeting")
+                local_time = ev_dt.astimezone().strftime("%I:%M %p").lstrip("0")
+                alert_payload = {
+                    "event_id": ev_id,
+                    "title": f"Meeting in {mins_label} min: {title}",
+                    "body": f"Starts at {local_time}. Click to open Google Calendar & Pre-Meeting Brief.",
+                    "route": "/google",
+                    "minutes_until": mins_label,
+                    "scheduled_at": raw_sched,
+                }
+                self._publish("google.meeting_soon", alert_payload)
+                self._publish("system.notification.os_alert", alert_payload)
+                fired.append(alert_payload)
+        return fired
 
     # -------------------------------------------------------------------------
     # GOOGLE OAUTH 2.0 PKCE LOGIN, TOKEN REFRESH, & ACCOUNT MANAGEMENT
@@ -1612,7 +1653,7 @@ class GoogleWorkspaceIntelligenceService:
         attendees: list[str] | None = None,
     ) -> dict[str, Any]:
         token = self._ensure_valid_token(user_id)
-        start_dt = datetime.fromisoformat(start_iso)
+        start_dt = datetime.fromisoformat(start_iso.strip().replace("Z", "+00:00"))
         if start_dt.tzinfo is None:
             start_dt = start_dt.replace(tzinfo=UTC)
         end_dt = start_dt + timedelta(minutes=max(5, int(duration_minutes)))
@@ -1632,6 +1673,11 @@ class GoogleWorkspaceIntelligenceService:
             json=body,
             timeout=8.0,
         )
+        if resp.status_code == 403:
+            raise GoogleApiError(
+                "Google Calendar write access is not enabled yet. Open Google → Permissions & Security, "
+                "set Google Calendar to 'Read + Write', save, and click Re-Authorize."
+            )
         if resp.status_code not in {200, 201}:
             raise GoogleApiError(f"Calendar event creation failed ({resp.status_code}): {resp.text[:240]}")
         ev = resp.json()
@@ -1652,6 +1698,20 @@ class GoogleWorkspaceIntelligenceService:
                 "attendees": [a.get("email") for a in ev.get("attendees", []) if a.get("email")] or clean_attendees,
             },
         )
+        local_when = start_dt.astimezone().strftime("%b %d · %I:%M %p").lstrip("0")
+        self._publish("google.calendar.updated", {
+            "user_id": user_id,
+            "event_id": saved["id"],
+            "title": saved["title"],
+            "scheduled_at": saved["scheduled_at"],
+            "body": f"Scheduled for {local_when} and synced to Home & Google Calendar.",
+        })
+        self._publish("system.notification.os_alert", {
+            "title": f"Meeting Created: {saved['title']}",
+            "body": f"Scheduled for {local_when} · Synced to Home & Calendar.",
+            "route": "/google",
+        })
+        self.check_upcoming_meeting_reminders(user_id)
         cfg = self._database.get_google_config(user_id)
         if location and cfg["maps_api_key"].strip() and cfg["home_address"].strip():
             try:
@@ -2304,7 +2364,14 @@ class GoogleWorkspaceIntelligenceService:
             title=title,
             payload=payload,
         )
-        self._publish("approval.changed", {"user_id": user_id, "added": action_id, "kind": "google_action"})
+        self._publish("approval.changed", {
+            "user_id": user_id,
+            "added": action_id,
+            "kind": "google_action",
+            "title": title,
+            "service": service,
+            "action_type": action_type,
+        })
         return created
 
     def approve_action(self, user_id: str, action_id: str) -> dict[str, Any]:

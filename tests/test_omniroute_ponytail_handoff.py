@@ -169,3 +169,26 @@ def test_guided_phases_project_workflow_sync_and_key_security(tmp_path: Path, mo
     # 5. OAuth provider allowlist blocks arbitrary injection
     with pytest.raises(ValueError, match="Unsupported OAuth provider"):
         eng.launch_oauth_provider("gemini && calc.exe")
+
+    # 6. Model selection prefers reliable auto/* frontier routes over experimental dva/* aliases
+    monkeypatch.setattr(
+        eng,
+        "probe_omniroute",
+        lambda timeout=1.4, force=False: {
+            "reachable": True,
+            "auth_required": False,
+            "models": ["dva/claude-fable-5-1-max", "auto/glm", "auto/gemini", "auto/qwen"],
+            "endpoint": "http://127.0.0.1:20128/v1",
+        },
+    )
+    ranked = eng.select_gateway_models("coding")
+    assert ranked[0] == "auto/gemini"
+    assert ranked[-1] == "dva/claude-fable-5-1-max"
+
+    # 7. Real usage_limits + quota_reset_in_seconds surface cleanly
+    eng.record_gateway_fallback(RuntimeError("HTTP 429 rate limit exceeded (retry-after=1800)"))
+    st_lim = eng.status(force_probe=True)
+    assert st_lim["quota_exhausted"] is True
+    assert st_lim["quota_reset_in_seconds"] is not None
+    assert 1700 <= st_lim["quota_reset_in_seconds"] <= 1805
+    assert st_lim["usage_limits"]["omnis_requests_rate_limited"] >= 1

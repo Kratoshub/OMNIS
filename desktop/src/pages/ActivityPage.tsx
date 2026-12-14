@@ -44,14 +44,18 @@ export function ActivityPage() {
     const id = String(item.id ?? "");
     const kind = String(item.kind ?? "plan");
     try {
-      if (kind === "plugin_action") await api.approvePluginProposal?.(id);
+      if (kind === "google_action") {
+        await api.approveGoogleAction(id);
+        window.dispatchEvent(new CustomEvent("omnis:google-calendar-updated"));
+      }
+      else if (kind === "plugin_action") await api.approvePluginProposal?.(id);
       else if (kind === "runtime_execution") await api.executeRuntime(String(item.runtime_id ?? id));
       else if (kind === "plan" && item.runtime_id) await api.approveRuntime(String(item.runtime_id));
       else if (item.coding_action_id) await api.approveCodingAction(String(item.coding_action_id));
       else if (kind === "terminal") await api.approveTerminal(id);
       else if (kind === "changeset") await api.approveChangeSet(id);
       else await api.approvePlan(id);
-      setNotice("Approved cleanly.");
+      setNotice(kind === "google_action" ? "Google Workspace action approved & executed." : "Approved cleanly.");
       setCoreState("SUCCESS", "Approval granted.");
       await refresh();
     } catch (err) {
@@ -63,7 +67,8 @@ export function ActivityPage() {
     const id = String(item.id ?? "");
     const kind = String(item.kind ?? "plan");
     try {
-      if (kind === "plugin_action") await api.rejectPluginProposal?.(id);
+      if (kind === "google_action") await api.rejectGoogleAction(id);
+      else if (kind === "plugin_action") await api.rejectPluginProposal?.(id);
       else if (item.coding_action_id) await api.rejectCodingAction(String(item.coding_action_id));
       else await api.rejectApproval(id);
       setNotice("Proposal rejected.");
@@ -180,7 +185,9 @@ export function ActivityPage() {
                   <h3 style={{ margin: "8px 0 4px", fontSize: 15 }}>
                     {String(item.title ?? item.command ?? item.id ?? "Pending Approval")}
                   </h3>
-                  <p className="muted" style={{ margin: 0 }}>Review before OMNIS executes this action.</p>
+                  <p className="muted" style={{ margin: 0 }}>
+                    {String(item.summary ?? "Review before OMNIS executes this action.")}
+                  </p>
                 </div>
                 <div style={{ display: "flex", gap: 8 }}>
                   <button type="button" className="btn-gold" onClick={() => void approveItem(item)}>

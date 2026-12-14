@@ -89,7 +89,50 @@ export default function App() {
       try {
         const parsed: unknown = JSON.parse(ev.data);
         if (parsed && typeof parsed === "object") {
-          pending.push(parsed as Record<string, unknown>);
+          const rec = parsed as Record<string, unknown>;
+          const evType = String(rec.event_type ?? "").toLowerCase();
+          const payload = (rec.payload ?? {}) as Record<string, unknown>;
+          if (
+            evType === "system.notification.os_alert"
+            || evType === "google.meeting_soon"
+            || (evType === "approval.changed" && Boolean(payload.added))
+          ) {
+            const title = String(
+              payload.title
+              ?? (evType === "approval.changed" ? "Approval Queued in OMNIS" : "OMNIS Alert"),
+            );
+            const body = String(
+              payload.body
+              ?? (evType === "approval.changed" ? "Review and approve in Activity → Approvals." : ""),
+            );
+            const route = String(
+              payload.route
+              ?? (evType === "approval.changed" ? "/activity" : evType === "google.meeting_soon" ? "/google" : "/activity"),
+            );
+            window.dispatchEvent(new CustomEvent("omnis:live-alert-toast", { detail: { title, body, route } }));
+            // Fallback native browser Notification when running outside Electron
+            if (
+              typeof window !== "undefined"
+              && !window.omnisDesktop
+              && "Notification" in window
+              && window.Notification.permission === "granted"
+            ) {
+              try {
+                new window.Notification(title, { body });
+              } catch {
+                // ignore blocked browser notification
+              }
+            }
+          }
+          if (
+            evType === "google.calendar.updated"
+            || evType === "google.meeting_soon"
+            || evType === "approval.changed"
+            || evType === "approval.approved"
+          ) {
+            window.dispatchEvent(new CustomEvent("omnis:google-calendar-updated"));
+          }
+          pending.push(rec);
           if (flushTimer === undefined) flushTimer = window.setTimeout(flush, 80);
         }
       } catch {

@@ -1216,6 +1216,10 @@ class AutonomousExecutionEngine:
                 self._save_and_broadcast(wf)
 
             coder_model = self._synthesis.select_live_model("coder")
+            if self._omniroute_engine is not None and self._omniroute_engine.is_inference_ready():
+                gw_model = self._omniroute_engine.select_gateway_model(preferred_role="coding")
+                if gw_model:
+                    coder_model = f"omniroute/{gw_model}"
             fs_files, _fs_arch = synthesize_fullstack_workspace(
                 proot,
                 wf["objective"],
@@ -1987,6 +1991,38 @@ class AutonomousExecutionEngine:
         wf["remaining_seconds"] = 0.0
         wf["blocker_reason"] = "Cancelled by user."
         return self._save_and_broadcast(wf)
+
+    def delete_workflow(self, workflow_id: str, user_id: str) -> dict[str, Any]:
+        """Stop any running worker/preview for this workflow, delete it cleanly, and broadcast sync."""
+        wf = self._database.get_autonomous_workflow(workflow_id, user_id)
+        if wf is None:
+            raise LookupError(f"Unknown workflow: {workflow_id}")
+        with self._lock:
+            self._control_flags[workflow_id] = "CANCEL"
+            cancel_ev = self._cancel_events.get(workflow_id)
+            if cancel_ev is not None:
+                cancel_ev.set()
+            pause_ev = self._pause_events.get(workflow_id)
+            if pause_ev is not None:
+                pause_ev.set()
+        proj_id = wf.get("project_id")
+        if proj_id and self._live_app_runner is not None:
+            try:
+                self._live_app_runner.stop(str(proj_id))
+            except Exception:  # noqa: BLE001
+                pass
+        deleted = self._database.delete_autonomous_workflow(workflow_id, user_id)
+        with self._lock:
+            self._control_flags.pop(workflow_id, None)
+            self._pause_events.pop(workflow_id, None)
+            self._cancel_events.pop(workflow_id, None)
+            self._active_workers.pop(workflow_id, None)
+        self._publish("workflow.deleted", {
+            "user_id": user_id,
+            "workflow_id": workflow_id,
+            "project_id": proj_id,
+        })
+        return {"deleted": bool(deleted), "workflow_id": workflow_id, "project_id": proj_id}
 
     def list_workflows(self, user_id: str, limit: int = 20) -> list[dict[str, Any]]:
         return [self._enrich_display_fields(w) for w in self._database.list_autonomous_workflows(user_id, limit=limit)]

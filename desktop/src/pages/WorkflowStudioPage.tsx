@@ -164,6 +164,23 @@ export function WorkflowStudioPage() {
     }
   };
 
+  const handleDeleteWorkflow = async (wfId: string, label: string) => {
+    if (actionBusyId) return;
+    if (!window.confirm(`Delete workflow "${label}" from Workflow Studio?`)) return;
+    setActionBusyId(`${wfId}:delete`);
+    setError("");
+    try {
+      await api.deleteAutonomousWorkflow?.(wfId);
+      setWorkflows((prev) => prev.filter((w) => String(w.id ?? "") !== wfId));
+      setCoreState("IDLE", `Removed workflow "${label}".`);
+      await Promise.allSettled([refresh(), loadWorkflows()]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not delete workflow.");
+    } finally {
+      setActionBusyId(null);
+    }
+  };
+
   const launchLiveApp = async (wf: Json) => {
     const projectId = String(wf.project_id ?? "");
     if (!projectId) return;
@@ -374,8 +391,19 @@ export function WorkflowStudioPage() {
           </div>
         </section>
 
-        {/* Right: Active & Historical Workflows */}
-        <section style={{ display: "grid", gap: 14 }}>
+        {/* Right: Scrollable Active & Historical Workflows Panel */}
+        <section
+          data-testid="workflow-studio-list"
+          style={{
+            display: "grid",
+            gap: 14,
+            alignContent: "start",
+            maxHeight: "calc(100vh - 280px)",
+            minHeight: 420,
+            overflowY: "auto",
+            paddingRight: 6,
+          }}
+        >
           {workflows.length === 0 ? (
             <div className="glass-panel" style={{ padding: 36, textAlign: "center" }}>
               <p className="eyebrow">READY FOR SYNTHESIS</p>
@@ -497,6 +525,18 @@ export function WorkflowStudioPage() {
                           </button>
                         </>
                       )}
+                      <button
+                        type="button"
+                        className="btn-glass btn-danger"
+                        style={{ padding: "5px 10px" }}
+                        disabled={actionBusyId !== null}
+                        onClick={() =>
+                          void handleDeleteWorkflow(id, String(wf.project_name ?? wf.objective ?? "Workflow"))
+                        }
+                        title="Delete workflow record and sync across OMNIS"
+                      >
+                        {actionBusyId === `${id}:delete` ? "Deleting…" : "Delete"}
+                      </button>
                     </div>
                   </div>
                   <div className="omnis-progress-track">

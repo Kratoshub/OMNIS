@@ -2,6 +2,7 @@ import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react
 import { AnimatePresence, motion } from "framer-motion";
 import { api } from "../api/client";
 import { glassCardVariants, spatialEase } from "../motion";
+import { useAppStore } from "../state/app-store";
 import { useCoreStore } from "../state/core-store";
 import { OmnisCore } from "../components/OmnisCore";
 import { timeOfDayGreeting } from "../components/WorkspaceShell";
@@ -692,9 +693,13 @@ export function GoogleWorkspacePage() {
     setErrorText("");
     try {
       await api.proposeGoogleAction({ service, action_type: actionType, title, payload });
-      setNotice(`Queued "${title}" in the Approval Gate — approve it to execute.`);
+      setNotice(`Queued "${title}" in Approval Center (Activity → Approvals) — approve it to execute.`);
       setCoreState("AWAITING_APPROVAL", `Approval required: ${title}`);
-      await loadDashboard(true);
+      await Promise.allSettled([
+        loadDashboard(true),
+        useAppStore.getState().refreshApprovals(),
+      ]);
+      window.dispatchEvent(new CustomEvent("omnis:google-calendar-updated"));
     } catch (err) {
       setErrorText(cleanUiError(err, "Could not queue approval-gated action."));
     }
@@ -705,14 +710,18 @@ export function GoogleWorkspacePage() {
     try {
       if (approve) {
         await api.approveGoogleAction(actionId);
-        setNotice("Approved and executed action.");
+        setNotice("Approved and executed action — synced with Google Calendar & Home.");
         setCoreState("SUCCESS", "Approved Google Workspace action executed.");
       } else {
         await api.rejectGoogleAction(actionId);
         setNotice("Rejected pending action.");
         setCoreState("IDLE", "Pending action rejected.");
       }
-      await loadDashboard(true);
+      await Promise.allSettled([
+        loadDashboard(true),
+        useAppStore.getState().refreshApprovals(),
+      ]);
+      window.dispatchEvent(new CustomEvent("omnis:google-calendar-updated"));
     } catch (err) {
       setErrorText(cleanUiError(err, "Could not resolve approval."));
     }
@@ -1644,9 +1653,14 @@ export function GoogleWorkspacePage() {
                           className="btn-gold"
                           disabled={!propEventTitle.trim() || !propEventStart}
                           onClick={() => {
-                            void handleProposeAction("calendar", "calendar.create_event", `Schedule: ${propEventTitle}`, {
-                              title: propEventTitle,
-                              scheduled_at: new Date(propEventStart).toISOString(),
+                            const parsed = new Date(propEventStart);
+                            if (Number.isNaN(parsed.getTime())) {
+                              setErrorText("Please pick a valid meeting date and time.");
+                              return;
+                            }
+                            void handleProposeAction("calendar", "calendar.create_event", `Schedule: ${propEventTitle.trim()}`, {
+                              title: propEventTitle.trim(),
+                              scheduled_at: parsed.toISOString(),
                               duration_minutes: 45,
                             });
                             setPropEventTitle("");

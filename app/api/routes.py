@@ -603,7 +603,32 @@ def event_stream(request: Request, since_id: int = 0) -> StreamingResponse:
 @router.get("/approvals")
 def list_approvals(user_id: str, request: Request) -> list[dict[str, object]]:
     _authorize_project("project.read", user_id)
-    return request.app.state.approval_expiry.list_pending(user_id)
+    pending = list(request.app.state.approval_expiry.list_pending(user_id))
+    # Merge approval-gated Google Workspace actions (meetings, emails, tasks, docs) into Unified Approval Center
+    try:
+        google_actions = request.app.state.database.list_google_pending_actions(
+            user_id, state="AWAITING_APPROVAL",
+        )
+        for act in google_actions:
+            payload = act.get("payload") if isinstance(act.get("payload"), dict) else {}
+            sched = str(payload.get("scheduled_at") or payload.get("start_iso") or "")
+            summary = f"Google {str(act.get('service') or 'workspace').title()} · {act.get('action_type')}"
+            if sched:
+                summary += f" · {sched[:16].replace('T', ' ')}"
+            pending.append({
+                "id": str(act["id"]),
+                "kind": "google_action",
+                "service": str(act.get("service") or "google"),
+                "action_type": str(act.get("action_type") or ""),
+                "title": str(act.get("title") or "Google Workspace Action"),
+                "summary": summary,
+                "payload": payload,
+                "state": "PENDING",
+                "created_at": str(act.get("created_at") or ""),
+            })
+    except Exception:  # noqa: BLE001
+        pass
+    return pending
 
 
 @router.post("/approvals/{approval_id}/approve")
@@ -611,6 +636,25 @@ def approve_approval(approval_id: str, data: ApprovalInput,
                      request: Request) -> dict[str, object]:
     _authorize_project("project.write", data.user_id)
     _expire_due_approvals(request)
+    # Check approval-gated Google Workspace actions first (gact-*)
+    try:
+        google_actions = request.app.state.database.list_google_pending_actions(
+            data.user_id, state="AWAITING_APPROVAL",
+        )
+        g_item = next((row for row in google_actions if row["id"] == approval_id), None)
+    except Exception:  # noqa: BLE001
+        g_item = None
+    if g_item is not None:
+        try:
+            executed = request.app.state.google_suite.approve_action(data.user_id, approval_id)
+            request.app.state.event_bus.publish(
+                "approval.approved",
+                {"id": approval_id, "kind": "google_action", "service": g_item.get("service"), "user_id": data.user_id},
+            )
+            return {"status": "SUCCESS", "kind": "google_action", "id": approval_id, "result": executed}
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     item = next(
         (row for row in request.app.state.database.list_pending_approvals(data.user_id)
          if row["id"] == approval_id),
@@ -638,6 +682,20 @@ def reject_approval(approval_id: str, data: ApprovalInput,
                     request: Request) -> dict[str, object]:
     _authorize_project("project.write", data.user_id)
     _expire_due_approvals(request)
+    try:
+        google_actions = request.app.state.database.list_google_pending_actions(
+            data.user_id, state="AWAITING_APPROVAL",
+        )
+        g_item = next((row for row in google_actions if row["id"] == approval_id), None)
+    except Exception:  # noqa: BLE001
+        g_item = None
+    if g_item is not None:
+        request.app.state.google_suite.reject_action(data.user_id, approval_id)
+        request.app.state.event_bus.publish(
+            "approval.rejected", {"id": approval_id, "kind": "google_action", "user_id": data.user_id},
+        )
+        return {"status": "SUCCESS", "kind": "google_action", "id": approval_id}
+
     item = next(
         (row for row in request.app.state.database.list_pending_approvals(data.user_id)
          if row["id"] == approval_id),

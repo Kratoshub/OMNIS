@@ -55,6 +55,20 @@ interface OmniRouteState {
   log_tail?: string[];
   quota_exhausted: boolean;
   quota_reset_at: string | null;
+  quota_reset_in_seconds?: number | null;
+  usage_limits?: {
+    configured_providers_count: number | null;
+    configured_providers: Array<{ name: string; provider: string; status: string; cooldown_until?: string | null }>;
+    omnis_requests_succeeded: number;
+    omnis_requests_failed: number;
+    omnis_requests_rate_limited: number;
+    last_request_at: string | null;
+    last_model_used: string;
+    gateway_requests_total: number;
+    gateway_tokens_in: number;
+    gateway_tokens_out: number;
+    provider_usage: Array<{ provider: string; requests: number; tokens_in: number; tokens_out: number; cost_usd: number }>;
+  };
   fallback_active: boolean;
   fallback_reason: string;
   ponytail_stats: { total_tokens_saved: number; total_pii_redacted: number };
@@ -802,6 +816,112 @@ export function OmniRoutePanel() {
                 </>
               )}
             </div>
+
+            {/* Live Usage, Connected Providers & Quota Refresh Window */}
+            {state?.omniroute_reachable && state.usage_limits && (
+              <div
+                data-testid="omniroute-usage-limits"
+                style={{
+                  marginTop: 10,
+                  padding: "10px 12px",
+                  borderRadius: 10,
+                  border:
+                    state.usage_limits.configured_providers_count === 0
+                      ? "1px solid rgba(245, 158, 11, 0.38)"
+                      : "1px solid rgba(56, 232, 255, 0.22)",
+                  background: "rgba(5, 8, 14, 0.45)",
+                  display: "grid",
+                  gap: 6,
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <span className="eyebrow" style={{ margin: 0, fontSize: 9.5 }}>
+                    USAGE · PROVIDERS · QUOTA REFRESH
+                  </span>
+                  <span className={`badge ${state.quota_exhausted ? "badge-amber" : "badge-emerald"}`} style={{ fontSize: 10 }}>
+                    {state.quota_exhausted
+                      ? state.quota_reset_in_seconds != null
+                        ? `⏱ Resets in ${Math.max(1, Math.ceil(state.quota_reset_in_seconds / 60))}m`
+                        : "⏱ Rate-Limited (Local Fallback)"
+                      : "● Quota Healthy"}
+                  </span>
+                </div>
+
+                <div className="omnis-chip-row">
+                  <span
+                    className={`badge ${
+                      state.usage_limits.configured_providers_count === 0 ? "badge-amber" : "badge-emerald"
+                    }`}
+                    style={{ fontSize: 10.5 }}
+                  >
+                    Providers: {state.usage_limits.configured_providers_count ?? "Checking…"} connected
+                  </span>
+                  <span className="badge badge-cyan mono" style={{ fontSize: 10.5 }}>
+                    Gateway Requests: {state.usage_limits.gateway_requests_total}
+                  </span>
+                  <span className="badge badge-gold mono" style={{ fontSize: 10.5 }}>
+                    OMNIS Calls: {state.usage_limits.omnis_requests_succeeded} ok / {state.usage_limits.omnis_requests_failed} fallback
+                  </span>
+                  {(state.usage_limits.gateway_tokens_in > 0 || state.usage_limits.gateway_tokens_out > 0) && (
+                    <span className="badge badge-cyan mono" style={{ fontSize: 10.5 }}>
+                      Tokens: {state.usage_limits.gateway_tokens_in.toLocaleString()} in / {state.usage_limits.gateway_tokens_out.toLocaleString()} out
+                    </span>
+                  )}
+                </div>
+
+                {state.quota_exhausted && state.quota_reset_at && (
+                  <p className="mono" style={{ margin: 0, fontSize: 11, color: "var(--gold-bright)" }}>
+                    Next Quota Refresh: {new Date(state.quota_reset_at).toLocaleTimeString()} · Local Ollama running seamlessly until then.
+                  </p>
+                )}
+
+                {state.usage_limits.configured_providers_count === 0 && (
+                  <div style={{ display: "grid", gap: 6 }}>
+                    <p style={{ margin: 0, fontSize: 11.5, color: "#f59e0b", lineHeight: 1.45 }}>
+                      0 upstream AI providers are connected inside OmniRoute yet — so Chat &amp; Workflow Studio are currently falling back to Local Ollama. Connect a free-tier provider below to unlock Frontier models:
+                    </p>
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                      <button
+                        type="button"
+                        className="btn-gold"
+                        style={{ padding: "4px 10px", fontSize: 11 }}
+                        onClick={() => window.open(`${dashboardUrl.replace(/\/dashboard$/, "")}/dashboard`, "_blank", "noopener,noreferrer")}
+                      >
+                        Open Providers in Dashboard ↗
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-glass"
+                        style={{ padding: "4px 10px", fontSize: 11 }}
+                        disabled={oauthBusy !== null}
+                        onClick={() => void handleOAuthConnect("gemini", "Google Gemini")}
+                      >
+                        Connect Google Gemini
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-glass"
+                        style={{ padding: "4px 10px", fontSize: 11 }}
+                        disabled={oauthBusy !== null}
+                        onClick={() => void handleOAuthConnect("copilot", "GitHub Copilot")}
+                      >
+                        Connect GitHub Copilot
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {state.usage_limits.provider_usage.length > 0 && (
+                  <div className="omnis-chip-row" style={{ marginTop: 2 }}>
+                    {state.usage_limits.provider_usage.slice(0, 4).map((row) => (
+                      <span key={row.provider} className="badge mono" style={{ fontSize: 10 }}>
+                        {row.provider}: {row.requests} req
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Live Ecosystem Sync Strip (Core · Projects · Workflow Studio · Chat) */}
             <div

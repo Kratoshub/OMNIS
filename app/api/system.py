@@ -1240,6 +1240,18 @@ def cancel_autonomous_workflow(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
+@router.delete("/workflows/{workflow_id}")
+def delete_autonomous_workflow(
+    request: Request, workflow_id: str, user_id: str = "desktop-user",
+) -> dict:
+    from fastapi import HTTPException
+
+    try:
+        return request.app.state.autonomous_engine.delete_workflow(workflow_id, user_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
 @router.post("/workflows/{workflow_id}/check-breach")
 def check_workflow_deadline_breach(
     request: Request, workflow_id: str, payload: dict | None = None,

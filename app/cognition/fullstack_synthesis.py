@@ -1200,21 +1200,23 @@ def _synthesize_bespoke_relational_page_html(
     )
 
     prompt = (
-        f'Build a complete, bespoke, interactive HTML5 page for "{project_name}" ({schema["domain"]}).\n'
+        f'You are a Principal Product Designer & Staff Frontend Engineer crafting a production-grade, bespoke web application page for "{project_name}" ({schema["domain"]}).\n'
         f'USER REQUEST: "{objective}"\n'
         f'CURRENT PAGE: {page["title"]} (slug: {page["slug"]}, purpose: {page.get("purpose", page["title"])})\n'
         f'{focus_spec}\n'
         f'TOP NAVIGATION LINKS (MUST include exact hrefs): {nav_spec}\n'
         f'STYLESHEET (MUST include exact tag in <head>): <link rel="stylesheet" href="/styles.css" />\n'
         f'{css_hint}'
-        f'LIVE BACKEND API SCRIPT: <script src="/api.js"></script>\n'
+        f'OFFLINE CHARTING LIBRARY (optional for dashboards/analytics): <script src="/vendor/chart.umd.js"></script>\n'
+        f'LIVE BACKEND API SCRIPT (MUST include): <script src="/api.js"></script>\n'
         "LIVE MULTI-ENTITY API CLIENT (already loaded via /api.js):\n"
         "  - await window.AppApi.stats() -> { counts: { <table>: n }, total_records, entity_count, relationship_count }\n"
         + "\n".join(api_summary_lines)
-        + "\n\nCRITICAL DESIGN RULES:\n"
-        "- Craft a modern, domain-authentic UI tailored to THIS page and entity (cards, badges, clean table or grid, crisp forms).\n"
-        "- Use ONLY exact field names from the entity schema above when posting JSON to `window.AppApi.<entity>.create(...)`.\n"
-        "- Guard all forms with `event.preventDefault()`. No external CDN links. No TODO placeholders.\n"
+        + "\n\nFRONTIER-GRADE PRODUCT QUALITY CONSTITUTION:\n"
+        "- Do NOT build a generic bare CRUD table. Build a rich, executive-grade SaaS workspace tailored authentically to this exact industry.\n"
+        "- Include: polished navigation shell with active state, live KPI metric strip with real computed values, instant client-side search + status/category filter pills, interactive Chart.js visualization on dashboard/analytics views (using `/vendor/chart.umd.js`), clean modal or slide-over creation/edit form, status badges, empty states, and subtle micro-interactions.\n"
+        "- Use ONLY exact field names from the entity schema above when posting JSON to `window.AppApi.<entity>.create(...)` / `.update(id, ...)`.\n"
+        "- Guard all forms with `event.preventDefault()`. Zero external CDN links. Zero TODO placeholders.\n"
         "- Return ONLY the complete HTML document starting with <!DOCTYPE html> and ending with </html>."
     )
     try:
@@ -1222,7 +1224,7 @@ def _synthesize_bespoke_relational_page_html(
             model=model_used,
             prompt=prompt,
             json_mode=False,
-            max_tokens=4096,
+            max_tokens=6144,
             temperature=0.25,
         )
         html = _strip_code_fences(raw)
@@ -1325,36 +1327,64 @@ def synthesize_fullstack_workspace(
         "tests/test_api.py": generate_relational_test_api_py(schema),
     }
 
-    # Phase 2, 4, 5, 6, 10: Domain-Native Multi-Page UI (Lifecycles + Computed KPIs) + Aesthetic Critic
+    # Phase 2, 4, 5, 6, 10: Domain-Native Multi-Page UI (Frontier Bespoke UI when OmniRoute/Frontier active; verified local design system otherwise)
     by_table = {e["table"]: e for e in schema["entities"]}
     lifecycles_map = expert_profile.get("lifecycles") or {}
     hero_tagline = domain_intel.get("tagline") or expert_profile.get("tagline") or schema["domain"]
     design_reviews: dict[str, dict[str, Any]] = {}
+    low_model = str(model_used or "").lower()
+    is_frontier_model = (
+        ollama_caller is not None
+        and (
+            low_model.startswith("omniroute/")
+            or any(tok in low_model for tok in ("claude", "gemini", "gpt-4", "gpt-5", "sonnet", "opus", "qwen3"))
+        )
+    )
+    styles_bundle = files.get("frontend/styles.css", "") + "\n" + files.get("frontend/components.css", "")
     for pg in schema["pages"]:
         entity_table = pg.get("entity")
         is_dash = not entity_table
         if on_progress:
-            on_progress(f"Building domain-native {pg['file']} ({pg['title']})")
-        if is_dash:
-            page_html = generate_premium_dashboard_html(
-                schema,
-                clean_name,
-                hero_tagline,
-                palette,
-                domain_intel=domain_intel,
-                expert_profile=expert_profile,
-                domain_components=domain_components,
+            on_progress(
+                f"{'Synthesizing frontier bespoke' if is_frontier_model else 'Building domain-native'} {pg['file']} ({pg['title']})"
             )
-        else:
-            ent = by_table[entity_table]
-            pg["view_mode"] = select_entity_view_mode(ent)
-            page_html = generate_premium_entity_html(
-                schema,
-                clean_name,
-                pg,
-                ent,
-                lifecycle_stages=lifecycles_map.get(entity_table),
-            )
+        page_html = ""
+        if is_frontier_model and ollama_caller is not None:
+            try:
+                candidate_html = _synthesize_bespoke_relational_page_html(
+                    schema,
+                    clean_name,
+                    objective,
+                    pg,
+                    model_used=model_used,
+                    ollama_caller=ollama_caller,
+                    styles_css=styles_bundle,
+                )
+                if len(candidate_html) >= 600 and "window.AppApi" in candidate_html:
+                    page_html = candidate_html
+            except Exception:  # noqa: BLE001
+                page_html = ""
+        if not page_html:
+            if is_dash:
+                page_html = generate_premium_dashboard_html(
+                    schema,
+                    clean_name,
+                    hero_tagline,
+                    palette,
+                    domain_intel=domain_intel,
+                    expert_profile=expert_profile,
+                    domain_components=domain_components,
+                )
+            else:
+                ent = by_table[entity_table]
+                pg["view_mode"] = select_entity_view_mode(ent)
+                page_html = generate_premium_entity_html(
+                    schema,
+                    clean_name,
+                    pg,
+                    ent,
+                    lifecycle_stages=lifecycles_map.get(entity_table),
+                )
 
         review = evaluate_design_quality(page_html, is_dashboard=is_dash)
         if not review["passed"]:
