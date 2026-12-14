@@ -631,16 +631,21 @@ export const useAppStore = create<AppState>((set, get) => ({
               const normalizedItemContent = item.role === "assistant"
                 ? normalizeAssistantReply(item.content)
                 : item.content;
-              const matchIndex = remaining.findIndex((current) =>
-                current.role === item.role
-                && (current.content === item.content || current.content === normalizedItemContent));
+              let matchIndex = remaining.findIndex((current) => current.id === item.id);
+              if (matchIndex < 0) {
+                matchIndex = remaining.findIndex((current) =>
+                  current.role === item.role
+                  && (current.content === item.content || current.content === normalizedItemContent));
+              }
               const current = matchIndex >= 0 ? remaining.splice(matchIndex, 1)[0] : undefined;
               return {
                 ...(current ?? {
                   id: item.id, role: item.role as ChatMessage["role"],
-                  content: item.content, timestamp: item.created_at,
+                  content: normalizedItemContent, timestamp: item.created_at,
                 }),
                 id: item.id,
+                content: normalizedItemContent,
+                streaming: false,
                 clientKey: current?.clientKey ?? current?.id ?? item.id,
                 timestamp: item.created_at,
                 ...(item.attachments?.length
@@ -648,7 +653,9 @@ export const useAppStore = create<AppState>((set, get) => ({
                   : {}),
               };
             });
-          synced.push(...remaining);
+          // Never re-append unmatched `remaining` items — persisted SQLite messages are
+          // authoritative for this conversation and re-appending caused ghost replies
+          // to stick at the bottom after every new turn.
           saveMessages(synced);
           return { messages: synced };
         });

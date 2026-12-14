@@ -1038,7 +1038,7 @@ class RequestPipeline:
         google_suite = getattr(self, "_google_suite", None)
         is_google_mutation_or_route = bool(
             re.search(
-                r"\b(?:schedule|reschedule|cancel|send|draft|create\s+(?:a\s+)?google\s+doc|append|add\s+(?:a\s+)?google\s+task|complete\s+(?:google\s+task)|traffic\s+to|route\s+from|commute\s+to|automate\s+google|sync\s+google|google\s+workspace\s+summary)\b",
+                r"\b(?:schedule|reschedule|cancel|send|draft|create\s+(?:a\s+)?google\s+doc|append|add\s+(?:a\s+)?google\s+task|complete\s+(?:google\s+task)|traffic\s+to|route\s+from|commute\s+to|automate\s+google|sync\s+google|google\s+workspace(?:\s+summary)?|check\s+(?:my\s+)?google\s+(?:workspace|drive|gmail|docs|calendar|tasks)|search\s+(?:my\s+)?google\s+(?:drive|gmail|docs|calendar|tasks))\b",
                 request.message,
                 re.IGNORECASE,
             )
@@ -1366,12 +1366,48 @@ class RequestPipeline:
                     msg_low,
                 )
             )
-            if matched_projs or asks_cross_os:
+            is_narrow_symbol_lookup = bool(
+                re.search(
+                    r"\b(?:what\s+calls|who\s+calls|what\s+depends\s+on|who\s+depends\s+on|what\s+breaks\s+if|impact\s+of\s+changing|where\s+is\s+.+\s+implemented|which\s+(?:files|functions|classes)\s+(?:call|use|depend))\b",
+                    msg_low,
+                )
+            )
+            asks_active_project_advisory = (
+                not is_narrow_symbol_lookup
+                and bool(all_user_projects)
+                and (
+                    bool(
+                        re.search(
+                            r"\b(?:this|the|current|active)\s+(?:project|repo|repository|codebase|code\s+base|app|application|workspace)\b",
+                            msg_low,
+                        )
+                    )
+                    or bool(
+                        re.match(
+                            r"^(?:please\s+)?(?:analyze|analyse|plan|research|compare|review|evaluate|audit|explain|summarize|summarise|suggest|recommend|create\s+a\s+(?:step[- ]by[- ]step\s+)?plan)\b",
+                            msg_low.strip(),
+                        )
+                    )
+                )
+            )
+            if matched_projs or asks_cross_os or asks_active_project_advisory:
                 if question_type == QuestionType.PERSONAL_FACT:
                     question_type = QuestionType.REPOSITORY_INTELLIGENCE
                 from pathlib import Path as _Path
 
-                target_projs = matched_projs if matched_projs else all_user_projects[:6]
+                if matched_projs:
+                    target_projs = matched_projs
+                elif asks_active_project_advisory:
+                    selected_proj = next(
+                        (p for p in all_user_projects if request.project_id and p.id == request.project_id),
+                        None,
+                    ) or next(
+                        (p for p in all_user_projects if getattr(p, "is_active", False)),
+                        None,
+                    )
+                    target_projs = [selected_proj] if selected_proj is not None else all_user_projects[:3]
+                else:
+                    target_projs = all_user_projects[:6]
                 for p in target_projs:
                     arch_summary = ""
                     arch_file = _Path(p.root_path) / "architecture.json"

@@ -648,15 +648,23 @@ class ProactiveIntelligenceEngine:
         open_task_count = sum(
             1 for t in all_tasks if str(t.get("status", "")).lower() in {"pending", "in_progress"}
         )
+        local_hour = datetime.now().hour
+        briefing_period = (
+            "Morning Briefing"
+            if 5 <= local_hour < 12
+            else "Afternoon Briefing"
+            if 12 <= local_hour < 17
+            else "Evening Briefing"
+        )
         headline = (
-            f"Morning Briefing: {len(pending_approvals)} approval(s) need your decision, "
+            f"{briefing_period}: {len(pending_approvals)} approval(s) need your decision, "
             f"{len(active_missions_summary)} active mission(s), and {open_task_count} open task(s)."
             if (pending_approvals or active_missions_summary or open_task_count)
-            else "Morning Briefing: Your operating system is clear and ready for a new mission."
+            else f"{briefing_period}: Your operating system is clear and ready for a new mission."
         )
 
         return {
-            "title": "Morning Briefing",
+            "title": briefing_period,
             "generated_at": now.isoformat(timespec="seconds"),
             "headline": headline,
             "priorities": priorities[:4],

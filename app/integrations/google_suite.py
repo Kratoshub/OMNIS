@@ -2765,36 +2765,100 @@ class GoogleWorkspaceIntelligenceService:
                     "rule": rule,
                 }
 
-            # 9. Sync & Live Summary
-            self.sync_all(user_id)
+            # 9. Sync & Live Summary / Targeted Workspace Query
+            # Avoid redundant blocking sync if already synced within the last 120 seconds.
+            last_sync_raw = str(cfg.get("last_sync_at") or "").strip()
+            needs_sync = True
+            if last_sync_raw:
+                try:
+                    last_dt = datetime.fromisoformat(last_sync_raw.replace("Z", "+00:00"))
+                    if last_dt.tzinfo is None:
+                        last_dt = last_dt.replace(tzinfo=UTC)
+                    if (datetime.now(UTC) - last_dt).total_seconds() < 120:
+                        needs_sync = False
+                except ValueError:
+                    needs_sync = True
+            if needs_sync or "sync" in lower:
+                try:
+                    self.sync_all(user_id)
+                except Exception:  # noqa: BLE001 - fall back to cached live data if transient error
+                    pass
             dash = self.dashboard(user_id)
-            sections: list[str] = [
-                f"### Real-Time Google Workspace Summary (`{dash['status']['account_email'] or 'Signed In'}`)",
+
+            # Check if user asked for a specific topic/filter after "for ..."
+            topic_match = re.search(
+                r"(?:check\s+(?:my\s+)?google\s+workspace\s+for|search\s+(?:my\s+)?google\s+(?:workspace|drive|gmail|docs|calendar|tasks)\s+for)\s+(.+)$",
+                text,
+                re.IGNORECASE,
+            )
+            topic = topic_match.group(1).strip(" .?!\"'") if topic_match else ""
+            topic_low = topic.lower()
+            focus_emails = bool(re.search(r"\b(mails?|emails?|gmail|inbox|unread|messages?)\b", lower))
+            focus_calendar = bool(re.search(r"\b(meetings?|calendar|schedules?|events?|agenda)\b", lower))
+            focus_drive = bool(re.search(r"\b(docs?|sheets?|drive|files?|forms?)\b", lower))
+            focus_tasks = bool(re.search(r"\b(tasks?|todos?|to-dos?)\b", lower))
+            has_specific_focus = focus_emails or focus_calendar or focus_drive or focus_tasks
+
+            keyword_terms = [
+                tok for tok in re.findall(r"[a-z0-9]{3,}", topic_low)
+                if tok not in {
+                    "for", "the", "and", "with", "recent", "latest", "unread", "upcoming",
+                    "all", "my", "google", "workspace", "mail", "mails", "email", "emails",
+                    "gmail", "inbox", "doc", "docs", "file", "files", "drive", "meeting",
+                    "meetings", "calendar", "task", "tasks", "summary", "check", "show",
+                }
             ]
-            if dash["proactive_alerts"]:
+
+            def _matches_topic(item: dict[str, Any]) -> bool:
+                if not keyword_terms:
+                    return True
+                hay = f"{item.get('title', '')} {item.get('subtitle', '')} {item.get('summary', '')}".lower()
+                return any(term in hay for term in keyword_terms)
+
+            account_label = dash["status"]["account_email"] or "Signed In"
+            header = (
+                f"### Google Workspace Results for \"{topic}\" (`{account_label}`)"
+                if topic
+                else f"### Real-Time Google Workspace Summary (`{account_label}`)"
+            )
+            sections: list[str] = [header]
+
+            cal_items = [ev for ev in dash.get("calendar", []) if _matches_topic(ev)]
+            mail_items = [m for m in dash.get("gmail", []) if _matches_topic(m)]
+            drive_items = [d for d in dash.get("drive", []) if _matches_topic(d)]
+            task_items = [t for t in dash.get("tasks", []) if _matches_topic(t)]
+
+            if not has_specific_focus and dash.get("proactive_alerts") and not keyword_terms:
                 sections.append(
-                    "**Live Alerts & Commute Updates:**\n"
+                    "**Live Alerts & Updates:**\n"
                     + "\n".join(f"- {a['title']}" for a in dash["proactive_alerts"][:4])
                 )
-            if dash["calendar"]:
+            if (focus_calendar or not has_specific_focus) and cal_items:
                 sections.append(
-                    "**Upcoming Google Calendar:**\n"
-                    + "\n".join(f"- **{ev['title']}** ({ev['subtitle']}) — `{ev.get('scheduled_at') or ''}`" for ev in dash["calendar"][:5])
+                    f"**Upcoming Google Calendar ({len(cal_items)}):**\n"
+                    + "\n".join(f"- **{ev['title']}** ({ev['subtitle']}) — `{ev.get('scheduled_at') or ''}`" for ev in cal_items[:6])
                 )
-            if dash["gmail"]:
+            if (focus_emails or not has_specific_focus) and mail_items:
                 sections.append(
-                    "**Gmail Inbox:**\n"
-                    + "\n".join(f"- **{m['title']}** ({m['subtitle']}) · `{m['status']}`" for m in dash["gmail"][:5])
+                    f"**Gmail Inbox ({len(mail_items)} matched):**\n"
+                    + "\n".join(f"- **{m['title']}** ({m['subtitle']}) · `{m['status']}`" for m in mail_items[:6])
                 )
-            if dash["drive"]:
+            if (focus_drive or not has_specific_focus) and drive_items:
                 sections.append(
-                    "**Recent Google Drive Files:**\n"
-                    + "\n".join(f"- **{d['title']}** ({d['subtitle']})" for d in dash["drive"][:4])
+                    f"**Google Drive, Docs & Forms ({len(drive_items)} matched):**\n"
+                    + "\n".join(f"- **{d['title']}** ({d['subtitle']})" for d in drive_items[:6])
                 )
-            if dash["tasks"]:
+            if (focus_tasks or not has_specific_focus) and task_items:
                 sections.append(
-                    "**Google Tasks:**\n"
-                    + "\n".join(f"- **{t['title']}** (`{t['status']}`)" for t in dash["tasks"][:5])
+                    f"**Google Tasks ({len(task_items)} matched):**\n"
+                    + "\n".join(f"- **{t['title']}** (`{t['status']}`)" for t in task_items[:6])
+                )
+            if len(sections) == 1:
+                sections.append(
+                    f"No synced Google Workspace items matched **\"{topic or text}\"** "
+                    f"(currently synced: {len(dash.get('gmail', []))} emails, "
+                    f"{len(dash.get('drive', []))} files, {len(dash.get('calendar', []))} meetings, "
+                    f"{len(dash.get('tasks', []))} tasks)."
                 )
             return {"status": "ANSWERED", "message": "\n\n".join(sections), "dashboard": dash}
 
