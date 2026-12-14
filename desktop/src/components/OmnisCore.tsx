@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import * as THREE from "three";
 import { spatialSpring } from "../motion";
-import { CORE_STATE_META, type CoreState, useCoreStore } from "../state/core-store";
+import { CORE_STATE_META, type CoreState, getLiveKeystrokeSeq, useCoreStore } from "../state/core-store";
 
 interface OmnisCoreProps {
   size?: "hero" | "dock" | "boot" | "mini";
@@ -417,14 +417,6 @@ export function OmnisCore({
   themeRef.current = theme;
   progressRef.current = activeProgress;
 
-  // Trigger a crisp plasma energy pulse across SVG/Dock/Mini cores on keystrokes & activity
-  useEffect(() => {
-    if (pulseNonce === 0) return;
-    setPulseKick(true);
-    const t = window.setTimeout(() => setPulseKick(false), 210);
-    return () => window.clearTimeout(t);
-  }, [pulseNonce]);
-
   const prefersReducedMotion = useMemo(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
     return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -437,6 +429,15 @@ export function OmnisCore({
     && !prefersReducedMotion
     && graphicsTier !== "lite"
     && detectWebGLSupport();
+
+  // Trigger a crisp plasma energy pulse ONLY on lightweight 2D SVG/Dock/Mini cores
+  // (3D WebGL handles keystrokes directly at 60fps without CSS class snapping or flicker)
+  useEffect(() => {
+    if (pulseNonce === 0 || useWebGL) return;
+    setPulseKick(true);
+    const t = window.setTimeout(() => setPulseKick(false), 210);
+    return () => window.clearTimeout(t);
+  }, [pulseNonce, useWebGL]);
 
   useEffect(() => {
     setWebglReady(false);
@@ -628,7 +629,16 @@ export function OmnisCore({
       let lastTime = 0;
       let elapsed = 0;
       let lastPulse = pulseRef.current;
-      let pulseBoost = 0;
+      let lastKeystrokeSeq = getLiveKeystrokeSeq();
+      let targetPulse = 0;
+      let smoothPulse = 0;
+      let smoothSpeed = CORE_STATE_META[stateRef.current].ringSpeed;
+
+      // Pre-allocated scratch colors so the 60fps render loop performs zero GC allocations
+      const tmpCoreColor = new THREE.Color();
+      const tmpGlowColor = new THREE.Color();
+      const tmpGoldColor = new THREE.Color();
+      const tmpEnergyColor = new THREE.Color();
 
       // Paint first WebGL frame immediately, then fade smoothly over the SVG underlay
       renderer.render(scene, camera);
@@ -644,18 +654,30 @@ export function OmnisCore({
         const minInterval = heavyLoad ? 50 : 16;
         if (now - lastTime < minInterval) return;
 
-        const dt = Math.min((now - lastTime) / 1000, 0.1) || 0.016;
+        const dt = Math.min((now - lastTime) / 1000, 0.064) || 0.016;
         lastTime = now;
         elapsed += dt;
 
+        // Smoothly absorb discrete state pulses & live 60fps keystrokes without sudden jumps or flicker
         if (pulseRef.current !== lastPulse) {
           lastPulse = pulseRef.current;
-          pulseBoost = 0.28;
+          targetPulse = Math.min(0.32, targetPulse + 0.16);
         }
-        pulseBoost = Math.max(0, pulseBoost - dt * 0.85);
+        const liveKeySeq = getLiveKeystrokeSeq();
+        if (liveKeySeq !== lastKeystrokeSeq) {
+          lastKeystrokeSeq = liveKeySeq;
+          targetPulse = Math.min(0.28, targetPulse + 0.09);
+        }
+        targetPulse = Math.max(0, targetPulse - dt * 1.15);
+        smoothPulse += (targetPulse - smoothPulse) * Math.min(1, dt * 8.5);
 
-        const speed = CORE_STATE_META[cur].ringSpeed;
+        const targetSpeed = CORE_STATE_META[cur].ringSpeed;
+        smoothSpeed += (targetSpeed - smoothSpeed) * Math.min(1, dt * 5.0);
+        const speed = smoothSpeed;
         const pal = getCorePalette(cur, themeRef.current === "alabaster");
+        tmpCoreColor.set(pal.core);
+        tmpGlowColor.set(pal.glow);
+        tmpGoldColor.set(pal.gold);
 
         // Organic dual-beat Living Heartbeat pulse (calm lub-dub cadence in Idle, heightened in cognition)
         const beatFreq = cur === "IDLE" ? 1.55 : Math.min(3.4, 1.55 * speed);
@@ -664,26 +686,26 @@ export function OmnisCore({
         const heartbeat = primaryBeat * 0.062 + secondaryBeat * 0.036;
 
         plasmaUniforms.uTime.value = elapsed;
-        plasmaUniforms.uEnergy.value = speed + heartbeat * 4.5 + pulseBoost * 1.8;
-        plasmaUniforms.uCoreColor.value.lerp(new THREE.Color(pal.core), 0.08);
-        plasmaUniforms.uGlowColor.value.lerp(new THREE.Color(pal.glow), 0.08);
-        goldMat.color.lerp(new THREE.Color(pal.gold), 0.08);
-        goldMat.emissiveIntensity = 0.54 + heartbeat * 1.9 + (cur === "MEMORY_RETRIEVAL" ? 0.28 : 0);
-        coreLight.color.lerp(new THREE.Color(pal.core), 0.08);
-        coreLight.intensity = 3.4 + heartbeat * 10.0 + pulseBoost * 2.2;
-        haloUniforms.uGlowColor.value.lerp(new THREE.Color(pal.core), 0.08);
-        haloUniforms.uPulse.value = 0.38 + heartbeat * 4.8 + pulseBoost * 1.4;
+        plasmaUniforms.uEnergy.value = speed + heartbeat * 4.5 + smoothPulse * 1.5;
+        plasmaUniforms.uCoreColor.value.lerp(tmpCoreColor, 0.08);
+        plasmaUniforms.uGlowColor.value.lerp(tmpGlowColor, 0.08);
+        goldMat.color.lerp(tmpGoldColor, 0.08);
+        goldMat.emissiveIntensity = 0.54 + heartbeat * 1.9 + smoothPulse * 0.45 + (cur === "MEMORY_RETRIEVAL" ? 0.28 : 0);
+        coreLight.color.lerp(tmpCoreColor, 0.08);
+        coreLight.intensity = 3.4 + heartbeat * 10.0 + smoothPulse * 1.8;
+        haloUniforms.uGlowColor.value.lerp(tmpCoreColor, 0.08);
+        haloUniforms.uPulse.value = 0.38 + heartbeat * 4.8 + smoothPulse * 1.1;
 
         const sweepSpeed = heavyLoad || cur === "MEMORY_RETRIEVAL" ? 2.1 : 0.52;
         sweepLight.position.x = Math.cos(elapsed * sweepSpeed) * 3.5;
         sweepLight.position.y = Math.sin(elapsed * sweepSpeed) * 3.5;
 
-        const breathe = 1 + heartbeat + pulseBoost * 0.24;
+        const breathe = 1 + heartbeat + smoothPulse * 0.16;
         coreMesh.scale.setScalar(breathe);
         coreMesh.rotation.y += dt * (0.42 + heartbeat * 1.8) * speed;
         coreMesh.position.x += (targetTiltY * 0.14 - coreMesh.position.x) * 0.08;
         coreMesh.position.y += (-targetTiltX * 0.14 - coreMesh.position.y) * 0.08;
-        haloMesh.scale.setScalar(1 + heartbeat * 2.1 + pulseBoost * 0.28);
+        haloMesh.scale.setScalar(1 + heartbeat * 2.1 + smoothPulse * 0.2);
 
         // Keep gold labyrinth iconic with living depth parallax & gentle harmonic swing during thinking
         labyrinthGroup.position.z = 0.09 + Math.sin(elapsed * 1.35) * 0.045;
@@ -696,17 +718,15 @@ export function OmnisCore({
         const energyActive = heavyLoad;
         const targetEnergyOpacity = energyActive ? 0.82 : cur === "MEMORY_RETRIEVAL" ? 0.55 : 0;
         energyArcMat.opacity += (targetEnergyOpacity - energyArcMat.opacity) * 0.14;
-        energyArcMat.color.lerp(
-          new THREE.Color(cur === "MEMORY_RETRIEVAL" ? 0xf5d67b : 0x62f0ff),
-          0.1,
-        );
+        tmpEnergyColor.setHex(cur === "MEMORY_RETRIEVAL" ? 0xf5d67b : 0x62f0ff);
+        energyArcMat.color.lerp(tmpEnergyColor, 0.1);
         energyArcMesh.rotation.z -= dt * (heavyLoad ? 3.2 : 1.15);
 
-        const rippleActive = energyActive || cur === "SUCCESS" || pulseBoost > 0.05;
+        const rippleActive = energyActive || cur === "SUCCESS";
         if (rippleActive) {
           const waveCycle = (elapsed * (heavyLoad ? 0.95 : 0.6)) % 1;
           rippleMesh.scale.setScalar(0.85 + waveCycle * 1.25);
-          rippleMat.color.lerp(new THREE.Color(pal.core), 0.12);
+          rippleMat.color.lerp(tmpCoreColor, 0.12);
           rippleMat.opacity = Math.sin(waveCycle * Math.PI) * (cur === "SUCCESS" ? 0.55 : 0.36);
         } else {
           rippleMat.opacity += (0 - rippleMat.opacity) * 0.12;

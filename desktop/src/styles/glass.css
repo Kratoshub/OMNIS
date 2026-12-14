@@ -3034,6 +3034,113 @@ html[data-theme="alabaster"] .omnis-gws-revoke-confirm div {
 }
 
 /* ==========================================================================
+   GLOBAL TOP-BAR CORE PRESENCE HUD & REACTIVE OBSERVING DOCK CORE
+   ========================================================================== */
+.omnis-topbar-center {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  -webkit-app-region: no-drag;
+}
+
+.omnis-presence-anchor {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.omnis-presence-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 11px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(11, 15, 20, 0.64);
+  color: var(--text-secondary);
+  font-size: 11px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 180ms ease, background 180ms ease;
+}
+
+.omnis-presence-pill:hover {
+  border-color: color-mix(in srgb, var(--core-accent, #38e8ff) 55%, transparent);
+}
+
+.omnis-presence-pill.is-error {
+  border-color: rgba(239, 68, 68, 0.5);
+  background: rgba(127, 29, 29, 0.34);
+  color: #fecaca;
+}
+
+.omnis-presence-pill.is-awaiting_approval {
+  border-color: rgba(245, 158, 11, 0.48);
+  background: rgba(120, 53, 15, 0.28);
+  color: #fde68a;
+}
+
+.omnis-presence-pill.is-success {
+  border-color: rgba(34, 197, 94, 0.44);
+  background: rgba(20, 83, 45, 0.24);
+}
+
+.omnis-presence-popover {
+  position: fixed;
+  top: 44px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 85;
+}
+
+.omnis-dock-core-slot.is-observing {
+  position: relative;
+}
+
+.omnis-dock-core-slot.is-observing::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 1px solid rgba(56, 232, 255, 0.34);
+  box-shadow: 0 0 18px rgba(56, 232, 255, 0.24), inset 0 0 10px rgba(216, 184, 99, 0.16);
+  pointer-events: none;
+  animation: omnis-observing-ring 4.2s ease-in-out infinite;
+}
+
+@keyframes omnis-observing-ring {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 0.92;
+    transform: scale(1.04);
+  }
+}
+
+html[data-theme="alabaster"] .omnis-presence-pill {
+  background: rgba(255, 253, 248, 0.88);
+  border-color: rgba(15, 23, 36, 0.12);
+}
+
+html[data-theme="alabaster"] .omnis-presence-pill.is-error {
+  background: rgba(254, 226, 226, 0.9);
+  border-color: rgba(220, 38, 38, 0.38);
+  color: #7f1d1d;
+}
+
+html[data-theme="alabaster"] .omnis-presence-pill.is-awaiting_approval {
+  background: rgba(254, 243, 199, 0.92);
+  border-color: rgba(217, 119, 6, 0.42);
+  color: #78350f;
+}
+
+/* ==========================================================================
    HOME CORE COLOUR EXPLANATION & STABILITY RECOVERY HUD (FLOATING TOP-RIGHT)
    ========================================================================== */
 .omnis-core-status-hud {

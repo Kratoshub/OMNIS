@@ -6,6 +6,7 @@ import { spatialEase } from "../motion";
 import { useAppStore } from "../state/app-store";
 import { CORE_STATE_META, type ConnectivityMode, type WorkspaceMode, useCoreStore } from "../state/core-store";
 import { OmnisCore } from "./OmnisCore";
+import { CorePresenceHud } from "./CorePresenceHud";
 import { AmbientIntelligenceField } from "./AmbientIntelligenceField";
 import { ProjectBrainDrawer } from "./ProjectBrainDrawer";
 import { CommandPalette } from "./CommandPalette";
@@ -194,6 +195,15 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
         return;
       }
       if (
+        !e.ctrlKey
+        && !e.metaKey
+        && !e.altKey
+        && e.key.length === 1
+        && (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)
+      ) {
+        useCoreStore.getState().triggerKeystrokePulse();
+      }
+      if (
         e.key === "/"
         && !e.ctrlKey
         && !e.metaKey
@@ -344,6 +354,10 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
             </button>
           </div>
 
+          <div className="omnis-topbar-center">
+            <CorePresenceHud />
+          </div>
+
           <div className="omnis-topbar-right">
             <div className="omnis-mode-group" role="group" aria-label="Workspace mode">
               {(["focus", "builder", "research"] as WorkspaceMode[]).map((m) => (
@@ -433,7 +447,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
         <div className="omnis-stage">
           <div className="omnis-dock-wrap">
             <aside className="omnis-dock" aria-label="Primary navigation">
-              <div className="omnis-dock-core-slot">
+              <div className={`omnis-dock-core-slot ${!isHome ? "is-observing" : ""}`}>
                 <OmnisCore
                   size="dock"
                   onClick={() => toggleCoreInspector()}

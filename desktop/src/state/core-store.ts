@@ -219,6 +219,12 @@ let typingResetTimer: number | undefined;
 let transientResetTimer: number | undefined;
 let sleepShutdownTimer: number | undefined;
 let sleepDoneCallback: (() => void) | undefined;
+let liveKeystrokeSeq = 0;
+
+/** Zero-re-render monotonic counter read directly by OmnisCore's 60fps WebGL loop. */
+export function getLiveKeystrokeSeq(): number {
+  return liveKeystrokeSeq;
+}
 
 export const useCoreStore = create<CoreStoreState>((set, get) => ({
   coreState: "IDLE",
@@ -286,19 +292,22 @@ export const useCoreStore = create<CoreStoreState>((set, get) => ({
     ) {
       return;
     }
+    // Notify the 60fps WebGL Core directly without triggering a React re-render on every character
+    liveKeystrokeSeq += 1;
     if (typingResetTimer !== undefined) window.clearTimeout(typingResetTimer);
-    applyVisualAttributes(get().theme, get().graphicsTier, "USER_TYPING");
-    set((prev) => ({
-      coreState: "USER_TYPING",
-      coreDetail: CORE_STATE_META.USER_TYPING.description,
-      pulseNonce: prev.pulseNonce + 1,
-    }));
+    if (current !== "USER_TYPING") {
+      applyVisualAttributes(get().theme, get().graphicsTier, "USER_TYPING");
+      set({
+        coreState: "USER_TYPING",
+        coreDetail: CORE_STATE_META.USER_TYPING.description,
+      });
+    }
     typingResetTimer = window.setTimeout(() => {
       if (get().coreState === "USER_TYPING") {
         applyVisualAttributes(get().theme, get().graphicsTier, "IDLE");
         set({ coreState: "IDLE", coreDetail: CORE_STATE_META.IDLE.description });
       }
-    }, 1050);
+    }, 1100);
   },
 
   triggerPageTransition: () => {
