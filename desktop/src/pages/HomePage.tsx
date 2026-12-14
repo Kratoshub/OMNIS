@@ -461,6 +461,120 @@ export function HomePage() {
         )}
       </AnimatePresence>
 
+      {/* Floating Top-Right Core Colour & Stability HUD (zero clutter between Core and Greeting, zero layout shift) */}
+      <motion.div
+        className="omnis-core-status-hud"
+        data-testid="home-core-colour-status"
+        initial={{ opacity: 0, y: -6 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.04, duration: 0.34, ease: spatialEase }}
+      >
+        <button
+          type="button"
+          className={`omnis-core-status-pill is-${coreState.toLowerCase()}`}
+          style={{ "--core-accent": coreMeta.accent } as CSSProperties}
+          onClick={() => setCoreGuideOpen((v) => !v)}
+          title="Click to see why the OMNIS Core is this colour and how to stabilize it"
+        >
+          <span className="omnis-core-status-dot" style={{ background: coreMeta.accent, boxShadow: `0 0 10px ${coreMeta.accent}` }} />
+          <span className="omnis-core-status-color">{coreMeta.colorName}</span>
+          <span className="omnis-intel-sep">·</span>
+          <span className="omnis-core-status-label">{coreMeta.label}</span>
+          {coreState !== "IDLE" && (
+            <>
+              <span className="omnis-intel-sep">—</span>
+              <span className="omnis-core-status-text">{liveCoreReason}</span>
+            </>
+          )}
+          <span className="omnis-core-status-caret">{showExpandedCoreStatus ? "▴" : "▾"}</span>
+        </button>
+
+        <AnimatePresence>
+          {showExpandedCoreStatus && (
+            <motion.div
+              className={`glass-panel omnis-core-status-card ${isErrorState ? "is-error" : isApprovalState ? "is-approval" : ""}`}
+              data-testid="home-core-colour-guide"
+              initial={{ opacity: 0, y: -6, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -6, scale: 0.98 }}
+              transition={{ duration: 0.2, ease: spatialEase }}
+            >
+              <div className="omnis-core-guide-rows">
+                <div>
+                  <span className="omnis-core-guide-key">Why {coreMeta.colorName}:</span>{" "}
+                  <span>{isErrorState && coreDetail ? `${coreDetail} — ${coreMeta.why}` : coreMeta.why}</span>
+                </div>
+                <div>
+                  <span className="omnis-core-guide-key">What OMNIS is doing:</span>{" "}
+                  <span>{liveCoreReason}</span>
+                </div>
+                <div>
+                  <span className="omnis-core-guide-key">{isErrorState ? "How to stabilize OMNIS:" : "Recommended step:"}</span>{" "}
+                  <span>{liveRecoveryStep}</span>
+                </div>
+              </div>
+
+              {(isErrorState || isApprovalState) && (
+                <div className="omnis-core-guide-actions">
+                  {isErrorState && (
+                    <>
+                      <button
+                        type="button"
+                        className="btn-gold"
+                        style={{ padding: "5px 12px", fontSize: 11.5 }}
+                        onClick={() => {
+                          setCoreState("IDLE", "OMNIS Core stabilized and ready.");
+                          setCoreGuideOpen(false);
+                        }}
+                      >
+                        ✦ Stabilize Core
+                      </button>
+                      {!telemetry.ollamaReachable && (
+                        <button
+                          type="button"
+                          className="btn-glass"
+                          style={{ padding: "5px 12px", fontSize: 11.5 }}
+                          onClick={() => navigate("/models")}
+                        >
+                          Check Local Engine
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn-glass"
+                        style={{ padding: "5px 12px", fontSize: 11.5 }}
+                        onClick={() => navigate("/activity")}
+                      >
+                        Inspect Activity
+                      </button>
+                    </>
+                  )}
+                  {isApprovalState && (
+                    <button
+                      type="button"
+                      className="btn-gold"
+                      style={{ padding: "5px 12px", fontSize: 11.5 }}
+                      onClick={() => navigate(liveCoreReason.toLowerCase().includes("google") ? "/google" : "/activity")}
+                    >
+                      Review Pending Approval →
+                    </button>
+                  )}
+                </div>
+              )}
+
+              <div className="omnis-core-legend">
+                {CORE_COLOR_LEGEND.map((item) => (
+                  <span key={item.colorName} className="omnis-core-legend-item" title={item.meaning}>
+                    <span className="omnis-core-legend-dot" style={{ background: item.hex }} />
+                    <strong>{item.colorName}:</strong> {item.meaning}
+                  </span>
+                ))}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </motion.div>
+
       <div className="omnis-home-center">
         {/* Centerpiece: True-to-Logo Living 3D OMNIS Core */}
         <OmnisCore
@@ -468,116 +582,6 @@ export function HomePage() {
           onClick={() => toggleCoreInspector()}
           ariaLabel="OMNIS Living Intelligence Core — click to inspect status"
         />
-
-        {/* Live Core Colour & Activity Status Pill (explains why Core changed colour & how to stabilize) */}
-        <motion.div
-          className="omnis-core-status-wrap"
-          data-testid="home-core-colour-status"
-          initial={{ opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.02, duration: 0.34, ease: spatialEase }}
-        >
-          <button
-            type="button"
-            className={`omnis-core-status-pill is-${coreState.toLowerCase()}`}
-            style={{ "--core-accent": coreMeta.accent } as CSSProperties}
-            onClick={() => setCoreGuideOpen((v) => !v)}
-            title="Click to inspect why the OMNIS Core is this colour and view all colour meanings"
-          >
-            <span className="omnis-core-status-dot" style={{ background: coreMeta.accent, boxShadow: `0 0 10px ${coreMeta.accent}` }} />
-            <span className="omnis-core-status-color">{coreMeta.colorName}</span>
-            <span className="omnis-intel-sep">·</span>
-            <span className="omnis-core-status-label">{coreMeta.label}</span>
-            <span className="omnis-intel-sep">—</span>
-            <span className="omnis-core-status-text">{liveCoreReason}</span>
-            <span className="omnis-core-status-caret">{showExpandedCoreStatus ? "▴" : "▾"}</span>
-          </button>
-
-          <AnimatePresence>
-            {showExpandedCoreStatus && (
-              <motion.div
-                className={`glass-panel omnis-core-status-card ${isErrorState ? "is-error" : isApprovalState ? "is-approval" : ""}`}
-                data-testid="home-core-colour-guide"
-                initial={{ opacity: 0, y: -6, scale: 0.98 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: -6, scale: 0.98 }}
-                transition={{ duration: 0.22, ease: spatialEase }}
-              >
-                <div className="omnis-core-guide-rows">
-                  <div>
-                    <span className="omnis-core-guide-key">Why {coreMeta.colorName}:</span>{" "}
-                    <span>{isErrorState && coreDetail ? `${coreDetail} — ${coreMeta.why}` : coreMeta.why}</span>
-                  </div>
-                  <div>
-                    <span className="omnis-core-guide-key">What OMNIS is doing:</span>{" "}
-                    <span>{liveCoreReason}</span>
-                  </div>
-                  <div>
-                    <span className="omnis-core-guide-key">{isErrorState ? "How to stabilize OMNIS:" : "Recommended step:"}</span>{" "}
-                    <span>{liveRecoveryStep}</span>
-                  </div>
-                </div>
-
-                {(isErrorState || isApprovalState) && (
-                  <div className="omnis-core-guide-actions">
-                    {isErrorState && (
-                      <>
-                        <button
-                          type="button"
-                          className="btn-gold"
-                          style={{ padding: "5px 12px", fontSize: 11.5 }}
-                          onClick={() => {
-                            setCoreState("IDLE", "OMNIS Core stabilized and ready.");
-                            setCoreGuideOpen(false);
-                          }}
-                        >
-                          ✦ Stabilize Core
-                        </button>
-                        {!telemetry.ollamaReachable && (
-                          <button
-                            type="button"
-                            className="btn-glass"
-                            style={{ padding: "5px 12px", fontSize: 11.5 }}
-                            onClick={() => navigate("/models")}
-                          >
-                            Check Local Engine
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="btn-glass"
-                          style={{ padding: "5px 12px", fontSize: 11.5 }}
-                          onClick={() => navigate("/activity")}
-                        >
-                          Inspect Activity
-                        </button>
-                      </>
-                    )}
-                    {isApprovalState && (
-                      <button
-                        type="button"
-                        className="btn-gold"
-                        style={{ padding: "5px 12px", fontSize: 11.5 }}
-                        onClick={() => navigate(liveCoreReason.toLowerCase().includes("google") ? "/google" : "/activity")}
-                      >
-                        Review Pending Approval →
-                      </button>
-                    )}
-                  </div>
-                )}
-
-                <div className="omnis-core-legend">
-                  {CORE_COLOR_LEGEND.map((item) => (
-                    <span key={item.colorName} className="omnis-core-legend-item" title={item.meaning}>
-                      <span className="omnis-core-legend-dot" style={{ background: item.hex }} />
-                      <strong>{item.colorName}:</strong> {item.meaning}
-                    </span>
-                  ))}
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </motion.div>
 
         {/* Refined Editorial Greeting */}
         <motion.h1
