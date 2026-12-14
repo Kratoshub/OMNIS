@@ -1768,6 +1768,12 @@ class RequestPipeline:
                     google_suite=google_suite,
                     memory=getattr(self, "_memory", None),
                     tasks=getattr(self, "_tasks", None),
+                    database=getattr(getattr(self, "_projects", None), "_database", None)
+                    or getattr(getattr(self, "_google_suite", None), "_database", None),
+                    autonomous_engine=autonomous,
+                )
+                active_proj_name, other_proj_names = aggregator.active_and_other_projects(
+                    request.user_id, request.message, request.project_id,
                 )
                 ev_packages = aggregator.collect(
                     request.user_id,
@@ -1777,7 +1783,13 @@ class RequestPipeline:
                     attachments=attachments,
                 )
                 if ev_packages:
-                    unified_evidence = InsightEngine().synthesize(ev_packages, decision)
+                    unified_evidence = InsightEngine().synthesize(
+                        ev_packages,
+                        decision,
+                        message=request.message,
+                        active_project_name=active_proj_name,
+                        other_project_names=other_proj_names,
+                    )
                     if unified_evidence.total_evidence_count > 0:
                         strict_block = InsightEngine.build_strict_evidence_prompt(unified_evidence)
                         extra_memories.append({
@@ -1793,7 +1805,9 @@ class RequestPipeline:
                             "id": "evidence-aggregator",
                             "title": " + ".join(unified_evidence.domain_labels) or "Evidence Aggregator",
                             "detail": (
-                                f"{unified_evidence.total_evidence_count} verified item(s) · "
+                                f"{unified_evidence.total_evidence_count} top relevant item(s) "
+                                f"(from {unified_evidence.total_raw_evidence_count}; "
+                                f"{unified_evidence.excluded_contaminated_count} excluded) · "
                                 f"freshness: {unified_evidence.overall_freshness}"
                             ),
                             "score": unified_evidence.calibrated_confidence,

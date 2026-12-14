@@ -145,7 +145,7 @@ def test_evidence_first_cross_domain_guardrail_and_calibrated_confidence(tmp_pat
         msg = res["message"]
         assert "do not have access" not in msg.lower(), f"Refusal leaked to user: {msg}"
         assert "As an AI" not in msg, f"Generic AI disclaimer leaked: {msg}"
-        assert "Evidence Found" in msg
+        assert "Current State & Selected Evidence" in msg
         assert "Recommended Actions" in msg
         assert "Hospital API Spec Review" in msg
 

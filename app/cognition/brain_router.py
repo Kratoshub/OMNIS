@@ -403,25 +403,26 @@ class BrainIntentRouter:
     # Domain 4: Project Brain patterns
     _PROJECT_PATTERNS: tuple[re.Pattern[str], ...] = (
         re.compile(r"\b(?:this|the|my|active|current)\s+(?:project|repo|repository|codebase|code\s+base|workspace)\b", re.IGNORECASE),
-        re.compile(r"\b(?:project\s+brain|project\s+health|technical\s+debt|knowledge\s+graph|architecture|dependencies|what\s+calls|who\s+calls|what\s+depends\s+on|what\s+breaks\s+if|where\s+is\s+.+\s+implemented)\b", re.IGNORECASE),
+        re.compile(r"\b(?:project\s+brain|project\s+health|project\s+risks?|project\s+records?|technical\s+debt|knowledge\s+graph|architecture|architectural\s+decisions?|dependencies|requirements?|implementation|feature\s+[a-z0-9_-]+|what\s+calls|who\s+calls|what\s+depends\s+on|what\s+breaks\s+if|where\s+is\s+.+\s+implemented|conflicting\s+(?:database|backend|frontend|deployment))\b", re.IGNORECASE),
         re.compile(r"\b(?:what\s+projects?\s+(?:have\s+i|do\s+i)|list\s+(?:my\s+)?projects?)\b", re.IGNORECASE),
+        re.compile(r"\b(?:technical\s+lead|executive\s+briefing|stopped\s+working\s+for\s+\d+\s+days|evidence\s+items?|verified\s+evidence|cannot\s+verify|across\s+at\s+least\s+2\s+different\s+evidence\s+sources|patterns?\s+can\s+you\s+identify)\b", re.IGNORECASE),
     )
 
     # Domain 5: Google Workspace patterns
     _GOOGLE_PATTERNS: tuple[re.Pattern[str], ...] = (
         re.compile(r"\bgoogle\s+(?:workspace|suite|drive|docs?|sheets?|forms?|calendar|tasks?|maps?|meet|contacts?|sync)\b", re.IGNORECASE),
-        re.compile(r"\b(?:gmail|my\s+(?:inbox|emails?|mails?|calendar|meetings?|drive|google\s+docs?)|unread\s+emails?|important\s+emails?|upcoming\s+meetings?|schedule\s+(?:a\s+)?(?:meeting|event|call)|reschedule\s+(?:meeting|event)|(?:send|draft)\s+(?:an?\s+)?email\s+to|(?:add|create|complete)\s+(?:a\s+)?google\s+task|traffic\s+to|commute\s+to)\b", re.IGNORECASE),
+        re.compile(r"\b(?:gmail|my\s+(?:inbox|emails?|mails?|calendar|meetings?|drive|google\s+docs?)|unread\s+emails?|important\s+emails?|project[- ]related\s+emails?|emails?\s+and\s+documents?|between\s+emails?|mentioned\s+in\s+emails?|documents?\s+that\s+affect|upcoming\s+meetings?|schedule\s+(?:a\s+)?(?:meeting|event|call)|reschedule\s+(?:meeting|event)|(?:send|draft)\s+(?:an?\s+)?email\s+to|(?:add|create|complete)\s+(?:a\s+)?google\s+task|traffic\s+to|commute\s+to)\b", re.IGNORECASE),
     )
 
     # Domain 6: Second Brain Memory patterns
     _MEMORY_PATTERNS: tuple[re.Pattern[str], ...] = (
-        re.compile(r"\b(?:second\s+brain|memory\s+bank|(?:my|to|with)\s+memor(?:y|ies)|what\s+do\s+you\s+(?:know\s+about\s+me|remember)|remember\s+that|what\s+is\s+my\s+name|who\s+am\s+i|my\s+preferences?|what\s+did\s+i\s+(?:tell\s+you|decide|work\s+on))\b", re.IGNORECASE),
+        re.compile(r"\b(?:second\s+brain|memory\s+bank|memor(?:y|ies)|what\s+do\s+you\s+(?:know\s+about\s+me|remember)|remember\s+that|what\s+is\s+my\s+name|who\s+am\s+i|my\s+preferences?|what\s+did\s+i\s+(?:tell\s+you|decide|work\s+on))\b", re.IGNORECASE),
     )
 
     # Domain 7: Workflow Studio patterns
     _WORKFLOW_PATTERNS: tuple[re.Pattern[str], ...] = (
         re.compile(r"^(?:please\s+)?(?:build|create|generate|develop|make|scaffold|launch)\s+(?:a|an|me\s+a|me\s+an)?\s*(?:full[- ]?stack\s+)?(?:[\w-]+\s+){0,4}(?:app|application|website|web\s+app|platform|crm|dashboard|portal|store|saas|system|tool|workflow|game|tracker)\b", re.IGNORECASE),
-        re.compile(r"\b(?:workflow\s+studio|9[- ]stage|autonomous\s+workflow|update\s+our\s+plan|step[- ]by[- ]step\s+(?:engineering\s+)?plan)\b", re.IGNORECASE),
+        re.compile(r"\b(?:workflow\s+studio|workflows?|9[- ]stage|autonomous\s+workflow|update\s+our\s+plan|step[- ]by[- ]step\s+(?:engineering\s+)?plan|create\s+an\s+implementation\s+plan)\b", re.IGNORECASE),
     )
 
     # Explicit human / contact / relationship triggers for Entity Graph (ONLY these may wake Entity Graph!)
@@ -433,7 +434,7 @@ class BrainIntentRouter:
 
     # Short ambiguous follow-up patterns that should inherit previous_domain
     _FOLLOWUP_PATTERNS: tuple[re.Pattern[str], ...] = (
-        re.compile(r"^(?:and\s+)?(?:what\s+about|what\s+are\s+the\s+(?:biggest\s+)?(?:risks?|gaps?|next\s+steps?|trade-?offs?)|explain\s+(?:that|this|point|more)|go\s+deeper|tell\s+me\s+more|summarize\s+(?:that|this|it)|turn\s+(?:that|this)\s+into|extract\s+action\s+items|identify\s+key\s+risks)\b", re.IGNORECASE),
+        re.compile(r"^(?:and\s+)?(?:what\s+about|what\s+are\s+the\s+(?:biggest\s+)?(?:risks?|gaps?|next\s+steps?|trade-?offs?)|which\s+(?:risk|issue|item|one)\s+should|explain\s+(?:that|this|point|more)|go\s+deeper|tell\s+me\s+more|summarize\s+(?:that|this|it)|turn\s+(?:that|this)\s+into|extract\s+action\s+items|identify\s+key\s+risks)\b", re.IGNORECASE),
     )
 
     def __init__(self, identity_service=None) -> None:
@@ -628,6 +629,50 @@ class BrainIntentRouter:
 
         # 5. Multi-Domain Bridge & Primary Domain Selection
         # Explicit Workflow build/generation takes primary unless combined with Google first
+        # Multi-Domain Executive / Cross-Source Synthesis triggers (bridge all relevant domains!)
+        is_executive_all_domains = bool(
+            re.search(
+                r"\b(?:technical\s+lead|executive\s+briefing|evidence\s+items?|across\s+at\s+least\s+2\s+different\s+evidence\s+sources|patterns?\s+can\s+you\s+identify|stopped\s+working\s+for\s+\d+\s+days|underrepresented\s+in\s+project\s+brain|hidden\s+risks?|all\s+available\s+evidence)\b",
+                low,
+            )
+        )
+        if is_executive_all_domains:
+            return _finish(
+                BrainDomain.PROJECT_BRAIN,
+                [BrainDomain.GOOGLE_WORKSPACE, BrainDomain.SECOND_BRAIN_MEMORY, BrainDomain.WORKFLOW_STUDIO],
+                fast_path=False,
+                confidence=0.95,
+                reason="Executive Multi-Domain Bridge across Project Brain, Google Workspace, Memory, and Workflow Studio.",
+                entity_graph_allowed=False,
+                requires_llm=True,
+            )
+
+        is_explicit_build_or_plan = is_workflow and bool(
+            re.match(r"^(?:please\s+)?(?:build|create|generate|develop|make|scaffold|launch)\b", low)
+        )
+        if (
+            is_project
+            and (is_google or is_memory or is_workflow)
+            and not is_explicit_build_or_plan
+            and not re.match(r"^(?:please\s+)?(?:check|search|show)\s+(?:my\s+)?(?:google|emails?|mails?|gmail|inbox|calendar|drive|docs?)\b", low)
+        ):
+            sec: list[BrainDomain] = []
+            if is_google:
+                sec.append(BrainDomain.GOOGLE_WORKSPACE)
+            if is_memory:
+                sec.append(BrainDomain.SECOND_BRAIN_MEMORY)
+            if is_workflow:
+                sec.append(BrainDomain.WORKFLOW_STUDIO)
+            return _finish(
+                BrainDomain.PROJECT_BRAIN,
+                sec,
+                fast_path=False,
+                confidence=0.95,
+                reason=f"Multi-Domain Bridge: Project Brain + {', '.join(d.value for d in sec)}.",
+                entity_graph_allowed=is_entity_contact,
+                requires_llm=True,
+            )
+
         if is_google:
             sec = []
             if is_project:

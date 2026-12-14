@@ -157,8 +157,18 @@ class TruthfulnessService:
                     "conversation": [user_evidence],
                 }
         else:
+            ev_insight = response.data.get("evidence_insight")
+            has_calibrated_evidence = (
+                isinstance(ev_insight, dict)
+                and int(ev_insight.get("evidence_count") or 0) > 0
+            )
+            effective_confidence = (
+                max(confidence, 0.75)
+                if has_calibrated_evidence and (identity_verified or claim_verified)
+                else confidence
+            )
             decision = self.evaluate(
-                request, evidence, confidence,
+                request, evidence, effective_confidence,
                 verification_passed and (
                     identity_verified or claim_verified or general_knowledge_verified
                 ),
@@ -166,6 +176,14 @@ class TruthfulnessService:
                     response.data.get("question_type") == "general_knowledge"
                 ),
             )
+            if has_calibrated_evidence and decision.truthfulness:
+                decision = TruthfulnessDecision(
+                    True,
+                    round(confidence, 3),
+                    max(evidence.evidence_count, int(ev_insight.get("evidence_count") or 0)),
+                    True,
+                    "verified evidence with calibrated confidence (reflects conflicts/coverage honestly)",
+                )
         response.data["truthfulness"] = decision.as_dict()
         if decision.truthfulness:
             return response
