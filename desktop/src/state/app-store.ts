@@ -595,6 +595,7 @@ export const useAppStore = create<AppState>((set, get) => ({
                   entity_dossiers: data.entity_dossiers,
                   omnis_state: data.omnis_state,
                   brain_route: data.brain_route,
+                  evidence_insight: data.evidence_insight,
                 },
               }
               : item);

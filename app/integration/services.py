@@ -13,6 +13,11 @@ from app.actions.dispatcher import ActionDispatcher
 from app.actions.models import ActionOutcome, ActionType
 from app.actions.router import IntentRouter
 from app.cognition.brain_router import BrainDomain, BrainIntentRouter, BrainRouteDecision
+from app.cognition.evidence_engine import (
+    EvidenceAggregator,
+    InsightEngine,
+    enforce_evidence_guardrail,
+)
 from app.context_engine import ContextEngine
 from app.domain.ports import ModelProvider, ModelRequest, ModelResponse
 from app.domain.services import AuthorizationService
@@ -1743,6 +1748,59 @@ class RequestPipeline:
                             "score": 0.95,
                         })
 
+        is_narrow_symbol_query = bool(
+            re.search(
+                r"\b(?:what\s+calls|who\s+calls|what\s+depends\s+on|who\s+depends\s+on|what\s+breaks\s+if|impact\s+of\s+changing|where\s+is\s+.+\s+implemented|which\s+(?:files|functions|classes)\s+(?:call|use|depend))\b",
+                request.message,
+                re.IGNORECASE,
+            )
+        )
+        unified_evidence = None
+        if (
+            capability_answer is None
+            and question_type != QuestionType.IDENTITY
+            and not is_narrow_symbol_query
+            and decision.primary_domain != BrainDomain.GENERAL_INTELLIGENCE
+        ):
+            try:
+                aggregator = EvidenceAggregator(
+                    projects=self._projects,
+                    google_suite=google_suite,
+                    memory=getattr(self, "_memory", None),
+                    tasks=getattr(self, "_tasks", None),
+                )
+                ev_packages = aggregator.collect(
+                    request.user_id,
+                    request.message,
+                    decision,
+                    project_id=request.project_id,
+                    attachments=attachments,
+                )
+                if ev_packages:
+                    unified_evidence = InsightEngine().synthesize(ev_packages, decision)
+                    if unified_evidence.total_evidence_count > 0:
+                        strict_block = InsightEngine.build_strict_evidence_prompt(unified_evidence)
+                        extra_memories.append({
+                            "id": "unified-evidence-context",
+                            "kind": "memory",
+                            "type": "unified_evidence",
+                            "source": "live_os_platform",
+                            "content": strict_block,
+                            "score": 0.99,
+                        })
+                        extra_sources.append({
+                            "kind": "unified_evidence",
+                            "id": "evidence-aggregator",
+                            "title": " + ".join(unified_evidence.domain_labels) or "Evidence Aggregator",
+                            "detail": (
+                                f"{unified_evidence.total_evidence_count} verified item(s) · "
+                                f"freshness: {unified_evidence.overall_freshness}"
+                            ),
+                            "score": unified_evidence.calibrated_confidence,
+                        })
+            except Exception:  # noqa: BLE001 - never break chat if optional evidence source fails
+                unified_evidence = None
+
         selected = [] if question_request else self._selector.select(
             request.intent, request.message,
         )
@@ -1761,6 +1819,17 @@ class RequestPipeline:
                 request, context, question_type, on_token, conversation_history,
                 attachments, response_instruction,
             )
+            if unified_evidence is not None:
+                guarded_msg, guardrail_triggered = enforce_evidence_guardrail(
+                    ans.message, unified_evidence, request.message,
+                )
+                if guardrail_triggered:
+                    ans = replace(ans, message=guarded_msg, status="ANSWERED")
+                ans.data["evidence_insight"] = {
+                    **unified_evidence.as_dict(),
+                    "guardrail_triggered": guardrail_triggered,
+                }
+                ans.data["confidence"] = unified_evidence.calibrated_confidence
             if gathered_brain is not None:
                 ans.data.setdefault("conversational_routing", gathered_brain["routing"])
                 ans.data.setdefault("omnis_state", gathered_brain["state_model"])
@@ -2001,7 +2070,12 @@ class AgentCoordinator:
                     "missing_evidence": ["general_knowledge_review"],
                 }
         else:
-            result.data["confidence"] = self._confidence(result, report)
+            ev_insight = result.data.get("evidence_insight")
+            if isinstance(ev_insight, dict) and isinstance(ev_insight.get("calibrated_confidence"), (int, float)):
+                # Preserve honest calibrated confidence (coverage + freshness + verification + consistency)
+                result.data["confidence"] = round(float(ev_insight["calibrated_confidence"]), 3)
+            else:
+                result.data["confidence"] = self._confidence(result, report)
         if is_non_factual_greeting:
             reflection = {
                 "assumptions": [],

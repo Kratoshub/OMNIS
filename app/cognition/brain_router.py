@@ -415,7 +415,7 @@ class BrainIntentRouter:
 
     # Domain 6: Second Brain Memory patterns
     _MEMORY_PATTERNS: tuple[re.Pattern[str], ...] = (
-        re.compile(r"\b(?:second\s+brain|memory\s+bank|my\s+memor(?:y|ies)|what\s+do\s+you\s+(?:know\s+about\s+me|remember)|remember\s+that|what\s+is\s+my\s+name|who\s+am\s+i|my\s+preferences?|what\s+did\s+i\s+(?:tell\s+you|decide|work\s+on))\b", re.IGNORECASE),
+        re.compile(r"\b(?:second\s+brain|memory\s+bank|(?:my|to|with)\s+memor(?:y|ies)|what\s+do\s+you\s+(?:know\s+about\s+me|remember)|remember\s+that|what\s+is\s+my\s+name|who\s+am\s+i|my\s+preferences?|what\s+did\s+i\s+(?:tell\s+you|decide|work\s+on))\b", re.IGNORECASE),
     )
 
     # Domain 7: Workflow Studio patterns
@@ -637,7 +637,7 @@ class BrainIntentRouter:
             if is_memory:
                 sec.append(BrainDomain.SECOND_BRAIN_MEMORY)
             is_google_fast = not sec and not is_entity_contact and not re.search(
-                r"\b(compare|analyze|analyse|explain|strategy|why)\b", low,
+                r"\b(compare|analyze|analyse|audit|review|evaluate|explain|strategy|why|what\s+changed|inconsistent|what\s+should\s+i\s+do\s+next)\b", low,
             )
             return _finish(
                 BrainDomain.GOOGLE_WORKSPACE,

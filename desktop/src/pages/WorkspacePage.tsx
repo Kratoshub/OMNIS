@@ -740,6 +740,11 @@ export function WorkspacePage() {
                       const brSecondary = Array.isArray(br?.secondary_labels) && br.secondary_labels.length > 0
                         ? (br.secondary_labels as string[]).join(" + ")
                         : null;
+                      const evIns = (trace.evidence_insight ?? null) as Record<string, unknown> | null;
+                      const evInsCount = typeof evIns?.evidence_count === "number" ? evIns.evidence_count : null;
+                      const evInsFresh = typeof evIns?.freshness === "string" ? evIns.freshness : null;
+                      const evInsMode = typeof evIns?.reasoning_mode === "string" ? evIns.reasoning_mode : null;
+                      const evGuardrail = Boolean(evIns?.guardrail_triggered);
                       return (
                         <div className="omnis-msg-grounding">
                           <button
@@ -751,6 +756,7 @@ export function WorkspacePage() {
                             <span>◈ Context Used</span>
                             <span className="mono">
                               {brLabel ? `${brLabel}${brMode ? ` · ${brMode}` : ""}${brMs ? ` · ${brMs}` : ""}` : usedModel}
+                              {evInsCount !== null ? ` · ${evInsCount} evidence` : ""}
                               {conf ? ` · ${conf}` : ""}
                             </span>
                             <span>{showExplain ? "▴" : "▾"}</span>
@@ -770,6 +776,14 @@ export function WorkspacePage() {
                                     <strong>Brain Partition:</strong>{" "}
                                     <span className="mono">
                                       {brLabel}{brSecondary ? ` + ${brSecondary}` : ""}{brMode ? ` (${brMode})` : ""}{brConf ? ` · ${brConf} route confidence` : ""}{brMs ? ` · ${brMs}` : ""}
+                                    </span>
+                                  </div>
+                                )}
+                                {evInsCount !== null && (
+                                  <div>
+                                    <strong>Evidence Verification:</strong>{" "}
+                                    <span className="mono">
+                                      {evInsCount} verified item(s){evInsFresh ? ` · ${evInsFresh}` : ""}{evInsMode ? ` · ${evInsMode}` : ""}{evGuardrail ? " · Anti-Refusal Guardrail Active" : ""}
                                     </span>
                                   </div>
                                 )}

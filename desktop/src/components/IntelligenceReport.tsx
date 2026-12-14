@@ -560,6 +560,7 @@ export function IntelligenceReport({
   }
 
   const brainRoute = (trace.brain_route ?? null) as Record<string, unknown> | null;
+  const evInsight = (trace.evidence_insight ?? null) as Record<string, unknown> | null;
   const partitionLabel = typeof brainRoute?.domain_label === "string" ? brainRoute.domain_label : "";
   const executionMode = typeof brainRoute?.execution_mode === "string" ? brainRoute.execution_mode : "";
   const isFastPath = Boolean(brainRoute?.fast_path);
@@ -567,6 +568,8 @@ export function IntelligenceReport({
   const secondaryLabels = Array.isArray(brainRoute?.secondary_labels)
     ? (brainRoute.secondary_labels as string[])
     : [];
+  const evCount = typeof evInsight?.evidence_count === "number" ? evInsight.evidence_count : null;
+  const evFreshness = typeof evInsight?.freshness === "string" ? evInsight.freshness : null;
 
   return (
     <div className="omnis-ir-root" data-testid="intelligence-report" data-report-domain={parsed.domain}>
@@ -588,6 +591,12 @@ export function IntelligenceReport({
                 {secondaryLabels.length > 0 ? ` + ${secondaryLabels.join(" + ")}` : ""}
                 {executionMode ? ` · ${executionMode}` : ""}
                 {routeTotalMs !== null ? ` · ${Math.round(routeTotalMs)}ms` : ""}
+              </span>
+            )}
+            {evCount !== null && (
+              <span className="omnis-ir-conf-pill" data-testid="evidence-count-pill">
+                <span className={`live-dot ${evFreshness === "fresh" ? "emerald" : evFreshness === "stale" ? "amber" : "cyan"}`} />
+                {evCount} evidence{evFreshness ? ` · ${evFreshness}` : ""}
               </span>
             )}
           </div>
