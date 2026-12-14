@@ -804,6 +804,14 @@ def get_google_morning_briefing(request: Request, user_id: str = "desktop-user")
     return request.app.state.google_suite.morning_briefing(user_id)
 
 
+@router.get("/brain/partitions")
+def get_brain_partitions(request: Request, user_id: str = "desktop-user") -> dict:
+    router_svc = getattr(request.app.state, "brain_router", None)
+    if router_svc is None:
+        return {"router": "unavailable", "total_domains": 0, "partitions": []}
+    return router_svc.partition_status(user_id)
+
+
 @router.post("/google/accounts/switch")
 @_handle_google_errors
 def switch_google_workspace_account(request: Request, payload: dict) -> dict:

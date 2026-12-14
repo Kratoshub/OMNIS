@@ -2,6 +2,7 @@ import asyncio
 import logging
 import re
 import sqlite3
+import time
 from collections.abc import AsyncIterator
 from dataclasses import asdict, replace
 from datetime import UTC, datetime
@@ -11,6 +12,7 @@ from uuid import uuid4
 from app.actions.dispatcher import ActionDispatcher
 from app.actions.models import ActionOutcome, ActionType
 from app.actions.router import IntentRouter
+from app.cognition.brain_router import BrainDomain, BrainIntentRouter, BrainRouteDecision
 from app.context_engine import ContextEngine
 from app.domain.ports import ModelProvider, ModelRequest, ModelResponse
 from app.domain.services import AuthorizationService
@@ -923,10 +925,184 @@ class RequestPipeline:
     def process(self, request: AgentRequest, tool_input: dict | None = None,
                 on_token=None, conversation_history: str = "",
                 attachments: list[dict[str, str]] | None = None,
-                response_instruction: str | None = None) -> AgentResponse:
+                response_instruction: str | None = None,
+                conversation_id: str | None = None) -> AgentResponse:
+        process_started = time.perf_counter()
+        brain_router = getattr(self, "_brain_router", None)
+        if brain_router is None:
+            brain_router = BrainIntentRouter(identity_service=self._identity)
+            self._brain_router = brain_router
+
+        project_names: list[str] = []
+        if self._projects is not None and not response_instruction:
+            try:
+                project_names = [
+                    str(getattr(p, "name", "") or "")
+                    for p in self._projects.list(request.user_id)
+                ]
+            except Exception:  # noqa: BLE001
+                project_names = []
+
+        decision = brain_router.route(
+            request.message,
+            user_id=request.user_id,
+            conversation_id=conversation_id,
+            has_attachments=bool(attachments),
+            project_names=project_names,
+        )
+        response = self._process_routed(
+            request,
+            decision,
+            brain_router,
+            tool_input=tool_input,
+            on_token=on_token,
+            conversation_history=conversation_history,
+            attachments=attachments,
+            response_instruction=response_instruction,
+            conversation_id=conversation_id,
+        )
+        total_ms = round((time.perf_counter() - process_started) * 1000.0, 2)
+        route_payload = decision.as_dict()
+        route_payload["total_ms"] = total_ms
+        route_payload["cache"] = brain_router.cache_registry.inspect(
+            request.user_id, decision.primary_domain,
+        ).as_dict()
+        response.data["brain_route"] = route_payload
+        response.data.setdefault("latency_ms", total_ms)
+        return response
+
+    def _process_routed(
+        self,
+        request: AgentRequest,
+        decision: BrainRouteDecision,
+        brain_router: BrainIntentRouter,
+        *,
+        tool_input: dict | None = None,
+        on_token=None,
+        conversation_history: str = "",
+        attachments: list[dict[str, str]] | None = None,
+        response_instruction: str | None = None,
+        conversation_id: str | None = None,
+    ) -> AgentResponse:
+        # ------------------------------------------------------------------
+        # DOMAIN 1 FAST PATH: OMNIS IDENTITY (< 15ms, ZERO LLM, ZERO GMAIL)
+        # ------------------------------------------------------------------
+        if (
+            not response_instruction
+            and decision.primary_domain == BrainDomain.OMNIS_IDENTITY
+            and decision.fast_path
+        ):
+            id_payload = brain_router.identity_partition.answer(request.message)
+            brain_router.cache_registry.record(
+                request.user_id,
+                BrainDomain.OMNIS_IDENTITY,
+                source="identity_registry",
+                verified=True,
+            )
+            msg = str(id_payload["message"])
+            if on_token is not None:
+                on_token(msg)
+            return AgentResponse(
+                request.id,
+                Intent.QUESTION,
+                "ANSWERED",
+                msg,
+                {
+                    "model": "OMNIS Identity Partition",
+                    "confidence": 0.99,
+                    "question_type": QuestionType.IDENTITY.value,
+                    "identity": id_payload["identity"],
+                    "memories": id_payload["memories"],
+                    "evidence": id_payload["evidence"],
+                    "verification": id_payload["verification"],
+                    "context_sources": [{
+                        "kind": "identity",
+                        "id": f"identity-{id_payload['topic']}",
+                        "title": "OMNIS Identity Partition",
+                        "detail": f"Verified user-facing OMNIS {id_payload['topic']} record",
+                        "score": 1.0,
+                    }],
+                },
+            )
+
+        # ------------------------------------------------------------------
+        # DOMAIN 2 FAST PATH: SESSION & BRIEFING (< 30ms, ZERO LLM)
+        # ------------------------------------------------------------------
+        partner = getattr(self, "_proactive_partner", None)
+        if (
+            not response_instruction
+            and not attachments
+            and decision.primary_domain == BrainDomain.SESSION_BRIEFING
+            and decision.fast_path
+        ):
+            brain_router.cache_registry.record(
+                request.user_id,
+                BrainDomain.SESSION_BRIEFING,
+                source="os_counters",
+                verified=True,
+            )
+            if partner is not None:
+                partner_data = partner.synthesize_partner_reply(request.user_id, request.message)
+                msg = str(partner_data["message"])
+                if on_token is not None:
+                    on_token(msg)
+                return AgentResponse(
+                    request.id,
+                    Intent.QUESTION,
+                    "ANSWERED",
+                    msg,
+                    {
+                        "model": "OMNIS Briefing Engine",
+                        "confidence": 0.99,
+                        "memories": partner_data["memories"],
+                        "briefing": partner_data["briefing"],
+                        "continuity": partner_data["continuity"],
+                        "attention": partner_data["attention"],
+                        "context_sources": [{
+                            "kind": "briefing",
+                            "id": "session-briefing",
+                            "title": partner_data["briefing"].get("title", "Live Briefing"),
+                            "detail": partner_data["briefing"].get("headline", ""),
+                            "score": 1.0,
+                        }],
+                        "verification": {
+                            "verification_passed": True,
+                            "verification_result": "verified",
+                            "risk_level": "low",
+                            "source": "capability_registry",
+                            "confidence": 0.99,
+                        },
+                    },
+                )
+            msg = "Welcome back. Your OMNIS intelligence environment is ready. Tell me what you'd like to analyze, build, or review."
+            if on_token is not None:
+                on_token(msg)
+            return AgentResponse(
+                request.id,
+                Intent.QUESTION,
+                "ANSWERED",
+                msg,
+                {
+                    "model": "OMNIS Briefing Engine",
+                    "confidence": 1.0,
+                    "verification": {
+                        "verification_passed": True,
+                        "verification_result": "verified",
+                        "risk_level": "low",
+                        "source": "capability_registry",
+                        "confidence": 1.0,
+                    },
+                },
+            )
+
+        # ------------------------------------------------------------------
+        # DOMAIN 7: WORKFLOW STUDIO (Autonomous & Unified Orchestration)
+        # Only wakes when Workflow Studio is an active routed domain!
+        # ------------------------------------------------------------------
         autonomous = getattr(self, "_autonomous_engine", None)
         if (
             not response_instruction
+            and decision.allows(BrainDomain.WORKFLOW_STUDIO)
             and autonomous is not None
             and autonomous.is_autonomous_objective(request.message)
         ):
@@ -934,6 +1110,9 @@ class RequestPipeline:
                 request.user_id,
                 request.message,
                 project_id=request.project_id,
+            )
+            brain_router.cache_registry.record(
+                request.user_id, BrainDomain.WORKFLOW_STUDIO, source="workflow_engine", verified=True,
             )
             message = autonomous.format_executive_summary(workflow)
             if on_token is not None:
@@ -992,11 +1171,15 @@ class RequestPipeline:
         unified = getattr(self, "_unified_orchestrator", None)
         if (
             not response_instruction
+            and decision.allows(BrainDomain.WORKFLOW_STUDIO)
             and unified is not None
             and unified.is_unified_goal(request.message)
         ):
             workflow = unified.orchestrate(
                 request.user_id, request.message, request.project_id,
+            )
+            brain_router.cache_registry.record(
+                request.user_id, BrainDomain.WORKFLOW_STUDIO, source="workflow_engine", verified=True,
             )
             msg = (
                 f"Unified workspace ready for **{workflow['subject']}**:\n"
@@ -1022,19 +1205,10 @@ class RequestPipeline:
                     "tasks": workflow["tasks"],
                 },
             )
-        brain = getattr(self, "_conversation_brain", None)
-        gathered_brain = (
-            brain.gather_ranked_context(
-                request.user_id,
-                request.message,
-                request_id=request.id,
-                project_id=request.project_id,
-                staged_attachments=attachments,
-            )
-            if brain is not None and not response_instruction
-            else None
-        )
 
+        # ------------------------------------------------------------------
+        # DOMAIN 5: GOOGLE WORKSPACE (Isolated — NEVER wakes on other domains)
+        # ------------------------------------------------------------------
         google_suite = getattr(self, "_google_suite", None)
         is_explicit_google_mutation = bool(
             re.search(
@@ -1050,15 +1224,17 @@ class RequestPipeline:
                 re.IGNORECASE,
             )
         )
-        is_google_mutation_or_route = is_explicit_google_mutation or (
-            not attachments
-            and not is_doc_comprehension
-            and bool(
-                re.search(
-                    r"\b(?:google\s+workspace(?:\s+summary)?|check\s+(?:my\s+)?google\s+(?:workspace|drive|gmail|docs|calendar|tasks)|search\s+(?:my\s+)?google\s+(?:drive|gmail|docs|calendar|tasks))\b",
-                    request.message,
-                    re.IGNORECASE,
-                )
+        is_single_domain_google = (
+            decision.primary_domain == BrainDomain.GOOGLE_WORKSPACE
+            and not decision.secondary_domains
+            and not decision.entity_graph_allowed
+        )
+        is_google_mutation_or_route = decision.allows(BrainDomain.GOOGLE_WORKSPACE) and (
+            is_explicit_google_mutation
+            or (
+                is_single_domain_google
+                and not attachments
+                and not is_doc_comprehension
             )
         )
         if (
@@ -1068,6 +1244,9 @@ class RequestPipeline:
             and google_suite.can_handle_message(request.message)
         ):
             g_res = google_suite.execute_natural_command(request.user_id, request.message)
+            brain_router.cache_registry.record(
+                request.user_id, BrainDomain.GOOGLE_WORKSPACE, source="google_cache", verified=True,
+            )
             msg = str(g_res["message"])
             if on_token is not None:
                 on_token(msg)
@@ -1077,13 +1256,16 @@ class RequestPipeline:
                 str(g_res.get("status", "ANSWERED")),
                 msg,
                 {
+                    "model": "Google Workspace Partition",
                     "confidence": 0.97,
                     "google_suite": g_res,
-                    **({
-                        "conversational_routing": gathered_brain["routing"],
-                        "omnis_state": gathered_brain["state_model"],
-                        "context_sources": gathered_brain["context_sources"],
-                    } if gathered_brain else {}),
+                    "context_sources": [{
+                        "kind": "google_workspace",
+                        "id": "google-workspace-partition",
+                        "title": "Google Workspace Intelligence",
+                        "detail": "Encrypted local cache + live Google API",
+                        "score": 0.98,
+                    }],
                     "memories": [{
                         "id": "google-suite-live-state",
                         "kind": "memory",
@@ -1100,10 +1282,44 @@ class RequestPipeline:
                 },
             )
 
+        # ------------------------------------------------------------------
+        # SCOPED CONVERSATION BRAIN (ONLY wakes for explicitly routed domains!)
+        # NEVER wakes for OMNIS_IDENTITY, DOCUMENT_CONTEXT, or GENERAL_INTELLIGENCE!
+        # ------------------------------------------------------------------
+        brain = getattr(self, "_conversation_brain", None)
+        should_wake_conversation_brain = (
+            brain is not None
+            and not response_instruction
+            and not attachments
+            and (
+                decision.entity_graph_allowed
+                or decision.allows(BrainDomain.GOOGLE_WORKSPACE)
+                or decision.allows(BrainDomain.SECOND_BRAIN_MEMORY)
+                or (
+                    decision.primary_domain == BrainDomain.PROJECT_BRAIN
+                    and bool(re.search(r"\b(?:what\s+projects?|list\s+(?:my\s+)?projects?)\b", request.message, re.IGNORECASE))
+                )
+            )
+        )
+        gathered_brain = (
+            brain.gather_ranked_context(
+                request.user_id,
+                request.message,
+                request_id=request.id,
+                project_id=request.project_id,
+                conversation_id=conversation_id,
+                staged_attachments=attachments,
+                allow_entity_graph=decision.entity_graph_allowed,
+            )
+            if should_wake_conversation_brain
+            else None
+        )
+
         if (
             not response_instruction
             and brain is not None
             and gathered_brain is not None
+            and not decision.secondary_domains
             and brain.should_synthesize_directly(
                 request.message,
                 {
@@ -1116,6 +1332,9 @@ class RequestPipeline:
             brain_data = brain.synthesize_os_response(
                 request.user_id, request.message, gathered_brain,
             )
+            brain_router.cache_registry.record(
+                request.user_id, decision.primary_domain, source="partition_synthesis", verified=True,
+            )
             msg = str(brain_data["message"])
             if on_token is not None:
                 on_token(msg)
@@ -1125,6 +1344,7 @@ class RequestPipeline:
                 "ANSWERED",
                 msg,
                 {
+                    "model": f"{decision.domain_label} Partition",
                     "confidence": 0.96,
                     "memories": brain_data["memories"],
                     "context_sources": brain_data["context_sources"],
@@ -1141,11 +1361,11 @@ class RequestPipeline:
                 },
             )
 
-        partner = getattr(self, "_proactive_partner", None)
         if (
             not response_instruction
             and not attachments
             and partner is not None
+            and decision.primary_domain == BrainDomain.SESSION_BRIEFING
             and not re.match(r"^(?:please\s+)?(?:analyze|analyse|explain|summarize|summarise|compare|review|evaluate)\b", request.message.strip(), re.IGNORECASE)
             and partner.can_answer_as_partner(request.message)
         ):
@@ -1257,10 +1477,16 @@ class RequestPipeline:
             if request.intent == Intent.QUESTION else None
         )
         question_request = request.intent == Intent.QUESTION
+        is_isolated_general = (
+            decision.primary_domain == BrainDomain.GENERAL_INTELLIGENCE
+            and not decision.secondary_domains
+            and not attachments
+        )
         context = (
             AgentContext(memories=[], project=None, selected_tools=[])
             if capability_answer is not None
             or question_type == QuestionType.IDENTITY
+            or is_isolated_general
             else self._context.assemble(
                 request.user_id, request.message, request.project_id,
                 conversation_history,
@@ -1369,7 +1595,46 @@ class RequestPipeline:
         if (
             capability_answer is None
             and question_type != QuestionType.IDENTITY
+            and decision.allows(BrainDomain.GOOGLE_WORKSPACE)
+            and bool(decision.secondary_domains)
+            and google_suite is not None
+        ):
+            try:
+                g_dash = google_suite.dashboard(request.user_id)
+                brain_router.cache_registry.record(
+                    request.user_id, BrainDomain.GOOGLE_WORKSPACE, source="google_cache", verified=True,
+                )
+                g_snippets: list[str] = []
+                for mail in (g_dash.get("gmail") or [])[:5]:
+                    g_snippets.append(f"Email: {mail.get('title')} ({mail.get('subtitle')}) — {str(mail.get('summary') or '')[:140]}")
+                for doc in (g_dash.get("drive") or [])[:4]:
+                    g_snippets.append(f"Doc: {doc.get('title')} ({doc.get('subtitle')})")
+                for ev in (g_dash.get("calendar") or [])[:3]:
+                    g_snippets.append(f"Meeting: {ev.get('title')} at {ev.get('scheduled_at') or ''}")
+                if g_snippets:
+                    extra_memories.append({
+                        "id": "bridge-google-workspace",
+                        "kind": "memory",
+                        "type": "google_workspace",
+                        "source": "live_os_platform",
+                        "content": "Bridged Google Workspace Context:\n" + "\n".join(g_snippets),
+                        "score": 0.96,
+                    })
+                    extra_sources.append({
+                        "kind": "google_workspace",
+                        "id": "bridge-google",
+                        "title": "Google Workspace (Multi-Domain Bridge)",
+                        "detail": f"{len(g_snippets)} cached workspace items injected",
+                        "score": 0.96,
+                    })
+            except Exception:  # noqa: BLE001
+                pass
+
+        if (
+            capability_answer is None
+            and question_type != QuestionType.IDENTITY
             and self._projects is not None
+            and (decision.allows(BrainDomain.PROJECT_BRAIN) or decision.allows(BrainDomain.WORKFLOW_STUDIO))
         ):
             msg_low = request.message.casefold()
             all_user_projects = self._projects.list(request.user_id)
@@ -1638,7 +1903,8 @@ class AgentCoordinator:
                tool_input: dict | None = None, runtime_id: str | None = None,
                on_token=None, conversation_history: str = "",
                attachments: list[dict[str, str]] | None = None,
-               response_instruction: str | None = None) -> AgentResponse:
+               response_instruction: str | None = None,
+               conversation_id: str | None = None) -> AgentResponse:
         action = self._action_router.route(
             user_id, message, project_id,
         ) if self._action_router and not response_instruction else None
@@ -1663,6 +1929,7 @@ class AgentCoordinator:
             result = self._pipeline.process(
                 request, tool_input, on_token, conversation_history,
                 attachments, response_instruction,
+                conversation_id=conversation_id,
             )
         except WorkflowReadinessError as exc:
             result = AgentResponse(
@@ -1820,13 +2087,15 @@ class OmnisAgent:
                tool_input: dict | None = None, runtime_id: str | None = None,
                on_token=None, conversation_history: str = "",
                attachments: list[dict[str, str]] | None = None,
-               response_instruction: str | None = None) -> AgentResponse:
+               response_instruction: str | None = None,
+               conversation_id: str | None = None) -> AgentResponse:
         decision = self._authorization.authorize("conversation.write", user_id)
         if not decision.allowed:
             raise PermissionError(decision.reason)
         return self._coordinator.handle(
             user_id, message, project_id, tool_input, runtime_id, on_token,
             conversation_history, attachments, response_instruction,
+            conversation_id=conversation_id,
         )
 
     def get_request(self, request_id: str, user_id: str) -> AgentRequest:

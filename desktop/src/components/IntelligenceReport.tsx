@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 
 export type ReportDomain =
+  | "identity"
   | "document"
   | "google"
   | "project"
@@ -73,6 +74,7 @@ interface IntelligenceReportProps {
 }
 
 const DOMAIN_META: Record<ReportDomain, { badge: string; accent: "gold" | "cyan" | "emerald"; icon: string }> = {
+  identity: { badge: "OMNIS IDENTITY", accent: "gold", icon: "✦" },
   document: { badge: "DOCUMENT INTELLIGENCE", accent: "cyan", icon: "◈" },
   google: { badge: "GOOGLE WORKSPACE INTELLIGENCE", accent: "gold", icon: "✦" },
   project: { badge: "PROJECT INTELLIGENCE", accent: "gold", icon: "⬡" },
@@ -123,6 +125,23 @@ function detectReportDomain(
   userAttachments: string[],
   trace: Record<string, unknown>,
 ): ReportDomain {
+  const brainRoute = (trace.brain_route ?? null) as Record<string, unknown> | null;
+  const primaryPartition = typeof brainRoute?.primary_domain === "string" ? brainRoute.primary_domain : "";
+  if (primaryPartition) {
+    const map: Record<string, ReportDomain> = {
+      omnis_identity: "identity",
+      session_briefing: "briefing",
+      document_context: "document",
+      project_brain: "project",
+      google_workspace: "google",
+      second_brain_memory: "memory",
+      workflow_studio: "workflow",
+      general_intelligence: "general",
+    };
+    if (map[primaryPartition]) {
+      return map[primaryPartition];
+    }
+  }
   const combined = `${userPrompt} ${content}`.toLowerCase();
   if (
     userAttachments.length > 0
@@ -433,6 +452,12 @@ export function IntelligenceReport({
 
   const suggestedActions = useMemo<SuggestedAction[]>(() => {
     switch (parsed.domain) {
+      case "identity":
+        return [
+          { id: "act-id-priv", label: "Explain OMNIS privacy model", prompt: "How does OMNIS protect my data and privacy?" },
+          { id: "act-id-brain", label: "Open Project Brain →", to: "/brain" },
+          { id: "act-id-studio", label: "Open Workflow Studio →", to: "/workflows" },
+        ];
       case "document":
         return [
           { id: "act-doc-risks", label: "Identify key risks", prompt: "Identify key risks and gaps in this document" },
@@ -534,14 +559,38 @@ export function IntelligenceReport({
     );
   }
 
+  const brainRoute = (trace.brain_route ?? null) as Record<string, unknown> | null;
+  const partitionLabel = typeof brainRoute?.domain_label === "string" ? brainRoute.domain_label : "";
+  const executionMode = typeof brainRoute?.execution_mode === "string" ? brainRoute.execution_mode : "";
+  const isFastPath = Boolean(brainRoute?.fast_path);
+  const routeTotalMs = typeof brainRoute?.total_ms === "number" ? brainRoute.total_ms : null;
+  const secondaryLabels = Array.isArray(brainRoute?.secondary_labels)
+    ? (brainRoute.secondary_labels as string[])
+    : [];
+
   return (
     <div className="omnis-ir-root" data-testid="intelligence-report" data-report-domain={parsed.domain}>
       {/* STAGE 1: ANALYSIS HEADER */}
       <div className="omnis-ir-header omnis-ir-stage-1">
         <div className="omnis-ir-header-left">
-          <span className={`omnis-ir-badge is-${meta.accent}`}>
-            {meta.icon} {parsed.badge}
-          </span>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            <span className={`omnis-ir-badge is-${meta.accent}`}>
+              {meta.icon} {parsed.badge}
+            </span>
+            {partitionLabel && (
+              <span
+                className={`omnis-ir-conf-pill ${isFastPath ? "is-fast-path" : ""}`}
+                data-testid="brain-partition-pill"
+                title={typeof brainRoute?.reason === "string" ? brainRoute.reason : undefined}
+              >
+                <span className={`live-dot ${isFastPath ? "emerald" : "cyan"}`} />
+                {partitionLabel}
+                {secondaryLabels.length > 0 ? ` + ${secondaryLabels.join(" + ")}` : ""}
+                {executionMode ? ` · ${executionMode}` : ""}
+                {routeTotalMs !== null ? ` · ${Math.round(routeTotalMs)}ms` : ""}
+              </span>
+            )}
+          </div>
           <h4 className="omnis-ir-title">{parsed.title}</h4>
         </div>
         <div className="omnis-ir-header-meta">

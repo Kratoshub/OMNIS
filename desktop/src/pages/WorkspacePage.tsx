@@ -219,7 +219,16 @@ export function WorkspacePage() {
       wasBusyRef.current = false;
       const last = messages.at(-1);
       if (last?.role === "assistant" && last.content) {
-        setCoreState("SUCCESS", "Response synthesized and grounded.");
+        const br = ((last.trace ?? {}) as Record<string, unknown>).brain_route as Record<string, unknown> | undefined;
+        const brLabel = typeof br?.domain_label === "string" ? br.domain_label : "";
+        const brMode = typeof br?.execution_mode === "string" ? br.execution_mode : "";
+        const brMs = typeof br?.total_ms === "number" ? ` (${Math.round(br.total_ms)}ms)` : "";
+        setCoreState(
+          "SUCCESS",
+          brLabel
+            ? `${brLabel} · ${brMode || "Grounded"}${brMs}`
+            : "Response synthesized and grounded.",
+        );
       }
     }
   }, [busy, cognitiveProgress, messages, setCoreState]);
@@ -709,37 +718,64 @@ export function WorkspacePage() {
                     )}
 
                     {/* Collapsible Response Grounding ('Context Used') on finished OMNIS replies */}
-                    {isAssistant && !msg.streaming && msg.content.trim().length > 0 && (
-                      <div className="omnis-msg-grounding">
-                        <button
-                          type="button"
-                          className="omnis-msg-grounding-toggle"
-                          onClick={() => setExpandedContextMsgId(showExplain ? null : msgId)}
-                          data-testid="msg-context-used-toggle"
-                        >
-                          <span>◈ Context Used</span>
-                          <span className="mono">{usedModel}{conf ? ` · ${conf}` : ""}</span>
-                          <span>{showExplain ? "▴" : "▾"}</span>
-                        </button>
+                    {isAssistant && !msg.streaming && msg.content.trim().length > 0 && (() => {
+                      const br = (trace.brain_route ?? null) as Record<string, unknown> | null;
+                      const brLabel = typeof br?.domain_label === "string" ? br.domain_label : null;
+                      const brMode = typeof br?.execution_mode === "string" ? br.execution_mode : null;
+                      const brConf = typeof br?.confidence === "number" ? `${Math.round(br.confidence * 100)}%` : null;
+                      const brMs = typeof br?.total_ms === "number" ? `${Math.round(br.total_ms)}ms` : null;
+                      const brSources = Array.isArray(br?.allowed_sources)
+                        ? (br.allowed_sources as string[]).join(", ")
+                        : null;
+                      const brSecondary = Array.isArray(br?.secondary_labels) && br.secondary_labels.length > 0
+                        ? (br.secondary_labels as string[]).join(" + ")
+                        : null;
+                      return (
+                        <div className="omnis-msg-grounding">
+                          <button
+                            type="button"
+                            className="omnis-msg-grounding-toggle"
+                            onClick={() => setExpandedContextMsgId(showExplain ? null : msgId)}
+                            data-testid="msg-context-used-toggle"
+                          >
+                            <span>◈ Context Used</span>
+                            <span className="mono">
+                              {brLabel ? `${brLabel}${brMode ? ` · ${brMode}` : ""}${brMs ? ` · ${brMs}` : ""}` : usedModel}
+                              {conf ? ` · ${conf}` : ""}
+                            </span>
+                            <span>{showExplain ? "▴" : "▾"}</span>
+                          </button>
 
-                        <AnimatePresence>
-                          {showExplain && (
-                            <motion.div
-                              className="omnis-msg-grounding-box"
-                              initial={{ opacity: 0, height: 0 }}
-                              animate={{ opacity: 1, height: "auto" }}
-                              exit={{ opacity: 0, height: 0 }}
-                              transition={{ duration: 0.18, ease: spatialEase }}
-                            >
-                              <div><strong>Model Engine:</strong> <span className="mono">{usedModel}</span></div>
-                              <div><strong>Project Brain:</strong> {activeProject ? `${activeProject.name} (${openTasks.length} open tasks)` : "General workspace"}</div>
-                              <div><strong>Second Brain:</strong> {matchedMemories.length > 0 ? `${matchedMemories.length} relevant memory node(s) matched` : `${memories.length} indexed memory node(s) available`}</div>
-                              <div><strong>Google Workspace:</strong> {gwsSignedIn ? `Connected (${gwsEmails.length} emails · ${gwsDocs.length} files)` : "Not connected"}</div>
-                            </motion.div>
-                          )}
-                        </AnimatePresence>
-                      </div>
-                    )}
+                          <AnimatePresence>
+                            {showExplain && (
+                              <motion.div
+                                className="omnis-msg-grounding-box"
+                                initial={{ opacity: 0, height: 0 }}
+                                animate={{ opacity: 1, height: "auto" }}
+                                exit={{ opacity: 0, height: 0 }}
+                                transition={{ duration: 0.18, ease: spatialEase }}
+                              >
+                                {brLabel && (
+                                  <div>
+                                    <strong>Brain Partition:</strong>{" "}
+                                    <span className="mono">
+                                      {brLabel}{brSecondary ? ` + ${brSecondary}` : ""}{brMode ? ` (${brMode})` : ""}{brConf ? ` · ${brConf} route confidence` : ""}{brMs ? ` · ${brMs}` : ""}
+                                    </span>
+                                  </div>
+                                )}
+                                {brSources && (
+                                  <div><strong>Isolated Sources Authorized:</strong> <span className="mono">{brSources}</span></div>
+                                )}
+                                <div><strong>Model Engine:</strong> <span className="mono">{usedModel}</span></div>
+                                <div><strong>Project Brain:</strong> {activeProject ? `${activeProject.name} (${openTasks.length} open tasks)` : "General workspace"}</div>
+                                <div><strong>Second Brain:</strong> {matchedMemories.length > 0 ? `${matchedMemories.length} relevant memory node(s) matched` : `${memories.length} indexed memory node(s) available`}</div>
+                                <div><strong>Google Workspace:</strong> {gwsSignedIn ? `Connected (${gwsEmails.length} emails · ${gwsDocs.length} files)` : "Not connected"}</div>
+                              </motion.div>
+                            )}
+                          </AnimatePresence>
+                        </div>
+                      );
+                    })()}
                   </motion.article>
                 );
               })

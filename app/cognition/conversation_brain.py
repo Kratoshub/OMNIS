@@ -438,17 +438,37 @@ class CrossSourceEntityGraph:
         }
 
     _SYSTEM_ENTITY_STOP_ALIASES: ClassVar[frozenset[str]] = frozenset({
+        # Platform / service names
         "google", "gmail", "drive", "docs", "sheets", "calendar", "tasks",
         "workspace", "noreply", "no-reply", "donotreply", "notifications",
         "support", "security", "accounts", "team", "admin", "info", "omnis",
+        "substack", "weekender", "newsletter", "digest", "linkedin", "github",
+        "medium", "mailer", "alert", "alerts", "news", "daily", "weekly",
+        "updates", "update", "post", "mail", "email", "hello", "welcome",
+        # Common English stopwords (>= 3 chars) so newsletter titles like "The Substack Post" NEVER match!
+        "the", "and", "for", "with", "from", "this", "that", "your", "you",
+        "who", "what", "when", "where", "why", "how", "are", "was", "were",
+        "has", "have", "had", "not", "but", "can", "will", "all", "any",
+        "our", "out", "new", "one", "two", "about", "into", "over", "after",
+        "creator", "created", "project", "document", "sheet", "file", "plan",
     })
+
+    _AUTOMATED_SENDER_TOKENS: ClassVar[tuple[str, ...]] = (
+        "noreply", "no-reply", "donotreply", "mailer-daemon", "notifications@",
+        "substack.com", "post+", "newsletter", "digest@", "updates@", "alerts@",
+        "linkedin.com", "github.com", "google.com", "medium.com", "beehiiv.com",
+        "mailchimp", "sendgrid", "automated@", "bounce", "hello@", "support@",
+    )
 
     def match_prompt_entities(self, user_id: str, prompt: str) -> list[dict[str, Any]]:
         graph = self.build_graph(user_id)
         matches: list[dict[str, Any]] = []
         for ent in graph["entities"]:
             ent_email = str(ent.get("email") or "").lower()
-            if any(tok in ent_email for tok in ("noreply", "no-reply", "donotreply", "mailer-daemon", "notifications@")):
+            ent_name = str(ent.get("name") or "").lower()
+            if any(tok in ent_email for tok in self._AUTOMATED_SENDER_TOKENS):
+                continue
+            if any(tok in ent_name for tok in ("substack", "newsletter", "digest", "noreply", "no-reply", "google", "linkedin", "github")):
                 continue
             for alias in ent["aliases"]:
                 alias_low = alias.strip().lower()
@@ -1023,8 +1043,13 @@ class ConversationBrain:
         project_id: str | None = None,
         conversation_id: str | None = None,
         staged_attachments: list[dict[str, str]] | None = None,
+        allow_entity_graph: bool = True,
     ) -> dict[str, Any]:
-        entity_matches = self.entity_graph.match_prompt_entities(user_id, prompt)
+        entity_matches = (
+            self.entity_graph.match_prompt_entities(user_id, prompt)
+            if allow_entity_graph
+            else []
+        )
         classification = self.intent_router.classify(prompt, entity_matches=entity_matches)
         routing = self.context_router.rank(
             prompt,

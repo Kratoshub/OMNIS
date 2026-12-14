@@ -240,10 +240,14 @@ class AgentExperienceService:
                 conversation_id, user_id, message,
             )
         effective_attachments = list(attachments) if attachments else []
-        if not effective_attachments and re.search(
-            r"\b(pdf|docx|doc|file|attachment|attached|document|manual|report|page|section|chapter|summary|summarize|summarise|analyse|analyze)\b",
-            message,
-            re.IGNORECASE,
+        if (
+            not effective_attachments
+            and re.search(
+                r"\b(pdf|docx|doc|file|attachment|attached|document|sheet|spreadsheet|manual|report|page|section|chapter)\b",
+                message,
+                re.IGNORECASE,
+            )
+            and not re.search(r"\b(project|repo|repository|codebase|code\s+base)\b", message, re.IGNORECASE)
         ):
             effective_attachments = self.recent_attachments_for_turn(conversation_id, user_id)
         options = {}
@@ -253,7 +257,8 @@ class AgentExperienceService:
             options["response_instruction"] = response_instruction
         response = self._agent.handle(
             user_id, message, project_id, tool_input, runtime_id,
-            conversation_history=conversation_history, **options,
+            conversation_history=conversation_history,
+            conversation_id=conversation_id, **options,
         )
         self._conversations.append(conversation_id, user_id, "assistant", response.message)
         self._conversations.remember_turn(
@@ -300,10 +305,14 @@ class AgentExperienceService:
         def run() -> None:
             try:
                 effective_attachments = list(attachments) if attachments else []
-                if not effective_attachments and re.search(
-                    r"\b(pdf|docx|doc|file|attachment|attached|document|manual|report|page|section|chapter|summary|summarize|summarise|analyse|analyze)\b",
-                    message,
-                    re.IGNORECASE,
+                if (
+                    not effective_attachments
+                    and re.search(
+                        r"\b(pdf|docx|doc|file|attachment|attached|document|sheet|spreadsheet|manual|report|page|section|chapter)\b",
+                        message,
+                        re.IGNORECASE,
+                    )
+                    and not re.search(r"\b(project|repo|repository|codebase|code\s+base)\b", message, re.IGNORECASE)
                 ):
                     effective_attachments = self.recent_attachments_for_turn(conversation_id, user_id)
                 options = {}
@@ -315,6 +324,7 @@ class AgentExperienceService:
                     user_id, message, project_id, tool_input, runtime_id,
                     on_token=publish_token,
                     conversation_history=conversation_history,
+                    conversation_id=conversation_id,
                     **options,
                 )
                 self._conversations.append(

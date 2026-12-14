@@ -541,6 +541,12 @@ async def lifespan(app: FastAPI):
         knowledge_graph=app.state.knowledge_graph,
         live_app_runner=app.state.live_app_runner,
     )
+    from app.cognition.brain_router import BrainIntentRouter
+
+    app.state.brain_router = BrainIntentRouter(
+        identity_service=app.state.identity_service,
+    )
+    integration_pipeline._brain_router = app.state.brain_router
     integration_pipeline._unified_orchestrator = app.state.unified_orchestrator
     integration_pipeline._proactive_partner = app.state.proactive_partner
     integration_pipeline._google_suite = app.state.google_suite

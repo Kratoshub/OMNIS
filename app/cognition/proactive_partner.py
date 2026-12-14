@@ -927,7 +927,11 @@ class ProactiveIntelligenceEngine:
         parts: list[str] = []
         lower = message.lower().strip()
 
-        if re.match(r"^(?:thanks|thank\s+you)", lower):
+        if re.match(r"^(?:hi+|hey+|hello|yo|good\s+(?:morning|afternoon|evening|night)|morning|afternoon|evening)\b", lower):
+            parts.append(
+                f"Welcome back. {briefing['headline']} Tell me what you'd like to build, review, or resume."
+            )
+        elif re.match(r"^(?:thanks|thank\s+you)", lower):
             next_hint = (
                 f"Whenever you're ready, your top next step is: **{briefing['priorities'][0]['title']}**"
                 if briefing["priorities"]

@@ -2803,6 +2803,8 @@ class GoogleWorkspaceIntelligenceService:
                 tok for tok in re.findall(r"[a-z0-9]{3,}", topic_low)
                 if tok not in {
                     "for", "the", "and", "with", "recent", "latest", "unread", "upcoming",
+                    "important", "priority", "urgent", "pending", "open", "new", "today",
+                    "active", "high", "key", "any",
                     "all", "my", "google", "workspace", "mail", "mails", "email", "emails",
                     "gmail", "inbox", "doc", "docs", "file", "files", "drive", "meeting",
                     "meetings", "calendar", "task", "tasks", "summary", "check", "show",
