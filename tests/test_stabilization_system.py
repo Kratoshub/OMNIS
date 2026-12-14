@@ -128,13 +128,18 @@ def test_terminate_workflow_and_reset_context_recovery_modes() -> None:
         memory_service=_FakeMemoryService(),
     )
 
-    # Auto-detect 2-minute (120s) reasoning timeout
-    res = stabilizer.trigger_panic("desktop-user", elapsed_ms=125_000)
+    # Auto-detect 3-minute (180s) reasoning timeout
+    res = stabilizer.trigger_panic("desktop-user", elapsed_ms=185_000, previous_core_state="AI_THINKING")
     assert res["report"]["anomaly_type"] == "reasoning_timeout"
 
     rec = stabilizer.recover("desktop-user", action="terminate_workflow")
     assert rec["action"] == "terminate_workflow"
     assert engine.cancelled == ["wf-1"]
+
+    # Auto-detect 20-minute (1200s) workflow stall
+    res_wf = stabilizer.trigger_panic("desktop-user", elapsed_ms=1_205_000, previous_core_state="WORKFLOW_EXECUTION")
+    assert res_wf["report"]["anomaly_type"] == "workflow_stall"
+    stabilizer.recover("desktop-user", action="resume", snapshot_id=res_wf["report"]["snapshot_id"])
 
     # Reset context mode
     res2 = stabilizer.trigger_panic("desktop-user", anomaly_type="context_explosion")

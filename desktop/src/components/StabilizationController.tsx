@@ -3,17 +3,11 @@ import { AnimatePresence, motion } from "framer-motion";
 import { api } from "../api/client";
 import { spatialEase } from "../motion";
 import { useAppStore } from "../state/app-store";
-import { type CoreState, type StabilizationReport, useCoreStore } from "../state/core-store";
+import { type StabilizationReport, useCoreStore } from "../state/core-store";
 import { OmnisCore } from "./OmnisCore";
 
-const ACTIVE_CORE_STATES: ReadonlySet<CoreState> = new Set([
-  "AI_THINKING",
-  "STREAMING_RESPONSE",
-  "MEMORY_RETRIEVAL",
-  "WORKFLOW_EXECUTION",
-]);
-
-const AUTO_PANIC_THRESHOLD_MS = 120_000;
+const REASONING_PANIC_THRESHOLD_MS = 180_000; // 3 minutes for chat / reasoning responses
+const WORKFLOW_PANIC_THRESHOLD_MS = 1_200_000; // 20 minutes for full autonomous workflows
 
 function StabilizeGlyph() {
   return (
@@ -36,8 +30,6 @@ function StabilizeGlyph() {
 
 export function StabilizePanicButton() {
   const coreState = useCoreStore((s) => s.coreState);
-  const coreDetail = useCoreStore((s) => s.coreDetail);
-  const workflowProgress = useCoreStore((s) => s.workflowProgress);
   const telemetry = useCoreStore((s) => s.telemetry);
   const setCoreState = useCoreStore((s) => s.setCoreState);
   const stabilizationOpen = useCoreStore((s) => s.stabilizationOpen);
@@ -50,19 +42,27 @@ export function StabilizePanicButton() {
   const activeConversationId = useAppStore((s) => s.activeConversationId);
   const cancelMessage = useAppStore((s) => s.cancelMessage);
 
-  const isActive =
-    ACTIVE_CORE_STATES.has(coreState)
-    || busy
-    || telemetry.runningWorkflows > 0;
+  const isWorkflowActive = coreState === "WORKFLOW_EXECUTION" || telemetry.runningWorkflows > 0;
+  const isReasoningActive =
+    !isWorkflowActive
+    && (
+      coreState === "AI_THINKING"
+      || coreState === "STREAMING_RESPONSE"
+      || coreState === "MEMORY_RETRIEVAL"
+      || busy
+    );
+  const isActive = isWorkflowActive || isReasoningActive;
 
-  const activeSinceRef = useRef<number | null>(null);
+  const reasoningSinceRef = useRef<number | null>(null);
+  const workflowSinceRef = useRef<number | null>(null);
   const triggeringRef = useRef(false);
 
   const triggerStabilization = useCallback(
     async (anomalyType = "manual_panic", reason = "Manual stabilization triggered by user") => {
       if (triggeringRef.current) return;
       triggeringRef.current = true;
-      const elapsedMs = activeSinceRef.current ? Math.max(0, Date.now() - activeSinceRef.current) : 0;
+      const activeStart = workflowSinceRef.current ?? reasoningSinceRef.current;
+      const elapsedMs = activeStart ? Math.max(0, Date.now() - activeStart) : 0;
       const prevState = useCoreStore.getState().coreState;
 
       // Phase 1: Immediately abort active SSE stream & enter calm gold STABILIZING state
@@ -130,7 +130,8 @@ export function StabilizePanicButton() {
         });
         setStabilizationOpen(true);
       } finally {
-        activeSinceRef.current = null;
+        reasoningSinceRef.current = null;
+        workflowSinceRef.current = null;
         triggeringRef.current = false;
       }
     },
@@ -145,37 +146,62 @@ export function StabilizePanicButton() {
     ],
   );
 
-  // Reset stall timer whenever a healthy active workflow advances its stage or progress %
-  useEffect(() => {
-    if (isActive && activeSinceRef.current !== null) {
-      activeSinceRef.current = Date.now();
-    }
-  }, [workflowProgress, coreDetail, isActive]);
-
-  // Track active duration + optional 2-minute (120s) progress-aware Auto-Stabilize Watchdog
+  // Track dual Auto-Stabilize Watchdogs cleanly:
+  // - Chat / Reasoning response stall: 3 minutes (180s)
+  // - Workflow Studio build completion cap: 20 minutes (1200s)
   useEffect(() => {
     if (!isActive || coreState === "STABILIZING" || stabilizationOpen) {
-      activeSinceRef.current = null;
+      reasoningSinceRef.current = null;
+      workflowSinceRef.current = null;
       return;
     }
-    if (activeSinceRef.current === null) {
-      activeSinceRef.current = Date.now();
+
+    if (isWorkflowActive) {
+      reasoningSinceRef.current = null;
+      if (workflowSinceRef.current === null) {
+        workflowSinceRef.current = Date.now();
+      }
+    } else if (isReasoningActive) {
+      workflowSinceRef.current = null;
+      if (reasoningSinceRef.current === null) {
+        reasoningSinceRef.current = Date.now();
+      }
     }
+
     if (!autoStabilizeEnabled) return;
 
     const timer = window.setInterval(() => {
-      if (!activeSinceRef.current) return;
-      const elapsed = Date.now() - activeSinceRef.current;
-      if (elapsed >= AUTO_PANIC_THRESHOLD_MS) {
-        void triggerStabilization(
-          "reasoning_timeout",
-          "Auto-watchdog: execution stalled beyond 2-minute (120s) stability threshold",
-        );
+      if (workflowSinceRef.current !== null) {
+        const wfElapsed = Date.now() - workflowSinceRef.current;
+        if (wfElapsed >= WORKFLOW_PANIC_THRESHOLD_MS) {
+          void triggerStabilization(
+            "workflow_stall",
+            "Auto-watchdog: workflow did not complete within the 20-minute stability threshold",
+          );
+        }
+        return;
+      }
+      if (reasoningSinceRef.current !== null) {
+        const reasonElapsed = Date.now() - reasoningSinceRef.current;
+        if (reasonElapsed >= REASONING_PANIC_THRESHOLD_MS) {
+          void triggerStabilization(
+            "reasoning_timeout",
+            "Auto-watchdog: response was not generated within the 3-minute stability threshold",
+          );
+        }
       }
     }, 3000);
 
     return () => window.clearInterval(timer);
-  }, [autoStabilizeEnabled, coreState, isActive, stabilizationOpen, triggerStabilization]);
+  }, [
+    autoStabilizeEnabled,
+    coreState,
+    isActive,
+    isReasoningActive,
+    isWorkflowActive,
+    stabilizationOpen,
+    triggerStabilization,
+  ]);
 
   // Global emergency shortcut: Ctrl+Shift+Escape while active
   useEffect(() => {
@@ -442,7 +468,7 @@ export function StabilizationRecoveryModal() {
                   checked={autoStabilizeEnabled}
                   onChange={(e) => setAutoStabilizeEnabled(e.target.checked)}
                 />
-                Auto-stabilize if reasoning stalls beyond 2 minutes (120s)
+                Auto-stabilize if response stalls &gt; 3 min or workflow &gt; 20 min
               </label>
               <span className="muted mono" style={{ fontSize: 10.5 }}>
                 Shortcut: Ctrl+Shift+Esc

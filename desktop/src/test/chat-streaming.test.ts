@@ -14,6 +14,15 @@ describe("chat streaming state", () => {
       id: "conversation-1", title: "Test conversation", archived: false,
       created_at: "", updated_at: "", preview: "",
     }]);
+    vi.spyOn(api, "conversationMessages").mockRejectedValue(new Error("skip sync"));
+    vi.spyOn(api, "memorySuggestions").mockResolvedValue([]);
+    vi.spyOn(api, "projects").mockResolvedValue([]);
+    vi.spyOn(api, "missions").mockResolvedValue([]);
+    vi.spyOn(api, "tools").mockResolvedValue([]);
+    vi.spyOn(api, "allMemories").mockResolvedValue([]);
+    vi.spyOn(api, "listTasks").mockResolvedValue([]);
+    vi.spyOn(api, "approvals").mockResolvedValue([]);
+    vi.spyOn(api, "executions").mockResolvedValue([]);
     useAppStore.setState({
       activeConversationId: "conversation-1",
       conversations: [{
