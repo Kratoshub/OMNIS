@@ -136,11 +136,15 @@ export function WorkspacePage() {
   const [showIntelRail, setShowIntelRail] = useState(
     () => workspaceMode === "builder" || (workspaceMode !== "focus" && !projectBrainOpen),
   );
+  const [showCommandChips, setShowCommandChips] = useState(() => workspaceMode !== "focus");
   const [intelTab, setIntelTab] = useState<IntelTab>("project");
+  const isFocusMode = workspaceMode === "focus";
+  const isInvestigationMode = workspaceMode === "research";
 
   useEffect(() => {
     setShowThreads(workspaceMode !== "focus" && !projectBrainOpen);
     setShowIntelRail(workspaceMode === "builder" || (workspaceMode !== "focus" && !projectBrainOpen));
+    setShowCommandChips(workspaceMode !== "focus");
   }, [workspaceMode, projectBrainOpen]);
 
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? projects[0] ?? null;
@@ -533,16 +537,20 @@ export function WorkspacePage() {
               )}
               <div style={{ minWidth: 0 }}>
                 <strong style={{ fontSize: 14.5 }}>Universal Intelligence Workspace</strong>
-                <div className="muted" style={{ fontSize: 11 }}>
-                  Project Brain · Second Brain · Google Workspace · Workflow Studio
-                </div>
+                {!isFocusMode && (
+                  <div className="muted" style={{ fontSize: 11 }}>
+                    Project Brain · Second Brain · Google Workspace · Workflow Studio
+                  </div>
+                )}
               </div>
             </div>
 
             <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
-              <Link to="/workflows" className="btn-glass" style={{ textDecoration: "none", fontSize: 12 }}>
-                ⚡ Studio
-              </Link>
+              {!isFocusMode && (
+                <Link to="/workflows" className="btn-glass" style={{ textDecoration: "none", fontSize: 12 }}>
+                  ⚡ Studio
+                </Link>
+              )}
               <button
                 type="button"
                 className={`btn-glass ${showIntelRail ? "btn-gold" : ""}`}
@@ -555,47 +563,51 @@ export function WorkspacePage() {
                 aria-pressed={showIntelRail}
                 data-testid="toggle-intelligence-rail"
               >
-                ◈ Intelligence Rail
+                {isFocusMode ? "✦ Today's Intelligence" : "◈ Intelligence Rail"}
               </button>
             </div>
           </div>
 
-          {/* Live Grounded Telemetry Strip */}
+          {/* Calm Focus Mode Header Strip vs Full Builder/Investigation Telemetry */}
           <div className="omnis-chat-header-chips">
             <button
               type="button"
               className="omnis-ctx-chip"
-              onClick={() => { setShowIntelRail(true); setIntelTab("project"); }}
+              onClick={() => toggleProjectBrain(true)}
             >
               <span className="live-dot gold" />
               <span>Project: <strong>{activeProject ? activeProject.name : "General"}</strong></span>
             </button>
-            <button
-              type="button"
-              className="omnis-ctx-chip"
-              onClick={() => { setShowIntelRail(true); setIntelTab("memory"); }}
-            >
-              <span className="live-dot cyan" />
-              <span>Memory: <strong>{memories.length} Nodes</strong></span>
-            </button>
             <span className="omnis-ctx-chip">
-              <span>Mode: <strong style={{ textTransform: "capitalize" }}>{workspaceMode}</strong></span>
+              <span>Mode: <strong style={{ textTransform: "capitalize" }}>{isInvestigationMode ? "Investigation" : workspaceMode}</strong></span>
             </span>
-            <Link to="/workflows" className="omnis-ctx-chip" style={{ textDecoration: "none" }}>
-              <span>⚡ {telemetry.runningWorkflows > 0 ? `${telemetry.runningWorkflows} Running` : "Studio Ready"}</span>
-            </Link>
-            <Link to="/models" className="omnis-ctx-chip mono" style={{ textDecoration: "none" }}>
-              <span className={`live-dot ${telemetry.ollamaReachable ? "emerald" : "amber"}`} />
-              <span>{telemetry.activeModel || "Local Ollama"}</span>
-            </Link>
-            <button
-              type="button"
-              className="omnis-ctx-chip"
-              onClick={() => { setShowIntelRail(true); setIntelTab("google"); }}
-            >
-              <span className={`live-dot ${gwsSignedIn ? "emerald" : "amber"}`} />
-              <span>Google: <strong>{gwsSignedIn ? "Active" : "Offline"}</strong></span>
-            </button>
+            {!isFocusMode && (
+              <>
+                <button
+                  type="button"
+                  className="omnis-ctx-chip"
+                  onClick={() => { setShowIntelRail(true); setIntelTab("memory"); }}
+                >
+                  <span className="live-dot cyan" />
+                  <span>Memory: <strong>{memories.length} Nodes</strong></span>
+                </button>
+                <Link to="/workflows" className="omnis-ctx-chip" style={{ textDecoration: "none" }}>
+                  <span>⚡ {telemetry.runningWorkflows > 0 ? `${telemetry.runningWorkflows} Running` : "Studio Ready"}</span>
+                </Link>
+                <Link to="/models" className="omnis-ctx-chip mono" style={{ textDecoration: "none" }}>
+                  <span className={`live-dot ${telemetry.ollamaReachable ? "emerald" : "amber"}`} />
+                  <span>{telemetry.activeModel || "Local Ollama"}</span>
+                </Link>
+                <button
+                  type="button"
+                  className="omnis-ctx-chip"
+                  onClick={() => { setShowIntelRail(true); setIntelTab("google"); }}
+                >
+                  <span className={`live-dot ${gwsSignedIn ? "emerald" : "amber"}`} />
+                  <span>Google: <strong>{gwsSignedIn ? "Active" : "Offline"}</strong></span>
+                </button>
+              </>
+            )}
           </div>
         </header>
 
@@ -708,6 +720,7 @@ export function WorkspacePage() {
                         googleConnected={gwsSignedIn}
                         modelName={usedModel}
                         confidenceLabel={conf}
+                        investigationMode={isInvestigationMode}
                         onRunFollowUp={(prompt) => {
                           if (!busy) void sendMessage(prompt);
                         }}
@@ -727,8 +740,8 @@ export function WorkspacePage() {
                       </>
                     )}
 
-                    {/* Collapsible Response Grounding ('Context Used') on finished OMNIS replies */}
-                    {isAssistant && !msg.streaming && msg.content.trim().length > 0 && (() => {
+                    {/* Diagnostic 'Context Used' drawer — progressively disclosed in Investigation (Research) Mode */}
+                    {isAssistant && isInvestigationMode && !msg.streaming && msg.content.trim().length > 0 && (() => {
                       const br = (trace.brain_route ?? null) as Record<string, unknown> | null;
                       const brLabel = typeof br?.domain_label === "string" ? br.domain_label : null;
                       const brMode = typeof br?.execution_mode === "string" ? br.execution_mode : null;
@@ -871,15 +884,28 @@ export function WorkspacePage() {
               </div>
             )}
 
-            {/* Quick Command Intents + Active Context Ribbon */}
+            {/* Contextual Command Surface (calm single trigger in Focus Mode, expanded on demand or '/') */}
             <div className="omnis-chat-context-ribbon" data-testid="chat-intelligence-ribbon" aria-label="Command modes">
-              {COMMAND_MODES.map((cmd) => (
+              {isFocusMode && (
+                <button
+                  type="button"
+                  className="omnis-ctx-chip omnis-cmd-chip"
+                  onClick={() => setShowCommandChips((v) => !v)}
+                >
+                  <span>⚡</span>
+                  <span>{showCommandChips ? "Hide Commands" : "Commands"}</span>
+                </button>
+              )}
+              {(showCommandChips || input.startsWith("/")) && COMMAND_MODES.map((cmd) => (
                 <button
                   key={cmd.id}
                   type="button"
                   className="omnis-ctx-chip omnis-cmd-chip"
                   title={cmd.hint}
-                  onClick={() => handleApplyCommandMode(cmd.prefix, cmd.id)}
+                  onClick={() => {
+                    handleApplyCommandMode(cmd.prefix, cmd.id);
+                    if (isFocusMode) setShowCommandChips(false);
+                  }}
                 >
                   <span>{cmd.icon}</span>
                   <span>{cmd.label}</span>
@@ -983,13 +1009,90 @@ export function WorkspacePage() {
         </form>
       </section>
 
-      {/* Collapsible Unified Intelligence Rail (Project Brain | Second Brain | Google Workspace) */}
+      {/* Right Rail: Today's Intelligence (max 3 actionable cards in Focus Mode) or Full Builder/Investigation Deck */}
       {showIntelRail && (
         <aside
           className="omnis-builder-deck"
-          aria-label="Intelligence Context Rail"
+          aria-label={isFocusMode ? "Today's Intelligence" : "Intelligence Context Rail"}
           data-testid="builder-mode-deck"
         >
+          {isFocusMode ? (
+            <section className="glass-panel" style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <p className="eyebrow" style={{ margin: 0, color: "var(--gold)" }}>TODAY&apos;S INTELLIGENCE</p>
+                <button
+                  type="button"
+                  className="omnis-topbar-action-btn"
+                  style={{ padding: "2px 6px" }}
+                  onClick={() => setShowIntelRail(false)}
+                  aria-label="Hide Today's Intelligence"
+                >
+                  ×
+                </button>
+              </div>
+
+              {/* Card 1: Collapsed Smart Project Card */}
+              <div className="omnis-ir-insight-chip is-action">
+                <div className="omnis-ir-insight-top">
+                  <span className="omnis-ir-kind-tag is-action">PROJECT</span>
+                  <span className="omnis-ir-insight-label">{activeProject ? activeProject.name : "General Workspace"}</span>
+                </div>
+                <div className="omnis-ir-insight-detail">
+                  {openTasks.length > 0
+                    ? `${openTasks.length} open task(s) tracked in Project Brain.`
+                    : "Workspace healthy and ready for next milestone."}
+                </div>
+                <div style={{ marginTop: 4 }}>
+                  <button
+                    type="button"
+                    className="omnis-ir-raw-btn"
+                    onClick={() => toggleProjectBrain(true)}
+                  >
+                    Expand Project Brain →
+                  </button>
+                </div>
+              </div>
+
+              {/* Card 2: Relevant Google Workspace Signal (only when genuinely matched) */}
+              {gwsSignedIn && (matchedGoogleEmails.length > 0 || matchedGoogleDocs.length > 0) && (
+                <div className="omnis-ir-insight-chip is-decision">
+                  <div className="omnis-ir-insight-top">
+                    <span className="omnis-ir-kind-tag is-decision">WORKSPACE</span>
+                    <span className="omnis-ir-insight-label">Related Google Activity</span>
+                  </div>
+                  <div className="omnis-ir-insight-detail">
+                    {matchedGoogleEmails.length > 0 ? `${matchedGoogleEmails.length} related email(s)` : ""}
+                    {matchedGoogleEmails.length > 0 && matchedGoogleDocs.length > 0 ? " · " : ""}
+                    {matchedGoogleDocs.length > 0 ? `${matchedGoogleDocs.length} related doc(s)` : ""} affecting this topic.
+                  </div>
+                  <div style={{ marginTop: 4 }}>
+                    <Link to="/google" className="omnis-ir-raw-btn" style={{ textDecoration: "none" }}>
+                      Review in Google Hub →
+                    </Link>
+                  </div>
+                </div>
+              )}
+
+              {/* Card 3: Memory Influence (only when memories match current topic) */}
+              {matchedMemories.length > 0 && (
+                <div className="omnis-ir-insight-chip is-verified">
+                  <div className="omnis-ir-insight-top">
+                    <span className="omnis-ir-kind-tag is-verified">MEMORY</span>
+                    <span className="omnis-ir-insight-label">Memory Influenced Context</span>
+                  </div>
+                  <div className="omnis-ir-insight-detail">
+                    {matchedMemories.length} relevant Second Brain decision(s) linked to this conversation.
+                  </div>
+                  <div style={{ marginTop: 4 }}>
+                    <Link to="/memory" className="omnis-ir-raw-btn" style={{ textDecoration: "none" }}>
+                      View Memories →
+                    </Link>
+                  </div>
+                </div>
+              )}
+            </section>
+          ) : (
+          <>
           <div className="omnis-intel-rail-tabs" role="tablist" aria-label="Intelligence context tabs">
             {(
               [
@@ -1265,6 +1368,8 @@ export function WorkspacePage() {
                 </>
               )}
             </section>
+          )}
+          </>
           )}
         </aside>
       )}

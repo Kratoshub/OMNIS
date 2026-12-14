@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 
 export type ReportDomain =
@@ -70,6 +70,7 @@ interface IntelligenceReportProps {
   googleConnected?: boolean;
   modelName?: string;
   confidenceLabel?: string | null;
+  investigationMode?: boolean;
   onRunFollowUp?: (prompt: string) => void;
 }
 
@@ -415,11 +416,17 @@ export function IntelligenceReport({
   googleConnected = false,
   modelName,
   confidenceLabel,
+  investigationMode = false,
   onRunFollowUp,
 }: IntelligenceReportProps) {
   const [showRaw, setShowRaw] = useState(false);
+  const [showAnalysis, setShowAnalysis] = useState(investigationMode);
   const [copiedCodeKey, setCopiedCodeKey] = useState<string | null>(null);
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    setShowAnalysis(investigationMode);
+  }, [investigationMode]);
 
   const parsed = useMemo(
     () => parseIntelligenceReport(content, userPrompt, userAttachments, trace, activeProjectName),
@@ -571,16 +578,22 @@ export function IntelligenceReport({
   const evCount = typeof evInsight?.evidence_count === "number" ? evInsight.evidence_count : null;
   const evFreshness = typeof evInsight?.freshness === "string" ? evInsight.freshness : null;
 
+  const hasExpandableDetails =
+    parsed.sections.length > 0
+    || relatedChips.length > 0
+    || Boolean(partitionLabel)
+    || evCount !== null;
+
   return (
     <div className="omnis-ir-root" data-testid="intelligence-report" data-report-domain={parsed.domain}>
-      {/* STAGE 1: ANALYSIS HEADER */}
+      {/* STAGE 1: CALM ANALYSIS HEADER (Diagnostics progressively disclosed in Analysis / Investigation Mode) */}
       <div className="omnis-ir-header omnis-ir-stage-1">
         <div className="omnis-ir-header-left">
           <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
             <span className={`omnis-ir-badge is-${meta.accent}`}>
               {meta.icon} {parsed.badge}
             </span>
-            {partitionLabel && (
+            {showAnalysis && partitionLabel && (
               <span
                 className={`omnis-ir-conf-pill ${isFastPath ? "is-fast-path" : ""}`}
                 data-testid="brain-partition-pill"
@@ -593,7 +606,7 @@ export function IntelligenceReport({
                 {routeTotalMs !== null ? ` · ${Math.round(routeTotalMs)}ms` : ""}
               </span>
             )}
-            {evCount !== null && (
+            {showAnalysis && evCount !== null && (
               <span className="omnis-ir-conf-pill" data-testid="evidence-count-pill">
                 <span className={`live-dot ${evFreshness === "fresh" ? "emerald" : evFreshness === "stale" ? "amber" : "cyan"}`} />
                 {evCount} evidence{evFreshness ? ` · ${evFreshness}` : ""}
@@ -603,26 +616,38 @@ export function IntelligenceReport({
           <h4 className="omnis-ir-title">{parsed.title}</h4>
         </div>
         <div className="omnis-ir-header-meta">
-          {confidenceLabel && (
-            <span className="omnis-ir-conf-pill" title="Grounded verification confidence">
+          {showAnalysis && confidenceLabel && (
+            <span className="omnis-ir-conf-pill" title="Calibrated verification confidence">
               <span className="live-dot emerald" /> {confidenceLabel}
             </span>
           )}
-          {modelName && (
+          {showAnalysis && modelName && (
             <span className="omnis-ir-model-pill mono">{modelName}</span>
           )}
-          <button
-            type="button"
-            className="omnis-ir-raw-btn"
-            onClick={() => setShowRaw(true)}
-            title="Toggle raw text view"
-          >
-            Raw
-          </button>
+          {showAnalysis && (
+            <button
+              type="button"
+              className="omnis-ir-raw-btn"
+              onClick={() => setShowRaw(true)}
+              title="Toggle raw text view"
+            >
+              Raw
+            </button>
+          )}
+          {hasExpandableDetails && (
+            <button
+              type="button"
+              className="omnis-ir-raw-btn"
+              onClick={() => setShowAnalysis((v) => !v)}
+              data-testid="ir-show-analysis-toggle"
+            >
+              {showAnalysis ? "Hide Analysis ▴" : "Show Analysis →"}
+            </button>
+          )}
         </div>
       </div>
 
-      {/* STAGE 2: EXECUTIVE SUMMARY CARD + KEY INSIGHT CHIPS */}
+      {/* STAGE 2: EXECUTIVE SUMMARY CARD + KEY INSIGHT CHIPS (Always visible — Levels 1 & 2) */}
       {parsed.summary && (
         <section className="omnis-ir-summary-card omnis-ir-stage-2">
           <div className="omnis-ir-section-eyebrow">
@@ -634,7 +659,7 @@ export function IntelligenceReport({
 
       {parsed.insights.length > 0 && (
         <div className="omnis-ir-insights-grid omnis-ir-stage-2">
-          {parsed.insights.map((ins, idx) => (
+          {parsed.insights.slice(0, showAnalysis ? 4 : 3).map((ins, idx) => (
             <div key={`${ins.label}-${idx}`} className={`omnis-ir-insight-chip is-${ins.kind}`}>
               <div className="omnis-ir-insight-top">
                 <span className={`omnis-ir-kind-tag is-${ins.kind}`}>
@@ -648,11 +673,10 @@ export function IntelligenceReport({
         </div>
       )}
 
-      {/* STAGE 3: COLLAPSIBLE KNOWLEDGE SECTIONS */}
-      {parsed.sections.length > 0 && (
+      {/* STAGE 3: COLLAPSIBLE KNOWLEDGE SECTIONS (Disclosed in Analysis / Investigation Mode) */}
+      {showAnalysis && parsed.sections.length > 0 && (
         <div className="omnis-ir-sections omnis-ir-stage-3">
           {parsed.sections.map((sec, sIdx) => {
-            // Keep first 3 sections expanded by default, collapse deeper ones cleanly
             const isCollapsed = collapsedSections[sec.id] ?? sIdx >= 3;
             const totalUnits = sec.items.length + sec.codeBlocks.length;
             return (
@@ -724,8 +748,8 @@ export function IntelligenceReport({
         </div>
       )}
 
-      {/* STAGE 4: RELATED KNOWLEDGE FOOTER */}
-      {relatedChips.length > 0 && (
+      {/* STAGE 4: RELATED KNOWLEDGE FOOTER (Disclosed in Analysis / Investigation Mode) */}
+      {showAnalysis && relatedChips.length > 0 && (
         <div className="omnis-ir-related omnis-ir-stage-4">
           <span className="omnis-ir-related-label">RELATED CONTEXT</span>
           <div className="omnis-ir-related-chips">
@@ -744,7 +768,7 @@ export function IntelligenceReport({
         </div>
       )}
 
-      {/* STAGE 5: SUGGESTED NEXT ACTIONS */}
+      {/* STAGE 5: SUGGESTED NEXT ACTIONS (Always visible — clean executive actions) */}
       {suggestedActions.length > 0 && (
         <div className="omnis-ir-actions omnis-ir-stage-5">
           {suggestedActions.map((act) =>

@@ -59,7 +59,9 @@ describe("OMNIS V2 Intelligence Response Rendering System", () => {
     fireEvent.click(screen.getByRole("button", { name: /Identify key risks/i }));
     expect(onRunFollowUp).toHaveBeenCalledWith("Identify key risks and gaps in this document");
 
-    // Test Raw View toggle
+    // Progressive Disclosure: Raw view is hidden by default until user clicks "Show Analysis →"
+    expect(screen.queryByRole("button", { name: "Raw" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("ir-show-analysis-toggle"));
     fireEvent.click(screen.getByRole("button", { name: "Raw" }));
     expect(screen.getByRole("button", { name: /Report View/i })).toBeInTheDocument();
   });
