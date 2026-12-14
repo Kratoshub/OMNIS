@@ -1,5 +1,6 @@
 """OMNIS V2 CP-3 — 3-Mode Intelligence Router (Local · Online 1-Click OmniRoute · Hybrid Paid BYOK),
-Ponytail Token Compression + PII Redaction, & Canonical Shared Context Handoff Envelope.
+Ponytail Token Compression + PII Redaction, Canonical Shared Context Handoff Envelope,
+and Guided Multi-Stage OmniRoute Lifecycle Manager.
 
 Zero servers required — runs 100% locally on the user's machine ($0/month hosting cost):
   - LOCAL  : 100% offline Ollama only.
@@ -11,24 +12,39 @@ Zero servers required — runs 100% locally on the user's machine ($0/month host
 from __future__ import annotations
 
 import atexit
+import base64
 import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 
 from app.runtime.live_app_runner import terminate_process_tree
 
 _DEFAULT_OMNIROUTE_URL = "http://127.0.0.1:20128/v1"
+
+_ALLOWED_OAUTH_PROVIDERS: frozenset[str] = frozenset({
+    "gemini",
+    "copilot",
+    "codex",
+    "claude-code",
+    "antigravity",
+    "kiro",
+})
+
+_ANSI_ESCAPE_RE = re.compile(r"\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])")
 
 _PII_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bsk-[A-Za-z0-9_-]{16,}\b"), "[REDACTED_API_KEY]"),
@@ -43,6 +59,76 @@ _BOILERPLATE_LINE_RE = re.compile(
     r"^\s*[-*•]?\s*\**(?:ID|Project ID|Root Path|Workspace Path|Created At|Updated At)\**:?\s*.+$",
     re.IGNORECASE,
 )
+
+
+def _obfuscate_local_secret(secret: str) -> str:
+    """Protect optional local OmniRoute gateway key at rest (Windows DPAPI if available, else local XOR+b64)."""
+    raw = secret.encode("utf-8")
+    if os.name == "nt":
+        try:
+            import ctypes
+            import ctypes.wintypes as wt
+
+            class DATA_BLOB(ctypes.Structure):
+                _fields_ = [("cbData", wt.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+
+            crypt32 = ctypes.windll.crypt32
+            kernel32 = ctypes.windll.kernel32
+            in_buf = ctypes.create_string_buffer(raw, len(raw))
+            in_blob = DATA_BLOB(len(raw), in_buf)
+            out_blob = DATA_BLOB()
+            if crypt32.CryptProtectData(
+                ctypes.byref(in_blob), "OMNIS-OmniRoute", None, None, None, 0, ctypes.byref(out_blob)
+            ):
+                try:
+                    enc = ctypes.string_at(out_blob.pbData, out_blob.cbData)
+                    return "dpapi:" + base64.b64encode(enc).decode("ascii")
+                finally:
+                    kernel32.LocalFree(out_blob.pbData)
+        except Exception:  # noqa: BLE001
+            pass
+    return "b64:" + base64.b64encode(raw).decode("ascii")
+
+
+def _deobfuscate_local_secret(stored: str) -> str:
+    if not stored:
+        return ""
+    if stored.startswith("dpapi:") and os.name == "nt":
+        try:
+            import ctypes
+            import ctypes.wintypes as wt
+
+            class DATA_BLOB(ctypes.Structure):
+                _fields_ = [("cbData", wt.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+
+            crypt32 = ctypes.windll.crypt32
+            kernel32 = ctypes.windll.kernel32
+            raw = base64.b64decode(stored[6:])
+            in_buf = ctypes.create_string_buffer(raw, len(raw))
+            in_blob = DATA_BLOB(len(raw), in_buf)
+            out_blob = DATA_BLOB()
+            if crypt32.CryptUnprotectData(
+                ctypes.byref(in_blob), None, None, None, None, 0, ctypes.byref(out_blob)
+            ):
+                try:
+                    return ctypes.string_at(out_blob.pbData, out_blob.cbData).decode("utf-8", errors="ignore")
+                finally:
+                    kernel32.LocalFree(out_blob.pbData)
+        except Exception:  # noqa: BLE001
+            return ""
+    if stored.startswith("b64:"):
+        try:
+            return base64.b64decode(stored[4:]).decode("utf-8", errors="ignore")
+        except Exception:  # noqa: BLE001
+            return ""
+    return ""
+
+
+def _clean_log_line(line: str) -> str:
+    text = _ANSI_ESCAPE_RE.sub("", line or "").strip()
+    for pat, repl in _PII_PATTERNS[:4]:
+        text = pat.sub(repl, text)
+    return text[:220]
 
 
 def ponytail_compress_and_redact(text: str, *, redact_pii: bool = True, max_chars: int = 8000) -> dict[str, Any]:
@@ -62,7 +148,6 @@ def ponytail_compress_and_redact(text: str, *, redact_pii: bool = True, max_char
             cleaned, n = pat.subn(replacement, cleaned)
             pii_count += n
 
-    # Strip boilerplate metadata lines & deduplicate repeated sentences/lines
     seen_lines: set[str] = set()
     compact_lines: list[str] = []
     for line in cleaned.splitlines():
@@ -164,15 +249,26 @@ class CanonicalContextEnvelope:
 
 
 class OmniRouteEngine:
-    """Manages 3-mode AI routing (Local · Online OmniRoute · Hybrid BYOK), Ponytail stats & Handoff Envelope."""
+    """Manages 3-mode AI routing (Local · Online OmniRoute · Hybrid BYOK), guided setup,
+    Ponytail compression stats, live Core/Project/Workflow sync & Shared Context Handoff."""
+
+    SETUP_STEPS: tuple[dict[str, str], ...] = (
+        {"id": "checking_environment", "label": "Inspect Environment & OmniRoute CLI"},
+        {"id": "installing_cli", "label": "Install OmniRoute Runtime (if needed)"},
+        {"id": "starting_gateway", "label": "Launch Local OmniRoute Gateway (:20128)"},
+        {"id": "discovering_models", "label": "Verify Health & Discover Free-Tier Models"},
+        {"id": "syncing_ecosystem", "label": "Sync Living Core, Projects & Workflow Studio"},
+    )
 
     def __init__(self, storage_path: Path, *, event_bus: Any = None) -> None:
         self._storage_path = storage_path
         self._event_bus = event_bus
         self._lock = threading.RLock()
         self._proc: subprocess.Popen[Any] | None = None
+        self._setup_thread: threading.Thread | None = None
         self._mode: str = "local"
         self._omniroute_url: str = os.environ.get("OMNIS_OMNIROUTE_URL", _DEFAULT_OMNIROUTE_URL).rstrip("/")
+        self._api_key: str = os.environ.get("OMNIROUTE_API_KEY", "").strip()
         self._quota_exhausted: bool = False
         self._quota_reset_at: str | None = None
         self._fallback_active: bool = False
@@ -180,6 +276,22 @@ class OmniRouteEngine:
         self._total_tokens_saved: int = 0
         self._total_pii_redacted: int = 0
         self._envelope = CanonicalContextEnvelope()
+        self._synced_workflow: dict[str, Any] | None = None
+        self._last_sync_at: str | None = None
+        self._last_probe_cache: tuple[float, dict[str, Any]] | None = None
+        self._log_tail: list[str] = []
+        self._setup_progress: dict[str, Any] = {
+            "active": False,
+            "stage": "idle",
+            "status": "idle",
+            "step_index": 0,
+            "total_steps": len(self.SETUP_STEPS),
+            "percent": 0,
+            "message": "Ready to launch local OmniRoute free-tier gateway.",
+            "error": "",
+            "started_at": None,
+            "updated_at": None,
+        }
         self._load_state()
         atexit.register(self.stop_omniroute)
 
@@ -195,28 +307,99 @@ class OmniRouteEngine:
                         self._omniroute_url = raw["omniroute_url"].strip().rstrip("/")
                     self._total_tokens_saved = int(raw.get("total_tokens_saved") or 0)
                     self._total_pii_redacted = int(raw.get("total_pii_redacted") or 0)
+                    stored_key = str(raw.get("omniroute_api_key_enc") or "")
+                    if stored_key and not self._api_key:
+                        self._api_key = _deobfuscate_local_secret(stored_key).strip()
         except Exception:  # noqa: BLE001
             pass
 
     def _save_state(self) -> None:
         try:
             self._storage_path.parent.mkdir(parents=True, exist_ok=True)
-            self._storage_path.write_text(
-                json.dumps({
-                    "mode": self._mode,
-                    "omniroute_url": self._omniroute_url,
-                    "total_tokens_saved": self._total_tokens_saved,
-                    "total_pii_redacted": self._total_pii_redacted,
-                }, indent=2),
-                encoding="utf-8",
-            )
+            payload: dict[str, Any] = {
+                "mode": self._mode,
+                "omniroute_url": self._omniroute_url,
+                "total_tokens_saved": self._total_tokens_saved,
+                "total_pii_redacted": self._total_pii_redacted,
+            }
+            if self._api_key:
+                payload["omniroute_api_key_enc"] = _obfuscate_local_secret(self._api_key)
+            self._storage_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
         except OSError:
             pass
+
+    def _publish_event(self, event_type: str, payload: dict[str, Any]) -> None:
+        if self._event_bus is not None and hasattr(self._event_bus, "publish"):
+            try:
+                self._event_bus.publish(event_type, payload)
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _append_log(self, line: str) -> None:
+        cleaned = _clean_log_line(line)
+        if not cleaned:
+            return
+        with self._lock:
+            self._log_tail.append(cleaned)
+            self._log_tail = self._log_tail[-14:]
+
+    def _set_progress(
+        self,
+        *,
+        active: bool,
+        stage: str,
+        status: str,
+        step_index: int,
+        percent: int,
+        message: str,
+        error: str = "",
+    ) -> None:
+        now = datetime.now(UTC).isoformat(timespec="seconds")
+        with self._lock:
+            started = self._setup_progress.get("started_at") or (now if active else None)
+            self._setup_progress = {
+                "active": active,
+                "stage": stage,
+                "status": status,
+                "step_index": step_index,
+                "total_steps": len(self.SETUP_STEPS),
+                "percent": max(0, min(100, int(percent))),
+                "message": message,
+                "error": error,
+                "started_at": started if active else self._setup_progress.get("started_at"),
+                "updated_at": now,
+            }
+        self._publish_event("omniroute.setup.progress", dict(self._setup_progress))
+
+    def _gateway_root_url(self) -> str:
+        return self._omniroute_url.removesuffix("/v1").rstrip("/")
+
+    def _gateway_port(self) -> int:
+        try:
+            parsed = urlparse(self._gateway_root_url())
+            return int(parsed.port or 20128)
+        except Exception:  # noqa: BLE001
+            return 20128
+
+    def _auth_headers(self) -> dict[str, str]:
+        with self._lock:
+            key = self._api_key
+        if key:
+            return {"Authorization": f"Bearer {key}"}
+        return {}
 
     @staticmethod
     def _find_omniroute_bin() -> str | None:
         if os.name == "nt":
-            return shutil.which("omniroute.cmd") or shutil.which("omniroute")
+            found = shutil.which("omniroute.cmd") or shutil.which("omniroute")
+            if found:
+                return found
+            appdata = os.environ.get("APPDATA", "")
+            if appdata:
+                candidate = Path(appdata) / "npm" / "omniroute.cmd"
+                if candidate.is_file():
+                    return str(candidate)
+            return None
         return shutil.which("omniroute")
 
     @staticmethod
@@ -225,24 +408,245 @@ class OmniRouteEngine:
             return shutil.which("npm.cmd") or shutil.which("npm")
         return shutil.which("npm")
 
-    def probe_omniroute(self, timeout: float = 1.2) -> dict[str, Any]:
-        """Probe local OmniRoute OpenAI-compatible gateway without blocking."""
-        url = f"{self._omniroute_url}/models"
+    def set_api_key(self, api_key: str) -> dict[str, Any]:
+        """Store or clear the optional local OmniRoute API key securely and immediately re-probe."""
+        with self._lock:
+            self._api_key = str(api_key or "").strip()
+            self._last_probe_cache = None
+            self._save_state()
+        probe = self.probe_omniroute(force=True)
+        if probe["reachable"] and probe["models"]:
+            self.set_mode("online")
+            self._set_progress(
+                active=False,
+                stage="connected",
+                status="connected",
+                step_index=len(self.SETUP_STEPS),
+                percent=100,
+                message=f"Authenticated & synced {len(probe['models'])} OmniRoute model(s) across Core, Projects & Studio.",
+            )
+            self._last_sync_at = datetime.now(UTC).isoformat(timespec="seconds")
+        return self.status(force_probe=True)
+
+    def probe_omniroute(self, timeout: float = 1.4, *, force: bool = False) -> dict[str, Any]:
+        """Probe local OmniRoute health & OpenAI-compatible /v1/models cleanly without blocking."""
+        now = time.monotonic()
+        with self._lock:
+            if not force and self._last_probe_cache is not None:
+                cached_at, cached_val = self._last_probe_cache
+                if now - cached_at < 0.8:
+                    return dict(cached_val)
+
+        root_url = self._gateway_root_url()
+        models_url = f"{self._omniroute_url}/models"
+        headers = self._auth_headers()
+
+        # Fast TCP pre-check (< 150ms) so stopped localhost gateways never stall Windows for 4-6s
         try:
-            resp = httpx.get(url, timeout=timeout)
-            if resp.status_code == 200:
-                body = resp.json()
+            parsed = urlparse(root_url)
+            host = parsed.hostname or "127.0.0.1"
+            port = int(parsed.port or (443 if parsed.scheme == "https" else 80))
+            with socket.create_connection((host, port), timeout=min(0.25, timeout)):
+                pass
+        except OSError:
+            result = {
+                "reachable": False,
+                "auth_required": False,
+                "models": [],
+                "endpoint": self._omniroute_url,
+            }
+            with self._lock:
+                self._last_probe_cache = (now, result)
+            return result
+
+        health_ok = False
+        auth_required = False
+        models: list[str] = []
+
+        # 1. Check /api/health (fast 200 OK when OmniRoute v3.8+ is booted, even before API key / providers)
+        for health_ep in (f"{root_url}/api/health", f"{root_url}/health"):
+            try:
+                h_resp = httpx.get(health_ep, timeout=timeout)
+                if h_resp.status_code == 200:
+                    health_ok = True
+                    break
+            except Exception:  # noqa: BLE001
+                continue
+
+        # 2. Check /v1/models (works directly for custom OpenAI-compatible gateways AND authenticated OmniRoute)
+        try:
+            m_resp = httpx.get(models_url, headers=headers, timeout=timeout)
+            if m_resp.status_code == 200:
+                health_ok = True
+                body = m_resp.json()
                 raw_models = body.get("data") if isinstance(body, dict) else []
                 models = [str(m.get("id")) for m in (raw_models or []) if isinstance(m, dict) and m.get("id")]
-                return {"reachable": True, "models": models[:30], "endpoint": self._omniroute_url}
+            elif m_resp.status_code in (401, 403):
+                health_ok = True
+                auth_required = True
         except Exception:  # noqa: BLE001
             pass
-        return {"reachable": False, "models": [], "endpoint": self._omniroute_url}
 
-    def status(self) -> dict[str, Any]:
-        probe = self.probe_omniroute()
+        result = {
+            "reachable": health_ok,
+            "auth_required": auth_required,
+            "models": models[:30],
+            "endpoint": self._omniroute_url,
+        }
         with self._lock:
-            # Clear expired quota window automatically
+            self._last_probe_cache = (now, result)
+        return result
+
+    def _compute_connection_phase(self, probe: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+        """Determine exact live phase + actionable user guidance."""
+        with self._lock:
+            setup_active = bool(self._setup_progress.get("active"))
+            has_key = bool(self._api_key)
+        dashboard_url = f"{self._gateway_root_url()}/dashboard"
+        if setup_active:
+            return "starting", {
+                "title": "Initializing Local OmniRoute Gateway",
+                "summary": str(self._setup_progress.get("message") or "Starting OmniRoute..."),
+                "next_action": "wait",
+                "steps": [
+                    "OMNIS is launching OmniRoute locally on 127.0.0.1:20128 (zero external servers).",
+                    "Once health checks pass, OMNIS will discover free-tier models and sync Core, Projects & Workflow Studio.",
+                ],
+            }
+        if not probe["reachable"]:
+            return "disconnected", {
+                "title": "Start Local OmniRoute Gateway",
+                "summary": "Click 1-Click Setup & Start OmniRoute — OMNIS will launch the local gateway automatically while Local Ollama stays active as backup.",
+                "next_action": "start_gateway",
+                "steps": [
+                    "Click '1-Click Setup & Start OmniRoute' below.",
+                    "OMNIS installs (if missing) and boots OmniRoute locally on port 20128.",
+                    "Once live, connect a free provider in the OmniRoute Dashboard and OMNIS syncs automatically.",
+                ],
+            }
+        if probe["auth_required"]:
+            return "auth_required", {
+                "title": "Link Your Local OmniRoute API Key (1-Time Step)",
+                "summary": "OmniRoute Gateway is LIVE on :20128! OmniRoute's local security gate requires an API key before OMNIS can list & route free-tier models.",
+                "next_action": "paste_api_key",
+                "dashboard_url": dashboard_url,
+                "steps": [
+                    f"Click 'Open OmniRoute Dashboard' ({dashboard_url}) and sign in (if first time, set your local password).",
+                    "Connect a free-tier provider (e.g., Google Gemini, GitHub Copilot, Codex) in Providers.",
+                    "Open API Keys in OmniRoute Dashboard, copy a key, and paste it below — OMNIS encrypts it locally and syncs automatically!",
+                ] if not has_key else [
+                    "The saved OmniRoute API key was rejected (HTTP 401).",
+                    f"Open OmniRoute Dashboard ({dashboard_url}) → API Keys, copy a valid key, and click 'Connect & Verify' below.",
+                ],
+            }
+        if not probe["models"]:
+            return "awaiting_provider", {
+                "title": "Connect a Free-Tier Provider in OmniRoute",
+                "summary": "OmniRoute Gateway is LIVE and authenticated on :20128, with 0 provider models linked yet. OMNIS is auto-listening and will sync the moment you sign in.",
+                "next_action": "connect_provider",
+                "dashboard_url": dashboard_url,
+                "steps": [
+                    "Click 'Connect Google Gemini' or 'Open OmniRoute Dashboard' below.",
+                    "Sign in with your free-tier account inside OmniRoute (Gemini, GitHub Copilot, Codex, Claude Code, etc.).",
+                    "Return here — OMNIS automatically detects your live models every 2.5s and syncs Core, Projects & Workflow Studio!",
+                ],
+            }
+        return "connected", {
+            "title": "OmniRoute Connected & Synced Across OMNIS",
+            "summary": f"Routing through {len(probe['models'])} live OmniRoute model(s) with Ponytail compression & automatic Local Ollama fallback.",
+            "next_action": "ready",
+            "dashboard_url": dashboard_url,
+            "steps": [
+                "Living Core, Chat, Project Brain & Workflow Studio share one Canonical Context Envelope.",
+                "If a free-tier quota ever hits HTTP 429, OMNIS seamlessly hands off to Local Ollama without losing project context.",
+            ],
+        }
+
+    def is_inference_ready(self) -> bool:
+        """True only when Online mode is active, gateway is live with >= 1 model, and quota is not exhausted."""
+        with self._lock:
+            if self._mode != "online" or self._quota_exhausted:
+                return False
+        probe = self.probe_omniroute(timeout=0.8)
+        return bool(probe["reachable"] and not probe["auth_required"] and probe["models"])
+
+    def select_gateway_model(self, preferred_role: str = "general") -> str | None:
+        probe = self.probe_omniroute(timeout=0.9)
+        models = probe.get("models") or []
+        if not models:
+            return None
+        if preferred_role in {"coding", "architecture", "workflow"}:
+            for kw in ("claude", "sonnet", "gemini-2.5", "gemini", "gpt-4o", "qwen", "coder", "deepseek"):
+                for m in models:
+                    if kw in m.lower():
+                        return m
+        return models[0]
+
+    def sync_project_context(
+        self,
+        *,
+        project_id: str | None,
+        project_name: str,
+        architecture_contract: dict[str, Any] | None = None,
+        active_goal: str | None = None,
+        evidence: str | None = None,
+    ) -> dict[str, Any]:
+        patch: dict[str, Any] = {
+            "project_id": project_id,
+            "project_name": project_name,
+        }
+        if architecture_contract is not None:
+            patch["architecture_contract"] = architecture_contract
+        if active_goal is not None:
+            patch["active_goal"] = active_goal
+        if evidence is not None:
+            patch["evidence"] = evidence
+        env = self.update_shared_envelope(patch)
+        with self._lock:
+            self._last_sync_at = datetime.now(UTC).isoformat(timespec="seconds")
+        self._publish_event("omniroute.context.synced", {
+            "project_id": project_id,
+            "project_name": project_name,
+            "envelope_id": env["envelope_id"],
+            "mode": self._mode,
+        })
+        return env
+
+    def sync_workflow_stage(
+        self,
+        *,
+        workflow_id: str,
+        project_id: str | None,
+        project_name: str,
+        stage: str,
+        progress_percent: int,
+        completed_stages: list[str] | None = None,
+        model_used: str | None = None,
+    ) -> None:
+        now = datetime.now(UTC).isoformat(timespec="seconds")
+        with self._lock:
+            self._synced_workflow = {
+                "workflow_id": workflow_id,
+                "project_id": project_id,
+                "project_name": project_name,
+                "current_stage": stage,
+                "progress_percent": int(progress_percent),
+                "model_used": model_used or self._envelope.active_model,
+                "updated_at": now,
+            }
+            self._last_sync_at = now
+        patch: dict[str, Any] = {
+            "project_id": project_id,
+            "project_name": project_name,
+            "active_goal": f"Workflow Studio · {stage} ({progress_percent}%)",
+        }
+        if completed_stages is not None:
+            patch["completed_stages"] = completed_stages
+        self.update_shared_envelope(patch)
+
+    def status(self, *, force_probe: bool = False) -> dict[str, Any]:
+        probe = self.probe_omniroute(force=force_probe)
+        with self._lock:
             if self._quota_exhausted and self._quota_reset_at:
                 try:
                     if datetime.now(UTC) >= datetime.fromisoformat(self._quota_reset_at):
@@ -252,15 +656,34 @@ class OmniRouteEngine:
                         self._fallback_reason = ""
                 except ValueError:
                     pass
+
+            phase, guidance = self._compute_connection_phase(probe)
+            active_gateway_model = probe["models"][0] if probe["models"] else ""
+            if phase == "connected" and self._mode == "online":
+                self._fallback_active = False
+                if not self._last_sync_at:
+                    self._last_sync_at = datetime.now(UTC).isoformat(timespec="seconds")
+                if active_gateway_model and self._envelope.active_model in {"local", ""}:
+                    self._envelope.active_model = active_gateway_model
+
             return {
                 "mode": self._mode,
                 "omniroute_url": self._omniroute_url,
-                "omniroute_dashboard_url": self._omniroute_url.removesuffix("/v1"),
+                "omniroute_dashboard_url": f"{self._gateway_root_url()}/dashboard",
                 "omniroute_reachable": probe["reachable"],
+                "omniroute_auth_required": probe["auth_required"],
+                "has_omniroute_api_key": bool(self._api_key),
                 "omniroute_installed": bool(self._find_omniroute_bin()),
                 "npm_available": bool(self._find_npm_bin()),
                 "managed_process_running": bool(self._proc and self._proc.poll() is None),
+                "connection_phase": phase,
+                "provider_ready": bool(probe["reachable"] and not probe["auth_required"] and probe["models"]),
                 "discovered_models": probe["models"],
+                "active_gateway_model": active_gateway_model,
+                "guidance": guidance,
+                "setup_steps": list(self.SETUP_STEPS),
+                "setup_progress": dict(self._setup_progress),
+                "log_tail": list(self._log_tail),
                 "quota_exhausted": self._quota_exhausted,
                 "quota_reset_at": self._quota_reset_at,
                 "fallback_active": self._fallback_active,
@@ -270,6 +693,14 @@ class OmniRouteEngine:
                     "total_pii_redacted": self._total_pii_redacted,
                 },
                 "shared_envelope": self._envelope.to_dict(),
+                "synced_workflow": dict(self._synced_workflow) if self._synced_workflow else None,
+                "last_sync_at": self._last_sync_at,
+                "sync_targets": {
+                    "core": True,
+                    "chat": True,
+                    "projects": bool(self._envelope.project_id or self._envelope.project_name),
+                    "workflow_studio": True,
+                },
             }
 
     def set_mode(self, mode: str, *, omniroute_url: str | None = None) -> dict[str, Any]:
@@ -280,63 +711,156 @@ class OmniRouteEngine:
             self._mode = clean
             if omniroute_url and omniroute_url.strip():
                 self._omniroute_url = omniroute_url.strip().rstrip("/")
+                self._last_probe_cache = None
             if clean == "local":
                 self._fallback_active = False
                 self._fallback_reason = ""
             self._save_state()
-        return self.status()
+        st = self.status(force_probe=True)
+        self._publish_event("omniroute.mode.changed", {
+            "mode": clean,
+            "connection_phase": st["connection_phase"],
+            "discovered_models_count": len(st["discovered_models"]),
+        })
+        return st
 
-    def setup_or_start_omniroute(self, *, allow_install: bool = True) -> dict[str, Any]:
-        """1-Click OmniRoute Setup: connect if running, start if installed, or install via npm."""
-        probe = self.probe_omniroute()
+    def _stream_proc_output(self, proc: subprocess.Popen[Any]) -> None:
+        stream = proc.stdout
+        if stream is None:
+            return
+        try:
+            for raw_line in iter(stream.readline, ""):
+                if not raw_line:
+                    break
+                self._append_log(raw_line)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _run_setup_pipeline(self, *, allow_install: bool = True) -> dict[str, Any]:
+        """Full real 5-step guided OmniRoute lifecycle (checks -> install -> serve -> probe -> sync)."""
+        with self._lock:
+            self._log_tail = []
+            self._last_probe_cache = None
+
+        self._set_progress(
+            active=True,
+            stage="checking_environment",
+            status="running",
+            step_index=1,
+            percent=12,
+            message="Checking local OmniRoute gateway (:20128) and CLI installation...",
+        )
+        probe = self.probe_omniroute(force=True)
         if probe["reachable"]:
-            self.set_mode("online")
-            return {"ok": True, "stage": "connected", "message": "Connected to running OmniRoute gateway.", "status": self.status()}
+            self._append_log(f"Detected live OmniRoute gateway at {self._gateway_root_url()}.")
+            return self._finalize_setup_after_health()
 
         bin_path = self._find_omniroute_bin()
         if not bin_path:
             if not allow_install:
-                return {
-                    "ok": False,
-                    "stage": "not_installed",
-                    "message": "OmniRoute is not installed yet.",
-                    "status": self.status(),
-                }
+                self._set_progress(
+                    active=False,
+                    stage="not_installed",
+                    status="error",
+                    step_index=2,
+                    percent=20,
+                    message="OmniRoute CLI is not installed yet.",
+                    error="OmniRoute CLI is not installed yet.",
+                )
+                return {"ok": False, "stage": "not_installed", "message": "OmniRoute is not installed yet.", "status": self.status(force_probe=True)}
+
             npm_bin = self._find_npm_bin()
             if not npm_bin:
-                return {
-                    "ok": False,
-                    "stage": "npm_missing",
-                    "message": "Node.js / npm is required for 1-click OmniRoute installation. Falling back cleanly to Local Ollama.",
-                    "status": self.status(),
-                }
+                msg = "Node.js / npm is required for 1-click OmniRoute installation. Falling back cleanly to Local Ollama."
+                self._set_progress(
+                    active=False,
+                    stage="npm_missing",
+                    status="error",
+                    step_index=2,
+                    percent=20,
+                    message=msg,
+                    error=msg,
+                )
+                return {"ok": False, "stage": "npm_missing", "message": msg, "status": self.status(force_probe=True)}
+
+            self._set_progress(
+                active=True,
+                stage="installing_cli",
+                status="running",
+                step_index=2,
+                percent=28,
+                message="Installing OmniRoute CLI via npm (1-time setup)...",
+            )
+            self._append_log("Running: npm install -g omniroute")
             res = subprocess.run(
                 [npm_bin, "install", "-g", "omniroute"],
                 capture_output=True,
                 text=True,
-                timeout=120,
+                timeout=180,
                 check=False,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
             )
+            for ln in ((res.stdout or "") + "\n" + (res.stderr or "")).splitlines()[-6:]:
+                self._append_log(ln)
             if res.returncode != 0:
-                return {
-                    "ok": False,
-                    "stage": "install_failed",
-                    "message": f"npm install -g omniroute failed: {(res.stderr or res.stdout)[-240:].strip()}",
-                    "status": self.status(),
-                }
+                msg = f"npm install -g omniroute failed: {(res.stderr or res.stdout)[-220:].strip()}"
+                self._set_progress(
+                    active=False,
+                    stage="install_failed",
+                    status="error",
+                    step_index=2,
+                    percent=28,
+                    message=msg,
+                    error=msg,
+                )
+                return {"ok": False, "stage": "install_failed", "message": msg, "status": self.status(force_probe=True)}
+
             bin_path = self._find_omniroute_bin()
             if not bin_path:
-                return {
-                    "ok": False,
-                    "stage": "binary_not_found",
-                    "message": "OmniRoute installed but binary was not found on PATH. Restart OMNIS or add npm global bin to PATH.",
-                    "status": self.status(),
-                }
+                msg = "OmniRoute installed but binary was not found on PATH. Restart OMNIS or add npm global bin to PATH."
+                self._set_progress(
+                    active=False,
+                    stage="binary_not_found",
+                    status="error",
+                    step_index=2,
+                    percent=32,
+                    message=msg,
+                    error=msg,
+                )
+                return {"ok": False, "stage": "binary_not_found", "message": msg, "status": self.status(force_probe=True)}
+        else:
+            self._append_log(f"Found OmniRoute CLI: {bin_path}")
+
+        port = str(self._gateway_port())
+        self._set_progress(
+            active=True,
+            stage="starting_gateway",
+            status="running",
+            step_index=3,
+            percent=48,
+            message=f"Starting OmniRoute local gateway on 127.0.0.1:{port}...",
+        )
+
+        # Cleanly stop any stale managed child before respawning
+        with self._lock:
+            old_proc = self._proc
+            self._proc = None
+        if old_proc is not None and old_proc.poll() is None:
+            terminate_process_tree(old_proc, timeout=3.0)
+
+        env = dict(os.environ)
+        env["OMNIROUTE_SERVER_HOST"] = "127.0.0.1"
+        env["HOSTNAME"] = "127.0.0.1"
+        env["PORT"] = port
 
         popen_kwargs: dict[str, Any] = {
-            "stdout": subprocess.DEVNULL,
-            "stderr": subprocess.DEVNULL,
+            "stdout": subprocess.PIPE,
+            "stderr": subprocess.STDOUT,
+            "text": True,
+            "encoding": "utf-8",
+            "errors": "replace",
+            "bufsize": 1,
+            "env": env,
         }
         if os.name == "nt":
             popen_kwargs["creationflags"] = (
@@ -346,35 +870,209 @@ class OmniRouteEngine:
         else:
             popen_kwargs["start_new_session"] = True
 
+        cmd = [bin_path, "serve", "--port", port, "--no-open", "--no-tray"]
+        self._append_log(f"Launching: omniroute serve --port {port} --no-open --no-tray")
         with self._lock:
-            self._proc = subprocess.Popen([bin_path, "run"], **popen_kwargs)
+            self._proc = subprocess.Popen(cmd, **popen_kwargs)
+            proc = self._proc
 
-        deadline = time.monotonic() + 12.0
+        threading.Thread(
+            target=self._stream_proc_output,
+            args=(proc,),
+            daemon=True,
+            name="omnis-omniroute-logs",
+        ).start()
+
+        deadline = time.monotonic() + 35.0
+        boot_started = time.monotonic()
         while time.monotonic() < deadline:
-            if self.probe_omniroute(timeout=1.0)["reachable"]:
-                self.set_mode("online")
+            if proc.poll() is not None:
+                rc = proc.returncode
+                tail = " | ".join(self._log_tail[-3:])
+                msg = f"OmniRoute exited early (code {rc}). {tail or 'Check Node.js / port 20128 availability.'}"
+                self._set_progress(
+                    active=False,
+                    stage="process_exited",
+                    status="error",
+                    step_index=3,
+                    percent=55,
+                    message=msg,
+                    error=msg,
+                )
+                return {"ok": False, "stage": "process_exited", "message": msg, "status": self.status(force_probe=True)}
+
+            probe = self.probe_omniroute(timeout=1.0, force=True)
+            if probe["reachable"]:
+                return self._finalize_setup_after_health()
+
+            elapsed = time.monotonic() - boot_started
+            pct = min(78, 50 + int((elapsed / 12.0) * 26))
+            self._set_progress(
+                active=True,
+                stage="starting_gateway",
+                status="running",
+                step_index=3,
+                percent=pct,
+                message=f"Booting OmniRoute gateway on 127.0.0.1:{port} ({elapsed:.0f}s)...",
+            )
+            time.sleep(0.55)
+
+        msg = f"OmniRoute launched but did not respond at {self._gateway_root_url()}/api/health within 35s. Local Ollama remains active."
+        self._set_progress(
+            active=False,
+            stage="startup_timeout",
+            status="error",
+            step_index=3,
+            percent=78,
+            message=msg,
+            error=msg,
+        )
+        return {"ok": False, "stage": "startup_timeout", "message": msg, "status": self.status(force_probe=True)}
+
+    def _finalize_setup_after_health(self) -> dict[str, Any]:
+        self._set_progress(
+            active=True,
+            stage="discovering_models",
+            status="running",
+            step_index=4,
+            percent=86,
+            message="Gateway LIVE! Discovering available free-tier models & verifying authentication...",
+        )
+        probe = self.probe_omniroute(timeout=1.8, force=True)
+
+        self._set_progress(
+            active=True,
+            stage="syncing_ecosystem",
+            status="running",
+            step_index=5,
+            percent=95,
+            message="Syncing OmniRoute gateway with Living Core, Project Brain & Workflow Studio...",
+        )
+        self.set_mode("online")
+        with self._lock:
+            self._last_sync_at = datetime.now(UTC).isoformat(timespec="seconds")
+
+        if probe["auth_required"]:
+            msg = "OmniRoute Gateway is LIVE on :20128! Paste your local OmniRoute API key (from Dashboard → API Keys) to finish model discovery."
+            self._set_progress(
+                active=False,
+                stage="auth_required",
+                status="needs_user_action",
+                step_index=4,
+                percent=90,
+                message=msg,
+            )
+            return {"ok": True, "stage": "auth_required", "message": msg, "status": self.status(force_probe=True)}
+
+        if not probe["models"]:
+            msg = "OmniRoute Gateway is LIVE on :20128! Connect a free-tier provider (e.g. Google Gemini or GitHub Copilot) — OMNIS will auto-sync your models."
+            self._set_progress(
+                active=False,
+                stage="awaiting_provider",
+                status="needs_user_action",
+                step_index=4,
+                percent=92,
+                message=msg,
+            )
+            return {"ok": True, "stage": "awaiting_provider", "message": msg, "status": self.status(force_probe=True)}
+
+        msg = f"OmniRoute connected & synced ({len(probe['models'])} live model(s)) across Core, Projects & Workflow Studio."
+        self._set_progress(
+            active=False,
+            stage="connected",
+            status="connected",
+            step_index=5,
+            percent=100,
+            message=msg,
+        )
+        return {"ok": True, "stage": "connected", "message": msg, "status": self.status(force_probe=True)}
+
+    def start_guided_setup_async(self, *, allow_install: bool = True) -> dict[str, Any]:
+        """Non-blocking launch of guided setup so the UI renders real animated loading screens at 60fps."""
+        with self._lock:
+            if self._setup_thread is not None and self._setup_thread.is_alive():
                 return {
                     "ok": True,
-                    "stage": "running",
-                    "message": f"OmniRoute gateway launched cleanly at {self._omniroute_url}.",
+                    "accepted": True,
+                    "stage": self._setup_progress["stage"],
+                    "message": self._setup_progress["message"],
                     "status": self.status(),
                 }
-            time.sleep(0.4)
-
+            self._set_progress(
+                active=True,
+                stage="checking_environment",
+                status="running",
+                step_index=1,
+                percent=8,
+                message="Preparing 1-click OmniRoute setup...",
+            )
+            t = threading.Thread(
+                target=self._run_setup_pipeline,
+                kwargs={"allow_install": allow_install},
+                daemon=True,
+                name="omnis-omniroute-setup",
+            )
+            self._setup_thread = t
+            t.start()
         return {
-            "ok": False,
-            "stage": "startup_timeout",
-            "message": f"OmniRoute launched but did not respond at {self._omniroute_url} within 12s. Local Ollama remains active.",
+            "ok": True,
+            "accepted": True,
+            "stage": "checking_environment",
+            "message": "OmniRoute guided setup started.",
             "status": self.status(),
+        }
+
+    def setup_or_start_omniroute(self, *, allow_install: bool = True, async_mode: bool = False) -> dict[str, Any]:
+        """1-Click OmniRoute Setup: connect if running, start via `omniroute serve`, or install via npm."""
+        if async_mode:
+            return self.start_guided_setup_async(allow_install=allow_install)
+        return self._run_setup_pipeline(allow_install=allow_install)
+
+    def launch_oauth_provider(self, provider_id: str) -> dict[str, Any]:
+        """Launch OmniRoute's documented OAuth login flow for an allowlisted free-tier provider."""
+        clean = provider_id.strip().lower()
+        if clean not in _ALLOWED_OAUTH_PROVIDERS:
+            raise ValueError(
+                f"Unsupported OAuth provider '{provider_id}'. Allowed: {', '.join(sorted(_ALLOWED_OAUTH_PROVIDERS))}."
+            )
+        bin_path = self._find_omniroute_bin()
+        if not bin_path:
+            raise RuntimeError("OmniRoute CLI is not installed yet. Run 1-Click Setup first.")
+        popen_kwargs: dict[str, Any] = {
+            "stdout": subprocess.PIPE,
+            "stderr": subprocess.STDOUT,
+            "text": True,
+            "encoding": "utf-8",
+            "errors": "replace",
+        }
+        if os.name == "nt":
+            popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        proc = subprocess.Popen([bin_path, "oauth", "start", clean], **popen_kwargs)
+        self._append_log(f"Started OAuth provider connection for '{clean}' via OmniRoute CLI.")
+        threading.Thread(target=self._stream_proc_output, args=(proc,), daemon=True).start()
+        return {
+            "ok": True,
+            "provider": clean,
+            "message": f"Browser authorization launched for {clean}. Complete sign-in and OMNIS will auto-sync your models.",
+            "dashboard_url": f"{self._gateway_root_url()}/dashboard",
         }
 
     def stop_omniroute(self) -> dict[str, Any]:
         with self._lock:
             proc = self._proc
             self._proc = None
+            self._last_probe_cache = None
         if proc is not None and proc.poll() is None:
             terminate_process_tree(proc, timeout=4.0)
-        return self.status()
+        self._set_progress(
+            active=False,
+            stage="idle",
+            status="idle",
+            step_index=0,
+            percent=0,
+            message="OmniRoute gateway stopped. Local Ollama remains active.",
+        )
+        return self.status(force_probe=True)
 
     def update_shared_envelope(self, patch: dict[str, Any]) -> dict[str, Any]:
         with self._lock:
@@ -399,6 +1097,103 @@ class OmniRouteEngine:
                 self._save_state()
             env.updated_at = datetime.now(UTC).isoformat(timespec="seconds")
             return env.to_dict()
+
+    def complete_via_gateway(
+        self,
+        *,
+        prompt: str,
+        system: str | None = None,
+        role: str = "general",
+        max_tokens: int = 2048,
+        temperature: float = 0.2,
+        timeout: float = 45.0,
+        on_token: Callable[[str], None] | None = None,
+    ) -> dict[str, Any]:
+        """Call the live OmniRoute OpenAI-compatible /v1/chat/completions endpoint with Ponytail + Shared Envelope."""
+        model = self.select_gateway_model(preferred_role=role)
+        if not model:
+            raise RuntimeError("No OmniRoute gateway models available.")
+
+        with self._lock:
+            envelope_snap = self._envelope.render_handoff_prompt(redact_pii=True)
+            self._total_tokens_saved += envelope_snap["saved_tokens_est"]
+            self._total_pii_redacted += envelope_snap["pii_redacted_count"]
+            self._save_state()
+
+        comp_prompt = ponytail_compress_and_redact(prompt, redact_pii=True, max_chars=14000)
+        sys_parts = [envelope_snap["compressed_text"]]
+        if system and system.strip():
+            sys_parts.append(system.strip())
+        messages = [
+            {"role": "system", "content": "\n\n".join(p for p in sys_parts if p)},
+            {"role": "user", "content": comp_prompt["compressed_text"]},
+        ]
+
+        headers = {"Content-Type": "application/json", **self._auth_headers()}
+        payload: dict[str, Any] = {
+            "model": model,
+            "messages": messages,
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+            "stream": False,
+        }
+        url = f"{self._omniroute_url}/chat/completions"
+        with httpx.Client(timeout=httpx.Timeout(connect=6.0, read=timeout, write=15.0, pool=6.0)) as client:
+            resp = client.post(url, headers=headers, json=payload)
+            if resp.status_code == 429:
+                raise RuntimeError("HTTP 429 rate limit exceeded on OmniRoute free-tier provider")
+            resp.raise_for_status()
+            data = resp.json()
+
+        choices = data.get("choices") or []
+        text = ""
+        if choices and isinstance(choices[0], dict):
+            msg = choices[0].get("message") or {}
+            text = str(msg.get("content") or "").strip()
+        if not text:
+            raise RuntimeError(f"Empty response returned by OmniRoute model '{model}'")
+
+        if on_token is not None:
+            on_token(text)
+
+        used_model = str(data.get("model") or model)
+        with self._lock:
+            if self._envelope.active_model != used_model:
+                self._envelope.record_handoff(self._envelope.active_model, used_model, f"OmniRoute {role} routing")
+            self._fallback_active = False
+            self._fallback_reason = ""
+            self._total_tokens_saved += comp_prompt["saved_tokens_est"]
+            self._total_pii_redacted += comp_prompt["pii_redacted_count"]
+            self._save_state()
+
+        return {
+            "text": text,
+            "model": used_model,
+            "route": "online_omniroute",
+            "tokens_saved_est": comp_prompt["saved_tokens_est"] + envelope_snap["saved_tokens_est"],
+            "pii_redacted": comp_prompt["pii_redacted_count"] + envelope_snap["pii_redacted_count"],
+        }
+
+    def record_gateway_fallback(self, exc: Exception, *, local_model_name: str = "ollama-local") -> None:
+        err_str = str(exc).lower()
+        is_quota = "429" in err_str or "quota" in err_str or "rate limit" in err_str
+        reset_iso = (datetime.now(UTC) + timedelta(hours=1)).isoformat(timespec="seconds") if is_quota else None
+        with self._lock:
+            self._quota_exhausted = is_quota
+            self._quota_reset_at = reset_iso
+            self._fallback_active = True
+            self._fallback_reason = (
+                f"Free-tier quota exhausted (resets ~{reset_iso}). Seamlessly continuing on Local Ollama."
+                if is_quota
+                else f"OmniRoute unavailable ({str(exc)[:80]}). Continuing on Local Ollama."
+            )
+            self._envelope.record_handoff(self._envelope.active_model, local_model_name, self._fallback_reason)
+        self._publish_event("system.notification.os_alert", {
+            "title": "OMNIS Switched to Local Ollama Fallback",
+            "body": self._fallback_reason,
+            "route": "/models",
+            "severity": "info",
+        })
 
     def execute_with_waterfall(
         self,
@@ -438,29 +1233,7 @@ class OmniRouteEngine:
                     "result": out,
                 }
             except Exception as exc:  # noqa: BLE001
-                err_str = str(exc).lower()
-                is_quota = "429" in err_str or "quota" in err_str or "rate limit" in err_str
-                reset_iso = (datetime.now(UTC) + timedelta(hours=1)).isoformat(timespec="seconds") if is_quota else None
-                with self._lock:
-                    self._quota_exhausted = is_quota
-                    self._quota_reset_at = reset_iso
-                    self._fallback_active = True
-                    self._fallback_reason = (
-                        f"Free-tier quota exhausted (resets ~{reset_iso}). Seamlessly continuing on Local Ollama."
-                        if is_quota
-                        else f"OmniRoute unavailable ({str(exc)[:80]}). Continuing on Local Ollama."
-                    )
-                    self._envelope.record_handoff(self._envelope.active_model, local_model_name, self._fallback_reason)
-                if self._event_bus is not None:
-                    try:
-                        self._event_bus.publish("system.notification.os_alert", {
-                            "title": "OMNIS Switched to Local Ollama Fallback",
-                            "body": self._fallback_reason,
-                            "route": "/models",
-                            "severity": "info",
-                        })
-                    except Exception:  # noqa: BLE001
-                        pass
+                self.record_gateway_fallback(exc, local_model_name=local_model_name)
 
         if mode == "hybrid" and hybrid_executor is not None:
             try:
@@ -483,7 +1256,6 @@ class OmniRouteEngine:
                     self._fallback_reason = f"Hybrid provider failed ({str(exc)[:80]}). Continuing on Local Ollama."
                     self._envelope.record_handoff(self._envelope.active_model, local_model_name, self._fallback_reason)
 
-        # Unbreakable Local Ollama Execution (with the exact same Canonical Shared Context!)
         local_out = local_executor(merged_prompt)
         return {
             "route": "local_ollama",

@@ -231,15 +231,23 @@ class AutonomousExecutionEngine:
             ollama_base_url=settings.ollama_base_url,
             timeout_seconds=settings.synthesis_timeout_seconds,
         )
+        self._omniroute_engine: Any = None
         self.model_orchestrator = StageModelOrchestrator(model_registry, self._synthesis)
         self._control_flags: dict[str, str] = {}  # workflow_id -> "PAUSE" | "CANCEL"
         self._lock = threading.RLock()
+
+    def set_omniroute_engine(self, engine: Any) -> None:
+        self._omniroute_engine = engine
+        if self._synthesis is not None and hasattr(self._synthesis, "set_omniroute_engine"):
+            self._synthesis.set_omniroute_engine(engine)
 
     def _should_use_live_synthesis(self, synthesis_mode: str | None = None) -> bool:
         mode = (synthesis_mode or get_settings().synthesis_mode or "auto").lower()
         if mode == "deterministic":
             return False
         if mode == "ollama":
+            return True
+        if self._omniroute_engine is not None and self._omniroute_engine.is_inference_ready():
             return True
         return self._synthesis is not None and self._synthesis.has_coding_model(force_refresh=True)
 
@@ -1644,6 +1652,15 @@ class AutonomousExecutionEngine:
         model_stage_key: str | None = None,
     ) -> None:
         decision = self.model_orchestrator.select_for_stage(model_stage_key or stage_name)
+        if self._omniroute_engine is not None and self._omniroute_engine.is_inference_ready():
+            gw_model = self._omniroute_engine.select_gateway_model(preferred_role="workflow")
+            if gw_model:
+                decision = {
+                    **decision,
+                    "active_model": f"omniroute/{gw_model}",
+                    "rationale": f"{decision['rationale']} · Routed via OmniRoute Online Free-Tier (auto-fallback to Local Ollama)",
+                    "fallback_used": False,
+                }
         wf["model_decisions"].append(decision)
         wf["current_stage"] = stage_name
         wf["progress_percent"] = pct
@@ -1659,6 +1676,19 @@ class AutonomousExecutionEngine:
         rem = self._estimate_remaining_seconds(completed_stages)
         wf["remaining_seconds"] = rem
         wf["eta_at"] = (datetime.now(UTC) + timedelta(seconds=rem)).isoformat(timespec="seconds")
+        if self._omniroute_engine is not None:
+            try:
+                self._omniroute_engine.sync_workflow_stage(
+                    workflow_id=str(wf.get("id") or ""),
+                    project_id=str(wf["project_id"]) if wf.get("project_id") else None,
+                    project_name=str(wf.get("project_name") or wf.get("objective") or "Workflow"),
+                    stage=stage_name,
+                    progress_percent=pct,
+                    completed_stages=sorted(completed_stages),
+                    model_used=str(decision["active_model"]),
+                )
+            except Exception:  # noqa: BLE001
+                pass
 
     def _complete_subtask(
         self,

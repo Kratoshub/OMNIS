@@ -26,6 +26,7 @@ export function ProjectsPage() {
     refresh,
   } = useAppStore();
   const setCoreState = useCoreStore((s) => s.setCoreState);
+  const telemetry = useCoreStore((s) => s.telemetry);
 
   const selectedId = activeProjectId ?? projects[0]?.id ?? null;
   const activeProject = projects.find((p) => p.id === selectedId);
@@ -292,7 +293,26 @@ export function ProjectsPage() {
           <p className="eyebrow">FIRST-CLASS PROJECT INTELLIGENCE · ECOSYSTEM &amp; ARCHITECTURE</p>
           <h1>Project Brain</h1>
         </div>
-        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <button
+            type="button"
+            className={`badge ${
+              telemetry.connectivityMode === "online" && telemetry.omniroutePhase === "connected"
+                ? "badge-cyan"
+                : telemetry.connectivityMode === "online"
+                  ? "badge-gold"
+                  : "badge-emerald"
+            }`}
+            style={{ cursor: "pointer" }}
+            onClick={() => navigate("/models")}
+            title="Shared Context Envelope synced with OmniRoute & Local Ollama"
+          >
+            {telemetry.connectivityMode === "online" && telemetry.omniroutePhase === "connected"
+              ? "● Synced · OmniRoute"
+              : telemetry.connectivityMode === "online"
+                ? "○ OmniRoute Setup ↗"
+                : "● Synced · Local Core"}
+          </button>
           <span className="badge badge-gold">{projects.length} Workspaces</span>
           <span className="badge badge-cyan">{rawNodes.length} Graph Nodes</span>
         </div>

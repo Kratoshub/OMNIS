@@ -219,7 +219,8 @@ class ModelHealthService:
 
 class InferenceManager:
     def __init__(self, provider, registry: StaticModelRegistry, policy: RoutingPolicyService,
-                 repository, optimizer: ContextOptimizer | None = None, cascade=None):
+                 repository, optimizer: ContextOptimizer | None = None, cascade=None,
+                 omniroute_engine=None):
         self._provider = provider
         self._registry = registry
         self._policy = policy
@@ -227,6 +228,10 @@ class InferenceManager:
         self._optimizer = optimizer or ContextOptimizer()
         self._evaluator = ResponseEvaluator()
         self._cascade = cascade
+        self._omniroute_engine = omniroute_engine
+
+    def set_omniroute_engine(self, engine) -> None:
+        self._omniroute_engine = engine
 
     def _offline_fallback(self, prompt: str, task: TaskCategory, model: str) -> InferenceResult:
         fallback_text = (
@@ -299,6 +304,44 @@ class InferenceManager:
                 if model != primary_model
             ]
         started = time.perf_counter()
+        if (
+            self._omniroute_engine is not None
+            and not images
+            and self._omniroute_engine.is_inference_ready()
+        ):
+            try:
+                role = "coding" if task in {
+                    TaskCategory.CODING,
+                    TaskCategory.ARCHITECTURE,
+                    TaskCategory.CODE_REFACTORING,
+                    TaskCategory.REPOSITORY_ANALYSIS,
+                } else "general"
+                gw = self._omniroute_engine.complete_via_gateway(
+                    prompt=prompt,
+                    system=system,
+                    role=role,
+                    max_tokens=max_output_tokens,
+                    on_token=on_token,
+                )
+                text = str(gw.get("text") or "").strip()
+                if text:
+                    used_model = str(gw.get("model") or "omniroute-gateway")
+                    evaluation = self._evaluator.evaluate(text, prompt, task)
+                    result = InferenceResult(
+                        text=text,
+                        model=used_model,
+                        task=task,
+                        confidence=float(evaluation["confidence"]),
+                        latency_ms=(time.perf_counter() - started) * 1000,
+                        estimated_cost=0.0,
+                        fallback_used=False,
+                        compared_models=(used_model,),
+                        evaluation=evaluation,
+                    )
+                    self._repository.record(result)
+                    return result
+            except Exception as exc:  # noqa: BLE001
+                self._omniroute_engine.record_gateway_fallback(exc, local_model_name=primary_model)
         failed = 0
         if not any(available.get(candidate, False) for candidate in [primary_model, *fallback_models]):
             return self._offline_fallback(prompt, task, primary_model)
@@ -376,6 +419,45 @@ class InferenceManager:
             "inference route selected task=%s primary=%s fallback=%s",
             task.value, primary_model, tuple(fallback_models),
         )
+        if (
+            self._omniroute_engine is not None
+            and not images
+            and not debate
+            and self._omniroute_engine.is_inference_ready()
+        ):
+            gw_started = time.perf_counter()
+            try:
+                role = "coding" if task in {
+                    TaskCategory.CODING,
+                    TaskCategory.ARCHITECTURE,
+                    TaskCategory.CODE_REFACTORING,
+                    TaskCategory.REPOSITORY_ANALYSIS,
+                } else "general"
+                gw = self._omniroute_engine.complete_via_gateway(
+                    prompt=prompt,
+                    system=system,
+                    role=role,
+                    max_tokens=max_output_tokens,
+                )
+                text = str(gw.get("text") or "").strip()
+                if text:
+                    used_model = str(gw.get("model") or "omniroute-gateway")
+                    evaluation = self._evaluator.evaluate(text, prompt, task)
+                    result = InferenceResult(
+                        text=text,
+                        model=used_model,
+                        task=task,
+                        confidence=float(evaluation["confidence"]),
+                        latency_ms=(time.perf_counter() - gw_started) * 1000,
+                        estimated_cost=0.0,
+                        fallback_used=False,
+                        compared_models=(used_model,),
+                        evaluation=evaluation,
+                    )
+                    self._repository.record(result)
+                    return result
+            except Exception as exc:  # noqa: BLE001
+                self._omniroute_engine.record_gateway_fallback(exc, local_model_name=primary_model)
         if not any(available.get(candidate, False) for candidate in [primary_model, *fallback_models]):
             return self._offline_fallback(prompt, task, primary_model)
         candidates = [primary_model]

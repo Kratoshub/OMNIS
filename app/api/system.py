@@ -1863,9 +1863,30 @@ def delete_user_intelligence_trait(
 # ---------------------------------------------------------------------------
 # OMNIS V2 CP-3 — 3-Mode OmniRoute + Ponytail + Canonical Shared Context
 # ---------------------------------------------------------------------------
+def _sync_active_project_into_omniroute(request: Request, user_id: str = "desktop-user") -> None:
+    """Keep OmniRoute's Canonical Shared Context Envelope synced with the active Project Brain."""
+    engine = getattr(request.app.state, "omniroute_engine", None)
+    proj_svc = getattr(request.app.state, "project_service", None)
+    if engine is None or proj_svc is None:
+        return
+    try:
+        projects = list(proj_svc.list(user_id) or [])
+        active = next((p for p in projects if getattr(p, "is_active", False)), None) or (projects[0] if projects else None)
+        if active is not None:
+            current_env = engine.status()["shared_envelope"]
+            if current_env.get("project_id") != active.id or current_env.get("project_name") != active.name:
+                engine.sync_project_context(
+                    project_id=str(active.id),
+                    project_name=str(active.name),
+                )
+    except Exception:  # noqa: BLE001
+        pass
+
+
 @router.get("/omniroute/status")
-def get_omniroute_status(request: Request) -> dict:
-    return request.app.state.omniroute_engine.status()
+def get_omniroute_status(request: Request, user_id: str = "desktop-user", force: bool = False) -> dict:
+    _sync_active_project_into_omniroute(request, user_id=user_id)
+    return request.app.state.omniroute_engine.status(force_probe=force)
 
 
 @router.post("/omniroute/mode")
@@ -1873,6 +1894,7 @@ def set_omniroute_mode(request: Request, payload: dict) -> dict:
     from fastapi import HTTPException
 
     try:
+        _sync_active_project_into_omniroute(request, user_id=str(payload.get("user_id", "desktop-user")))
         return request.app.state.omniroute_engine.set_mode(
             str(payload.get("mode") or "local"),
             omniroute_url=str(payload["omniroute_url"]) if payload.get("omniroute_url") else None,
@@ -1884,9 +1906,45 @@ def set_omniroute_mode(request: Request, payload: dict) -> dict:
 @router.post("/omniroute/setup")
 def setup_omniroute_gateway(request: Request, payload: dict | None = None) -> dict:
     body = payload or {}
+    _sync_active_project_into_omniroute(request, user_id=str(body.get("user_id", "desktop-user")))
     return request.app.state.omniroute_engine.setup_or_start_omniroute(
         allow_install=bool(body.get("allow_install", True)),
+        async_mode=bool(body.get("async_mode", False)),
     )
+
+
+@router.post("/omniroute/api-key")
+def save_omniroute_api_key(request: Request, payload: dict) -> dict:
+    api_key = str(payload.get("api_key") or "").strip()
+    return request.app.state.omniroute_engine.set_api_key(api_key)
+
+
+@router.post("/omniroute/oauth/{provider_id}")
+def start_omniroute_oauth(request: Request, provider_id: str) -> dict:
+    from fastapi import HTTPException
+
+    try:
+        return request.app.state.omniroute_engine.launch_oauth_provider(provider_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/omniroute/sync-context")
+def sync_omniroute_ecosystem_context(request: Request, payload: dict | None = None) -> dict:
+    body = payload or {}
+    user_id = str(body.get("user_id", "desktop-user"))
+    if body.get("project_id") or body.get("project_name"):
+        request.app.state.omniroute_engine.sync_project_context(
+            project_id=str(body["project_id"]) if body.get("project_id") else None,
+            project_name=str(body.get("project_name") or ""),
+            architecture_contract=body.get("architecture_contract") if isinstance(body.get("architecture_contract"), dict) else None,
+            active_goal=str(body["active_goal"]) if body.get("active_goal") else None,
+        )
+    else:
+        _sync_active_project_into_omniroute(request, user_id=user_id)
+    return request.app.state.omniroute_engine.status(force_probe=True)
 
 
 @router.post("/omniroute/stop")

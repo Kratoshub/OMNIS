@@ -1845,6 +1845,15 @@ async def set_active_project(
         request.app.state.event_bus.publish(
             "project.activated", {"id": project_id, "user_id": resolved_user_id},
         )
+        omniroute_engine = getattr(request.app.state, "omniroute_engine", None)
+        if omniroute_engine is not None:
+            try:
+                omniroute_engine.sync_project_context(
+                    project_id=str(result.id),
+                    project_name=str(result.name),
+                )
+            except Exception:  # noqa: BLE001
+                pass
         return _project_response(result)
     except ProjectNotFoundError as exc:
         raise HTTPException(status_code=404, detail="project not found") from exc

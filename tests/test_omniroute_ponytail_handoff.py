@@ -95,3 +95,77 @@ def test_three_mode_waterfall_and_canonical_shared_context_handoff(tmp_path: Pat
     )
     assert out3["route"] == "hybrid_byok"
     assert out3["model"] == "claude-3-7-sonnet"
+
+
+def test_guided_phases_project_workflow_sync_and_key_security(tmp_path: Path, monkeypatch) -> None:
+    import pytest
+
+    eng = OmniRouteEngine(tmp_path / "omniroute_state.json")
+
+    # 1. Project & Workflow Studio sync into Canonical Shared Context Envelope
+    eng.sync_project_context(project_id="proj-42", project_name="Hospital Platform")
+    eng.sync_workflow_stage(
+        workflow_id="wf-99",
+        project_id="proj-42",
+        project_name="Hospital Platform",
+        stage="Architecture",
+        progress_percent=20,
+        completed_stages=["Planning"],
+        model_used="omniroute/gemini-2.5-flash",
+    )
+
+    # 2. Simulate Gateway LIVE with HTTP 401 -> guided auth_required phase
+    monkeypatch.setattr(
+        eng,
+        "probe_omniroute",
+        lambda timeout=1.4, force=False: {
+            "reachable": True,
+            "auth_required": True,
+            "models": [],
+            "endpoint": "http://127.0.0.1:20128/v1",
+        },
+    )
+    st_auth = eng.status(force_probe=True)
+    assert st_auth["connection_phase"] == "auth_required"
+    assert st_auth["guidance"]["next_action"] == "paste_api_key"
+    assert st_auth["sync_targets"]["projects"] is True
+    assert st_auth["synced_workflow"]["current_stage"] == "Architecture"
+
+    # 3. Simulate Gateway LIVE + authenticated but 0 providers -> awaiting_provider guidance
+    monkeypatch.setattr(
+        eng,
+        "probe_omniroute",
+        lambda timeout=1.4, force=False: {
+            "reachable": True,
+            "auth_required": False,
+            "models": [],
+            "endpoint": "http://127.0.0.1:20128/v1",
+        },
+    )
+    st_prov = eng.status(force_probe=True)
+    assert st_prov["connection_phase"] == "awaiting_provider"
+    assert st_prov["guidance"]["next_action"] == "connect_provider"
+
+    # 4. Save local API key -> never leaked in status() or plaintext state file
+    secret_key = "or-local-super-secret-key-999999"
+    monkeypatch.setattr(
+        eng,
+        "probe_omniroute",
+        lambda timeout=1.4, force=False: {
+            "reachable": True,
+            "auth_required": False,
+            "models": ["gemini-2.5-flash", "claude-3-7-sonnet"],
+            "endpoint": "http://127.0.0.1:20128/v1",
+        },
+    )
+    st_ok = eng.set_api_key(secret_key)
+    assert st_ok["connection_phase"] == "connected"
+    assert st_ok["provider_ready"] is True
+    assert st_ok["has_omniroute_api_key"] is True
+    assert secret_key not in str(st_ok)
+    assert secret_key not in (tmp_path / "omniroute_state.json").read_text(encoding="utf-8")
+    assert eng.is_inference_ready() is True
+
+    # 5. OAuth provider allowlist blocks arbitrary injection
+    with pytest.raises(ValueError, match="Unsupported OAuth provider"):
+        eng.launch_oauth_provider("gemini && calc.exe")

@@ -165,9 +165,12 @@ test.describe("OMNIS v2 Living Intelligence OS — Every-Page & Every-Button E2E
     await page.getByRole("tab", { name: /All Records/i }).click();
     await page.getByRole("tab", { name: /Clusters & Insights/i }).click();
 
-    // 10. MODEL MANAGER: Verify telemetry, rail, and PII Redaction preview button
+    // 10. MODEL MANAGER: Verify telemetry, OmniRoute guided sync panel, and PII Redaction preview button
     await page.getByRole("link", { name: "Models", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Model Manager" })).toBeVisible();
+    await expect(page.getByTestId("omniroute-ponytail-panel")).toBeVisible();
+    await expect(page.getByTestId("omniroute-ecosystem-sync")).toContainText("Living Core");
+    await expect(page.getByTestId("omniroute-ecosystem-sync")).toContainText("Workflow Studio");
     await page.getByPlaceholder(/Test PII redaction preview/i).fill("Email siva@example.com with sk-1234567890abcdef");
     await page.getByRole("button", { name: "Preview Redaction" }).click();
     await page.waitForTimeout(450);

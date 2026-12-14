@@ -22,7 +22,7 @@ export default defineConfig({
       reuseExistingServer: false,
       timeout: 120_000,
       env: {
-        OMNIS_DATABASE_PATH: join(tmpdir(), `omnis-playwright-${process.pid}.db`),
+        OMNIS_DATABASE_PATH: join(tmpdir(), `omnis-playwright-data-${process.pid}`, "omnis.db"),
         OMNIS_MEMORY_VECTOR_BACKEND: "in_memory",
         OMNIS_PROJECTS_ROOT: join(tmpdir(), `omnis-playwright-projects-${process.pid}`),
         OMNIS_SYNTHESIS_MODE: process.env.OMNIS_E2E_LIVE_OLLAMA === "1" ? "ollama" : "deterministic",

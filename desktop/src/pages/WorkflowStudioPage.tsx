@@ -45,6 +45,7 @@ export function WorkflowStudioPage() {
   const setActiveProject = useAppStore((s) => s.setActiveProject);
   const setCoreState = useCoreStore((s) => s.setCoreState);
   const triggerKeystrokePulse = useCoreStore((s) => s.triggerKeystrokePulse);
+  const telemetry = useCoreStore((s) => s.telemetry);
 
   const [projectName, setProjectName] = useState("");
   const [brief, setBrief] = useState("");
@@ -186,7 +187,28 @@ export function WorkflowStudioPage() {
           <p className="eyebrow">AUTONOMOUS SYNTHESIS ENGINE</p>
           <h1>Workflow Studio</h1>
         </div>
-        <div style={{ display: "flex", gap: 8 }}>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+          <button
+            type="button"
+            className={`badge ${
+              telemetry.connectivityMode === "online" && telemetry.omniroutePhase === "connected"
+                ? "badge-cyan"
+                : telemetry.connectivityMode === "online"
+                  ? "badge-gold"
+                  : "badge-emerald"
+            }`}
+            style={{ cursor: "pointer" }}
+            onClick={() => navigate("/models")}
+            title="Inspect or configure OmniRoute / Local routing"
+          >
+            {telemetry.connectivityMode === "online" && telemetry.omniroutePhase === "connected"
+              ? `● Online · OmniRoute (${telemetry.omnirouteModelsCount})`
+              : telemetry.connectivityMode === "online"
+                ? "○ Online · Local Fallback (Setup ↗)"
+                : telemetry.connectivityMode === "hybrid"
+                  ? "● Hybrid BYOK"
+                  : "● Local Ollama"}
+          </button>
           <span className="badge badge-gold">{workflows.length} Workflows</span>
           <span className="badge badge-emerald">
             {workflows.filter((w) => w.state === "COMPLETED").length} Verified

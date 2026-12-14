@@ -572,6 +572,8 @@ async def lifespan(app: FastAPI):
         storage_path=Path(settings.database_path).parent / "omniroute_state.json",
         event_bus=app.state.event_bus,
     )
+    app.state.intelligence.set_omniroute_engine(app.state.omniroute_engine)
+    app.state.autonomous_engine.set_omniroute_engine(app.state.omniroute_engine)
     app.state.voice_engine = SignatureVoiceEngine(
         storage_path=Path(settings.database_path).parent / "voice_prefs.json",
     )
@@ -620,6 +622,7 @@ async def lifespan(app: FastAPI):
         app.state.experience, app.state.experience_approvals,
     )
     yield
+    app.state.omniroute_engine.stop_omniroute()
     app.state.live_app_runner.close()
     app.state.google_suite.close()
     app.state.project_watcher.close()

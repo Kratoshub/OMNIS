@@ -211,6 +211,10 @@ class OmnisProjectSynthesisEngine:
         self._timeout = timeout_seconds
         self._cached_models: list[str] | None = None
         self._last_ollama_reachable: bool = False
+        self._omniroute_engine: Any = None
+
+    def set_omniroute_engine(self, engine: Any) -> None:
+        self._omniroute_engine = engine
 
     def available_models(self, force_refresh: bool = False) -> list[str]:
         if self._cached_models is not None and not force_refresh:
@@ -463,6 +467,37 @@ class OmnisProjectSynthesisEngine:
         deadline_monotonic: float | None = None,
         cancel_event: threading.Event | None = None,
     ) -> str:
+        # Online Free-Tier OmniRoute Waterfall (with Canonical Shared Context + automatic Ollama fallback)
+        if (
+            self._omniroute_engine is not None
+            and self._omniroute_engine.is_inference_ready()
+        ):
+            if cancel_event is not None and cancel_event.is_set():
+                raise SynthesisCancelledError(f"Synthesis cancelled during stage '{stage}'.")
+            try:
+                gw_timeout = float(read_timeout) if read_timeout is not None else STAGE_TIMEOUT_SECONDS.get(stage, 90.0)
+                if deadline_monotonic is not None:
+                    rem = deadline_monotonic - time.monotonic()
+                    if rem <= 0:
+                        raise SynthesisTimeoutError(f"Global workflow deadline exceeded before stage '{stage}'.")
+                    gw_timeout = min(gw_timeout, max(5.0, rem))
+                gw_sys = system + ("\nRespond with a valid JSON object only." if json_mode else "")
+                gw_out = self._omniroute_engine.complete_via_gateway(
+                    prompt=prompt,
+                    system=gw_sys,
+                    role="coding",
+                    max_tokens=max_tokens,
+                    temperature=temperature,
+                    timeout=min(gw_timeout, 75.0),
+                )
+                gw_text = str(gw_out.get("text") or "").strip()
+                if gw_text:
+                    return gw_text
+            except (SynthesisCancelledError, SynthesisTimeoutError):
+                raise
+            except Exception as exc:  # noqa: BLE001
+                self._omniroute_engine.record_gateway_fallback(exc, local_model_name=model)
+
         # Build resilient model fallback order: requested model -> retry once -> next smaller coding model
         installed = [m for m in self.available_models() if not self.is_embedding_model(m)]
         fallbacks = [m for m in installed if m != model and (self.is_coding_model(m) or self.is_reasoning_model(m))]

@@ -526,9 +526,16 @@ export interface ApiClient {
   hybridStatus(): Promise<Json>;
   configureHybrid(payload: Json): Promise<Json>;
   previewHybridRedaction(prompt: string): Promise<Json>;
-  omnirouteStatus?(): Promise<Json>;
+  omnirouteStatus?(force?: boolean): Promise<Json>;
   setOmnirouteMode?(mode: "local" | "online" | "hybrid", omnirouteUrl?: string): Promise<Json>;
-  setupOmniroute?(allowInstall?: boolean): Promise<Json>;
+  setupOmniroute?(allowInstall?: boolean, asyncMode?: boolean): Promise<Json>;
+  saveOmnirouteApiKey?(apiKey: string): Promise<Json>;
+  launchOmnirouteOAuth?(providerId: string): Promise<Json>;
+  syncOmnirouteContext?(payload?: {
+    project_id?: string | null;
+    project_name?: string;
+    active_goal?: string;
+  }): Promise<Json>;
   stopOmniroute?(): Promise<Json>;
   ponytailPreview?(text: string, redactPii?: boolean): Promise<Json>;
   voiceStatus?(): Promise<Json>;
@@ -1237,12 +1244,25 @@ export const api: ApiClient = {
     body: JSON.stringify(payload),
   }),
   previewHybridRedaction: (prompt) => post<Json>("/system/hybrid/preview-redaction", { prompt }),
-  omnirouteStatus: () => get<Json>("/system/omniroute/status"),
+  omnirouteStatus: (force = false) => get<Json>(
+    `/system/omniroute/status?user_id=${encodeURIComponent(userId())}${force ? "&force=true" : ""}`,
+  ),
   setOmnirouteMode: (mode, omnirouteUrl) => post<Json>("/system/omniroute/mode", {
+    user_id: userId(),
     mode,
     ...(omnirouteUrl ? { omniroute_url: omnirouteUrl } : {}),
   }),
-  setupOmniroute: (allowInstall = true) => post<Json>("/system/omniroute/setup", { allow_install: allowInstall }),
+  setupOmniroute: (allowInstall = true, asyncMode = false) => post<Json>("/system/omniroute/setup", {
+    user_id: userId(),
+    allow_install: allowInstall,
+    async_mode: asyncMode,
+  }),
+  saveOmnirouteApiKey: (apiKey) => post<Json>("/system/omniroute/api-key", { api_key: apiKey }),
+  launchOmnirouteOAuth: (providerId) => post<Json>(`/system/omniroute/oauth/${encodeURIComponent(providerId)}`, {}),
+  syncOmnirouteContext: (payload = {}) => post<Json>("/system/omniroute/sync-context", {
+    user_id: userId(),
+    ...payload,
+  }),
   stopOmniroute: () => post<Json>("/system/omniroute/stop", {}),
   ponytailPreview: (text, redactPii = true) => post<Json>("/system/omniroute/ponytail-preview", {
     text,

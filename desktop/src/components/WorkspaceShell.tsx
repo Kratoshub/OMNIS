@@ -1,10 +1,16 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { AnimatePresence, LayoutGroup, motion } from "framer-motion";
 import { api, health } from "../api/client";
 import { spatialEase } from "../motion";
 import { useAppStore } from "../state/app-store";
-import { CORE_STATE_META, type ConnectivityMode, type WorkspaceMode, useCoreStore } from "../state/core-store";
+import {
+  CORE_STATE_META,
+  type ConnectivityMode,
+  type OmniRouteConnectionPhase,
+  type WorkspaceMode,
+  useCoreStore,
+} from "../state/core-store";
 import { OmnisCore } from "./OmnisCore";
 import { CorePresenceHud } from "./CorePresenceHud";
 import { AmbientIntelligenceField } from "./AmbientIntelligenceField";
@@ -157,19 +163,21 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
 
   const [unreadCount, setUnreadCount] = useState(0);
   const [modeNotice, setModeNotice] = useState("");
+  const modeSwitchEpochRef = useRef(0);
 
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? projects[0] ?? null;
   const openTasksCount = tasks.filter((t) => String(t.status ?? "") !== "completed").length;
 
   const switchConnectivityMode = async (nextMode: ConnectivityMode) => {
+    modeSwitchEpochRef.current += 1;
     setModeNotice("");
+    patchTelemetry({ connectivityMode: nextMode });
     const enableOnline = nextMode !== "local";
     try {
       await Promise.allSettled([
         api.setOmnirouteMode?.(nextMode),
         api.configureHybrid?.({ online_enabled: enableOnline }),
       ]);
-      patchTelemetry({ connectivityMode: nextMode });
       setCoreState("SUCCESS", `Switched intelligence routing to ${nextMode.toUpperCase()} mode.`);
       setModeNotice(
         nextMode === "online"
@@ -179,7 +187,6 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
             : "100% Local-First Ollama mode active.",
       );
     } catch {
-      patchTelemetry({ connectivityMode: nextMode });
       setModeNotice(
         enableOnline
           ? `Selected ${nextMode.toUpperCase()} — manage OmniRoute & keys in Model Manager.`
@@ -315,15 +322,17 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     let active = true;
     const syncTelemetry = async () => {
+      const startEpoch = modeSwitchEpochRef.current;
       try {
         // Measure uncontested local /health round-trip before heavier Ollama/system endpoints
         const pingStart = performance.now();
         const healthOk = await health().catch(() => false);
         const measuredLatency = healthOk ? Math.max(1, Math.round(performance.now() - pingStart)) : null;
 
-        const [profileRes, hybridRes, notifRes, onboardRes, wfRes] = await Promise.allSettled([
+        const [profileRes, hybridRes, omnirouteRes, notifRes, onboardRes, wfRes] = await Promise.allSettled([
           api.systemProfile?.(),
           api.hybridStatus?.(),
+          api.omnirouteStatus?.(),
           api.notificationHub?.(),
           api.onboardingStatus?.(),
           api.autonomousWorkflows?.(8),
@@ -351,16 +360,48 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           if (typeof hw.vram_gb === "number") patch.vramGb = hw.vram_gb;
           if (typeof hw.cpu_count === "number") patch.cpuCount = hw.cpu_count;
         }
+        const modeUnchanged = startEpoch === modeSwitchEpochRef.current;
         if (hybridRes.status === "fulfilled" && hybridRes.value && typeof hybridRes.value === "object") {
           const hyb = hybridRes.value as Record<string, unknown>;
           const onlineEnabled = Boolean(hyb.online_enabled);
           const hasKey = Boolean(hyb.has_api_key);
-          patch.connectivityMode = onlineEnabled ? (patch.ollamaReachable ? "hybrid" : "online") : "local";
+          if (modeUnchanged) {
+            patch.connectivityMode = onlineEnabled ? (patch.ollamaReachable ? "hybrid" : "online") : "local";
+          }
           patch.onlineProviderName = onlineEnabled
             ? hasKey
               ? String(hyb.model ?? "Online API")
               : "Setup API Key in Models"
             : "";
+        }
+        if (omnirouteRes.status === "fulfilled" && omnirouteRes.value && typeof omnirouteRes.value === "object") {
+          const om = omnirouteRes.value as Record<string, unknown>;
+          const omMode = String(om.mode ?? "local") as ConnectivityMode;
+          const omReachable = Boolean(om.omniroute_reachable);
+          const omPhase = String(om.connection_phase ?? (omReachable ? "connected" : "disconnected")) as OmniRouteConnectionPhase;
+          const omModels = Array.isArray(om.discovered_models) ? om.discovered_models.map(String) : [];
+          const omActiveModel = String(om.active_gateway_model ?? omModels[0] ?? "");
+          patch.omnirouteReachable = omReachable;
+          patch.omniroutePhase = omPhase;
+          patch.omnirouteModelsCount = omModels.length;
+          patch.omnirouteActiveModel = omActiveModel;
+          if (modeUnchanged && (omMode === "local" || omMode === "online" || omMode === "hybrid")) {
+            patch.connectivityMode = omMode;
+          }
+          if (omMode === "online") {
+            patch.onlineProviderName =
+              omPhase === "connected"
+                ? `OmniRoute · ${omActiveModel || `${omModels.length} model(s)`}`
+                : omPhase === "starting"
+                  ? "OmniRoute Booting…"
+                  : omPhase === "auth_required"
+                    ? "OmniRoute · Link Key"
+                    : omPhase === "awaiting_provider"
+                      ? "OmniRoute · Connect Provider"
+                      : "OmniRoute · Local Fallback";
+          } else if (omMode === "local" && modeUnchanged) {
+            patch.onlineProviderName = "";
+          }
         }
         if (onboardRes.status === "fulfilled" && onboardRes.value?.owner_profile?.display_name) {
           patch.ownerName = onboardRes.value.owner_profile.display_name;
@@ -466,13 +507,25 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
               onClick={() => toggleCoreInspector()}
               title="Inspect local AI engine, memory & health"
             >
-              <span className={`live-dot ${telemetry.ollamaReachable ? "emerald" : connected ? "amber" : "crimson"}`} />
+              <span
+                className={`live-dot ${
+                  telemetry.connectivityMode === "online" && telemetry.omniroutePhase === "connected"
+                    ? "cyan"
+                    : telemetry.ollamaReachable
+                      ? "emerald"
+                      : connected
+                        ? "amber"
+                        : "crimson"
+                }`}
+              />
               <span className="mono">
-                {telemetry.ollamaReachable
-                  ? shortModel || "Ollama"
-                  : connected
-                    ? "Local"
-                    : "Offline"}
+                {telemetry.connectivityMode === "online" && telemetry.omniroutePhase === "connected"
+                  ? `Online · ${telemetry.omnirouteActiveModel.split("/").pop()?.slice(0, 14) || "OmniRoute"}`
+                  : telemetry.ollamaReachable
+                    ? shortModel || "Ollama"
+                    : connected
+                      ? "Local"
+                      : "Offline"}
               </span>
               {telemetry.latencyMs !== null && (
                 <span className="omnis-topbar-ping mono">{telemetry.latencyMs}ms</span>
@@ -672,6 +725,24 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                   <p className="muted" style={{ margin: "6px 0 0", fontSize: 11, color: "var(--gold-bright)" }}>
                     {modeNotice}
                   </p>
+                )}
+                {telemetry.connectivityMode === "online" && telemetry.omniroutePhase !== "connected" && (
+                  <Link
+                    to="/models"
+                    onClick={() => toggleCoreInspector(false)}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 6,
+                      marginTop: 7,
+                      fontSize: 11,
+                      color: "var(--cyan)",
+                      textDecoration: "none",
+                      fontWeight: 600,
+                    }}
+                  >
+                    ✦ Open Guided OmniRoute Setup →
+                  </Link>
                 )}
               </div>
 

@@ -170,6 +170,13 @@ const initialAwakeningPace = (
 
 applyVisualAttributes(initialTheme, initialGraphics, "IDLE");
 
+export type OmniRouteConnectionPhase =
+  | "disconnected"
+  | "starting"
+  | "auth_required"
+  | "awaiting_provider"
+  | "connected";
+
 export interface RuntimeTelemetry {
   ownerName: string;
   ollamaReachable: boolean;
@@ -181,6 +188,10 @@ export interface RuntimeTelemetry {
   latencyMs: number | null;
   connectivityMode: ConnectivityMode;
   onlineProviderName: string;
+  omnirouteReachable: boolean;
+  omniroutePhase: OmniRouteConnectionPhase;
+  omnirouteModelsCount: number;
+  omnirouteActiveModel: string;
   runnerActive: boolean;
   runningWorkflows: number;
 }
@@ -305,6 +316,10 @@ export const useCoreStore = create<CoreStoreState>((set, get) => ({
     latencyMs: null,
     connectivityMode: "local",
     onlineProviderName: "",
+    omnirouteReachable: false,
+    omniroutePhase: "disconnected",
+    omnirouteModelsCount: 0,
+    omnirouteActiveModel: "",
     runnerActive: false,
     runningWorkflows: 0,
   },
