@@ -622,7 +622,7 @@ async def lifespan(app: FastAPI):
         app.state.experience, app.state.experience_approvals,
     )
     yield
-    app.state.omniroute_engine.stop_omniroute()
+    app.state.omniroute_engine.stop_omniroute(refresh_status=False)
     app.state.live_app_runner.close()
     app.state.google_suite.close()
     app.state.project_watcher.close()

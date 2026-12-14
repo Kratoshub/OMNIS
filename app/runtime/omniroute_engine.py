@@ -281,10 +281,12 @@ class OmniRouteEngine:
         self._last_request_at: str | None = None
         self._last_model_used: str = ""
         self._cli_telemetry_cache: tuple[float, dict[str, Any]] | None = None
+        self._cli_telemetry_refreshing: bool = False
         self._envelope = CanonicalContextEnvelope()
         self._synced_workflow: dict[str, Any] | None = None
         self._last_sync_at: str | None = None
         self._last_probe_cache: tuple[float, dict[str, Any]] | None = None
+        self._probe_client: httpx.Client | None = None
         self._log_tail: list[str] = []
         self._setup_progress: dict[str, Any] = {
             "active": False,
@@ -299,7 +301,7 @@ class OmniRouteEngine:
             "updated_at": None,
         }
         self._load_state()
-        atexit.register(self.stop_omniroute)
+        atexit.register(self.stop_omniroute, refresh_status=False)
 
     def _load_state(self) -> None:
         try:
@@ -450,8 +452,14 @@ class OmniRouteEngine:
         with self._lock:
             if not force and self._last_probe_cache is not None:
                 cached_at, cached_val = self._last_probe_cache
-                if now - cached_at < 0.8:
+                if now - cached_at < 3.0:
                     return dict(cached_val)
+            client = self._probe_client
+            if client is None or client.is_closed:
+                client = httpx.Client(
+                    limits=httpx.Limits(max_connections=4, max_keepalive_connections=2),
+                )
+                self._probe_client = client
 
         root_url = self._gateway_root_url()
         models_url = f"{self._omniroute_url}/models"
@@ -482,7 +490,7 @@ class OmniRouteEngine:
         # 1. Check /api/health (fast 200 OK when OmniRoute v3.8+ is booted, even before API key / providers)
         for health_ep in (f"{root_url}/api/health", f"{root_url}/health"):
             try:
-                h_resp = httpx.get(health_ep, timeout=timeout)
+                h_resp = client.get(health_ep, timeout=timeout)
                 if h_resp.status_code == 200:
                     health_ok = True
                     break
@@ -491,7 +499,7 @@ class OmniRouteEngine:
 
         # 2. Check /v1/models (works directly for custom OpenAI-compatible gateways AND authenticated OmniRoute)
         try:
-            m_resp = httpx.get(models_url, headers=headers, timeout=timeout)
+            m_resp = client.get(models_url, headers=headers, timeout=timeout)
             if m_resp.status_code == 200:
                 health_ok = True
                 body = m_resp.json()
@@ -586,16 +594,8 @@ class OmniRouteEngine:
         probe = self.probe_omniroute(timeout=0.8)
         return bool(probe["reachable"] and not probe["auth_required"] and probe["models"])
 
-    def _probe_cli_usage_and_providers(self, *, force: bool = False) -> dict[str, Any]:
-        """Collect real OmniRoute provider connections & usage analytics via CLI (cached 20s)."""
-        now = time.monotonic()
-        with self._lock:
-            if not force and self._cli_telemetry_cache is not None:
-                cached_at, cached_val = self._cli_telemetry_cache
-                if now - cached_at < 20.0:
-                    return dict(cached_val)
-
-        out: dict[str, Any] = {
+    def _default_cli_telemetry(self) -> dict[str, Any]:
+        return {
             "configured_providers_count": None,
             "configured_providers": [],
             "gateway_requests_total": 0,
@@ -603,86 +603,113 @@ class OmniRouteEngine:
             "gateway_tokens_out": 0,
             "provider_usage": [],
         }
-        bin_path = self._find_omniroute_bin()
-        if not bin_path:
-            return out
 
-        def _extract_json(raw: str) -> Any:
-            idx_obj = raw.find("{")
-            idx_arr = raw.find("[")
-            starts = [i for i in (idx_obj, idx_arr) if i != -1]
-            if not starts:
-                return None
+    def _refresh_cli_telemetry_worker(self) -> None:
+        """Background daemon worker so slow Windows Node CLI probes NEVER block FastAPI or hold locks."""
+        out = self._default_cli_telemetry()
+        try:
+            bin_path = self._find_omniroute_bin()
+            if not bin_path:
+                return
+
+            def _extract_json(raw: str) -> Any:
+                idx_obj = raw.find("{")
+                idx_arr = raw.find("[")
+                starts = [i for i in (idx_obj, idx_arr) if i != -1]
+                if not starts:
+                    return None
+                try:
+                    return json.loads(raw[min(starts):])
+                except Exception:  # noqa: BLE001
+                    return None
+
+            cflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
             try:
-                return json.loads(raw[min(starts):])
+                p_res = subprocess.run(
+                    [bin_path, "--quiet", "--output", "json", "providers", "status"],
+                    capture_output=True, text=True, timeout=6.0, check=False, creationflags=cflags,
+                )
+                parsed_p = _extract_json(p_res.stdout or "")
+                if isinstance(parsed_p, dict):
+                    conns = parsed_p.get("connections") if isinstance(parsed_p.get("connections"), list) else []
+                    out["configured_providers_count"] = int(parsed_p.get("count", len(conns)))
+                    out["configured_providers"] = [
+                        {
+                            "name": str(c.get("name") or c.get("provider") or "Provider"),
+                            "provider": str(c.get("provider") or ""),
+                            "status": str(c.get("status") or c.get("health") or "active"),
+                            "cooldown_until": c.get("cooldownUntil") or c.get("cooldown_until"),
+                        }
+                        for c in conns[:12]
+                        if isinstance(c, dict)
+                    ]
             except Exception:  # noqa: BLE001
-                return None
+                pass
 
-        cflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
-        try:
-            p_res = subprocess.run(
-                [bin_path, "--quiet", "--output", "json", "providers", "status"],
-                capture_output=True, text=True, timeout=6.0, check=False, creationflags=cflags,
-            )
-            parsed_p = _extract_json(p_res.stdout or "")
-            if isinstance(parsed_p, dict):
-                conns = parsed_p.get("connections") if isinstance(parsed_p.get("connections"), list) else []
-                out["configured_providers_count"] = int(parsed_p.get("count", len(conns)))
-                out["configured_providers"] = [
-                    {
-                        "name": str(c.get("name") or c.get("provider") or "Provider"),
-                        "provider": str(c.get("provider") or ""),
-                        "status": str(c.get("status") or c.get("health") or "active"),
-                        "cooldown_until": c.get("cooldownUntil") or c.get("cooldown_until"),
-                    }
-                    for c in conns[:12]
-                    if isinstance(c, dict)
-                ]
-        except Exception:  # noqa: BLE001
-            pass
+            try:
+                u_res = subprocess.run(
+                    [bin_path, "--quiet", "--output", "json", "usage", "analytics"],
+                    capture_output=True, text=True, timeout=6.0, check=False, creationflags=cflags,
+                )
+                parsed_u = _extract_json(u_res.stdout or "")
+                if isinstance(parsed_u, list):
+                    total_req = 0
+                    total_in = 0
+                    total_out = 0
+                    breakdown = []
+                    for row in parsed_u[:8]:
+                        if not isinstance(row, dict):
+                            continue
+                        req = int(row.get("requests") or 0)
+                        tin = int(row.get("tokensIn") or 0)
+                        tout = int(row.get("tokensOut") or 0)
+                        total_req += req
+                        total_in += tin
+                        total_out += tout
+                        breakdown.append({
+                            "provider": str(row.get("provider") or row.get("group") or "Gateway"),
+                            "requests": req,
+                            "tokens_in": tin,
+                            "tokens_out": tout,
+                            "cost_usd": float(row.get("costUsd") or 0.0),
+                        })
+                    out["gateway_requests_total"] = total_req
+                    out["gateway_tokens_in"] = total_in
+                    out["gateway_tokens_out"] = total_out
+                    out["provider_usage"] = breakdown
+            except Exception:  # noqa: BLE001
+                pass
+        finally:
+            with self._lock:
+                self._cli_telemetry_cache = (time.monotonic(), out)
+                self._cli_telemetry_refreshing = False
 
-        try:
-            u_res = subprocess.run(
-                [bin_path, "--quiet", "--output", "json", "usage", "analytics"],
-                capture_output=True, text=True, timeout=6.0, check=False, creationflags=cflags,
-            )
-            parsed_u = _extract_json(u_res.stdout or "")
-            if isinstance(parsed_u, list):
-                total_req = 0
-                total_in = 0
-                total_out = 0
-                breakdown = []
-                for row in parsed_u[:8]:
-                    if not isinstance(row, dict):
-                        continue
-                    req = int(row.get("requests") or 0)
-                    tin = int(row.get("tokensIn") or 0)
-                    tout = int(row.get("tokensOut") or 0)
-                    total_req += req
-                    total_in += tin
-                    total_out += tout
-                    breakdown.append({
-                        "provider": str(row.get("provider") or row.get("group") or "Gateway"),
-                        "requests": req,
-                        "tokens_in": tin,
-                        "tokens_out": tout,
-                        "cost_usd": float(row.get("costUsd") or 0.0),
-                    })
-                out["gateway_requests_total"] = total_req
-                out["gateway_tokens_in"] = total_in
-                out["gateway_tokens_out"] = total_out
-                out["provider_usage"] = breakdown
-        except Exception:  # noqa: BLE001
-            pass
-
+    def _probe_cli_usage_and_providers(self, *, force: bool = False) -> dict[str, Any]:
+        """Return cached OmniRoute usage/provider stats immediately (< 1ms) and refresh asynchronously."""
+        now = time.monotonic()
+        should_spawn = False
+        cached_val: dict[str, Any] = self._default_cli_telemetry()
         with self._lock:
-            self._cli_telemetry_cache = (now, out)
-        return out
+            if self._cli_telemetry_cache is not None:
+                cached_at, prev = self._cli_telemetry_cache
+                cached_val = dict(prev)
+                stale = force or (now - cached_at >= 25.0)
+            else:
+                stale = True
+            if stale and not self._cli_telemetry_refreshing:
+                self._cli_telemetry_refreshing = True
+                should_spawn = True
+        if should_spawn:
+            threading.Thread(
+                target=self._refresh_cli_telemetry_worker,
+                daemon=True,
+                name="omnis-omniroute-usage",
+            ).start()
+        return cached_val
 
-    def select_gateway_models(self, preferred_role: str = "general") -> list[str]:
-        """Return prioritized candidate gateway models, favoring reliable auto/* aliases over unconfigured vendor IDs."""
-        probe = self.probe_omniroute(timeout=0.9)
-        models = list(probe.get("models") or [])
+    @staticmethod
+    def _rank_gateway_models(models: list[str], preferred_role: str = "general") -> list[str]:
+        """Pure in-memory ranking of discovered gateway models (zero network/lock I/O)."""
         if not models:
             return []
 
@@ -727,9 +754,19 @@ class OmniRouteEngine:
 
         return sorted(models, key=_score, reverse=True)
 
+    def select_gateway_models(self, preferred_role: str = "general") -> list[str]:
+        """Return prioritized candidate gateway models, favoring reliable auto/* aliases over unconfigured vendor IDs."""
+        probe = self.probe_omniroute(timeout=0.9)
+        return self._rank_gateway_models(list(probe.get("models") or []), preferred_role=preferred_role)
+
     def select_gateway_model(self, preferred_role: str = "general") -> str | None:
         ranked = self.select_gateway_models(preferred_role=preferred_role)
         return ranked[0] if ranked else None
+
+    def get_shared_envelope(self) -> dict[str, Any]:
+        """Pure in-memory read of Canonical Shared Context Envelope (0ms, zero network probes)."""
+        with self._lock:
+            return self._envelope.to_dict()
 
     def sync_project_context(
         self,
@@ -795,6 +832,16 @@ class OmniRouteEngine:
 
     def status(self, *, force_probe: bool = False) -> dict[str, Any]:
         probe = self.probe_omniroute(force=force_probe)
+        cli_telemetry = (
+            self._probe_cli_usage_and_providers(force=force_probe)
+            if probe["reachable"]
+            else self._default_cli_telemetry()
+        )
+        omniroute_installed = bool(self._find_omniroute_bin())
+        npm_available = bool(self._find_npm_bin())
+        ranked_models = self._rank_gateway_models(list(probe.get("models") or []), preferred_role="coding")
+        active_gateway_model = ranked_models[0] if ranked_models else ""
+
         with self._lock:
             if self._quota_exhausted and self._quota_reset_at:
                 try:
@@ -807,19 +854,6 @@ class OmniRouteEngine:
                     pass
 
             phase, guidance = self._compute_connection_phase(probe)
-            active_gateway_model = self.select_gateway_model("coding") or (probe["models"][0] if probe["models"] else "")
-            cli_telemetry = (
-                self._probe_cli_usage_and_providers(force=force_probe)
-                if probe["reachable"]
-                else {
-                    "configured_providers_count": None,
-                    "configured_providers": [],
-                    "gateway_requests_total": 0,
-                    "gateway_tokens_in": 0,
-                    "gateway_tokens_out": 0,
-                    "provider_usage": [],
-                }
-            )
             quota_reset_in_seconds: int | None = None
             if self._quota_exhausted and self._quota_reset_at:
                 try:
@@ -842,8 +876,8 @@ class OmniRouteEngine:
                 "omniroute_reachable": probe["reachable"],
                 "omniroute_auth_required": probe["auth_required"],
                 "has_omniroute_api_key": bool(self._api_key),
-                "omniroute_installed": bool(self._find_omniroute_bin()),
-                "npm_available": bool(self._find_npm_bin()),
+                "omniroute_installed": omniroute_installed,
+                "npm_available": npm_available,
                 "managed_process_running": bool(self._proc and self._proc.poll() is None),
                 "connection_phase": phase,
                 "provider_ready": bool(probe["reachable"] and not probe["auth_required"] and probe["models"]),
@@ -1240,13 +1274,22 @@ class OmniRouteEngine:
             "dashboard_url": f"{self._gateway_root_url()}/dashboard",
         }
 
-    def stop_omniroute(self) -> dict[str, Any]:
+    def stop_omniroute(self, *, refresh_status: bool = True) -> dict[str, Any]:
         with self._lock:
             proc = self._proc
             self._proc = None
             self._last_probe_cache = None
+            client = self._probe_client
+            self._probe_client = None
         if proc is not None and proc.poll() is None:
             terminate_process_tree(proc, timeout=4.0)
+        if client is not None and not client.is_closed:
+            try:
+                client.close()
+            except Exception:  # noqa: BLE001
+                pass
+        if not refresh_status:
+            return {"stopped": True}
         self._set_progress(
             active=False,
             stage="idle",

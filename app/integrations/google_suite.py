@@ -346,7 +346,14 @@ class GoogleWorkspaceIntelligenceService:
 
         if os.environ.get("OMNIS_GOOGLE_FORCE_OFFLINE") == "1":
             return False
-        probe_url = f"{self._oauth_base()}/token"
+        oauth_base = self._oauth_base()
+        # Real Google OAuth edge serves 200 OK on oauth2/v3/certs (whereas GET oauth2.googleapis.com/token returns 404).
+        # Keep {oauth_base}/token when OMNIS_GOOGLE_OAUTH_BASE is overridden for local mock/E2E servers.
+        probe_url = (
+            "https://www.googleapis.com/oauth2/v3/certs"
+            if oauth_base == "https://oauth2.googleapis.com"
+            else f"{oauth_base}/token"
+        )
         now_mono = time.monotonic()
         if (
             self._online_cache is not None

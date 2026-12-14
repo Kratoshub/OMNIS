@@ -1885,7 +1885,7 @@ def _sync_active_project_into_omniroute(request: Request, user_id: str = "deskto
         projects = list(proj_svc.list(user_id) or [])
         active = next((p for p in projects if getattr(p, "is_active", False)), None) or (projects[0] if projects else None)
         if active is not None:
-            current_env = engine.status()["shared_envelope"]
+            current_env = engine.get_shared_envelope()
             if current_env.get("project_id") != active.id or current_env.get("project_name") != active.name:
                 engine.sync_project_context(
                     project_id=str(active.id),
@@ -1976,7 +1976,7 @@ def preview_ponytail_compression(payload: dict) -> dict:
 
 @router.get("/omniroute/handoff-envelope")
 def get_shared_handoff_envelope(request: Request) -> dict:
-    return request.app.state.omniroute_engine.status()["shared_envelope"]
+    return request.app.state.omniroute_engine.get_shared_envelope()
 
 
 @router.post("/omniroute/handoff-envelope")

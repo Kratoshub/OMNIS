@@ -206,9 +206,13 @@ export function OmniRoutePanel() {
 
   useEffect(() => {
     if (!setupActive && phase !== "auth_required" && phase !== "awaiting_provider") return;
-    const intervalMs = setupActive ? 650 : 2500;
+    const intervalMs = setupActive ? 900 : 3000;
+    let inFlight = false;
     const timer = window.setInterval(() => {
-      void api.omnirouteStatus?.(true)
+      if (inFlight) return;
+      inFlight = true;
+      // During active setup, the backend worker already probes :20128 — read fast cached state.
+      void api.omnirouteStatus?.(!setupActive)
         .then((res) => {
           if (!res) return;
           const s = res as unknown as OmniRouteState;
@@ -216,7 +220,10 @@ export function OmniRoutePanel() {
           applyStatusToCore(s);
           setSetupBusy(Boolean(s.setup_progress?.active));
         })
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => {
+          inFlight = false;
+        });
     }, intervalMs);
     return () => window.clearInterval(timer);
   }, [setupActive, phase, applyStatusToCore]);

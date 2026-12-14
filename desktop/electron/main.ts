@@ -369,6 +369,7 @@ async function requestApi(
   const requestInit: RequestInit = controller
     ? { ...init, headers: mergedHeaders, signal: controller.signal }
     : { ...init, headers: mergedHeaders };
+  let lastFetchError = "";
   try {
     for (let attempt = 0; attempt < 10; attempt += 1) {
       try {
@@ -376,12 +377,15 @@ async function requestApi(
         break;
       } catch (error) {
         if (controller?.signal.aborted) throw error;
+        const cause = error && typeof error === "object" && "cause" in error ? (error as { cause?: { code?: string; message?: string } }).cause : undefined;
+        lastFetchError = cause?.code || cause?.message || (error instanceof Error ? error.message : String(error));
         await new Promise((resolve) => setTimeout(resolve, 500));
       }
     }
     if (!response) {
       const logHint = startupDiagnostics.logPath ? ` See log: ${startupDiagnostics.logPath}` : "";
-      const detail = startupDiagnostics.lastError ? ` (${startupDiagnostics.lastError})` : "";
+      const detailParts = [startupDiagnostics.lastError, lastFetchError].filter(Boolean);
+      const detail = detailParts.length ? ` (${detailParts.join(" · ")})` : "";
       throw new Error(`OMNIS backend is unavailable at ${activeApiBase}${detail}.${logHint}`);
     }
     const text = await response.text();
