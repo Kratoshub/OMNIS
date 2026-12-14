@@ -1858,3 +1858,57 @@ def delete_user_intelligence_trait(
     request: Request, trait_id: str, user_id: str = "desktop-user",
 ) -> dict:
     return request.app.state.user_intelligence.delete_trait(user_id, trait_id)
+
+
+# ---------------------------------------------------------------------------
+# OMNIS V2 CP-3 — 3-Mode OmniRoute + Ponytail + Canonical Shared Context
+# ---------------------------------------------------------------------------
+@router.get("/omniroute/status")
+def get_omniroute_status(request: Request) -> dict:
+    return request.app.state.omniroute_engine.status()
+
+
+@router.post("/omniroute/mode")
+def set_omniroute_mode(request: Request, payload: dict) -> dict:
+    from fastapi import HTTPException
+
+    try:
+        return request.app.state.omniroute_engine.set_mode(
+            str(payload.get("mode") or "local"),
+            omniroute_url=str(payload["omniroute_url"]) if payload.get("omniroute_url") else None,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/omniroute/setup")
+def setup_omniroute_gateway(request: Request, payload: dict | None = None) -> dict:
+    body = payload or {}
+    return request.app.state.omniroute_engine.setup_or_start_omniroute(
+        allow_install=bool(body.get("allow_install", True)),
+    )
+
+
+@router.post("/omniroute/stop")
+def stop_omniroute_gateway(request: Request) -> dict:
+    return request.app.state.omniroute_engine.stop_omniroute()
+
+
+@router.post("/omniroute/ponytail-preview")
+def preview_ponytail_compression(payload: dict) -> dict:
+    from app.runtime.omniroute_engine import ponytail_compress_and_redact
+
+    return ponytail_compress_and_redact(
+        str(payload.get("text") or ""),
+        redact_pii=bool(payload.get("redact_pii", True)),
+    )
+
+
+@router.get("/omniroute/handoff-envelope")
+def get_shared_handoff_envelope(request: Request) -> dict:
+    return request.app.state.omniroute_engine.status()["shared_envelope"]
+
+
+@router.post("/omniroute/handoff-envelope")
+def update_shared_handoff_envelope(request: Request, payload: dict) -> dict:
+    return request.app.state.omniroute_engine.update_shared_envelope(payload)

@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { api, type Json } from "../api/client";
+import { OmniRoutePanel } from "../components/OmniRoutePanel";
 import { useCoreStore } from "../state/core-store";
 
 const TIER_META: Record<string, { label: string; fit: string }> = {
@@ -342,6 +343,8 @@ export function ModelManagerPage() {
           </div>
         )}
       </section>
+
+      <OmniRoutePanel />
     </div>
   );
 }

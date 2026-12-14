@@ -156,19 +156,24 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
     setModeNotice("");
     const enableOnline = nextMode !== "local";
     try {
-      await api.configureHybrid?.({ online_enabled: enableOnline });
+      await Promise.allSettled([
+        api.setOmnirouteMode?.(nextMode),
+        api.configureHybrid?.({ online_enabled: enableOnline }),
+      ]);
       patchTelemetry({ connectivityMode: nextMode });
       setCoreState("SUCCESS", `Switched intelligence routing to ${nextMode.toUpperCase()} mode.`);
       setModeNotice(
-        enableOnline
-          ? `${nextMode.toUpperCase()} routing enabled (configure provider key in Model Manager if needed).`
-          : "100% Local-First Ollama mode active.",
+        nextMode === "online"
+          ? "ONLINE Free-Tier OmniRoute mode active (auto-falls back to Ollama if quota exhausts)."
+          : nextMode === "hybrid"
+            ? "HYBRID Paid BYOK mode active (configure encrypted API keys in Model Manager)."
+            : "100% Local-First Ollama mode active.",
       );
     } catch {
       patchTelemetry({ connectivityMode: nextMode });
       setModeNotice(
         enableOnline
-          ? `Selected ${nextMode.toUpperCase()} — add API provider credentials in Model Manager.`
+          ? `Selected ${nextMode.toUpperCase()} — manage OmniRoute & keys in Model Manager.`
           : "Local-First mode selected.",
       );
     }

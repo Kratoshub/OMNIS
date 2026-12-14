@@ -545,6 +545,7 @@ async def lifespan(app: FastAPI):
     from app.intelligence.deep_repo import DeepRepoManager
     from app.intelligence.user_profile import UserIntelligenceService
     from app.runtime.notification_alerts import NotificationAlertManager
+    from app.runtime.omniroute_engine import OmniRouteEngine
     from app.runtime.stabilizer import IntelligenceStabilizer
 
     app.state.brain_router = BrainIntentRouter(
@@ -559,6 +560,10 @@ async def lifespan(app: FastAPI):
     )
     app.state.notification_alerts = NotificationAlertManager(
         storage_path=Path(settings.database_path).parent / "notification_prefs.json",
+        event_bus=app.state.event_bus,
+    )
+    app.state.omniroute_engine = OmniRouteEngine(
+        storage_path=Path(settings.database_path).parent / "omniroute_state.json",
         event_bus=app.state.event_bus,
     )
     app.state.stabilizer = IntelligenceStabilizer(

@@ -526,6 +526,11 @@ export interface ApiClient {
   hybridStatus(): Promise<Json>;
   configureHybrid(payload: Json): Promise<Json>;
   previewHybridRedaction(prompt: string): Promise<Json>;
+  omnirouteStatus?(): Promise<Json>;
+  setOmnirouteMode?(mode: "local" | "online" | "hybrid", omnirouteUrl?: string): Promise<Json>;
+  setupOmniroute?(allowInstall?: boolean): Promise<Json>;
+  stopOmniroute?(): Promise<Json>;
+  ponytailPreview?(text: string, redactPii?: boolean): Promise<Json>;
   growth(): Promise<GrowthReport>;
   explainability(requestId: string): Promise<Json>;
   worldAwareness(): Promise<Json>;
@@ -1224,6 +1229,17 @@ export const api: ApiClient = {
     body: JSON.stringify(payload),
   }),
   previewHybridRedaction: (prompt) => post<Json>("/system/hybrid/preview-redaction", { prompt }),
+  omnirouteStatus: () => get<Json>("/system/omniroute/status"),
+  setOmnirouteMode: (mode, omnirouteUrl) => post<Json>("/system/omniroute/mode", {
+    mode,
+    ...(omnirouteUrl ? { omniroute_url: omnirouteUrl } : {}),
+  }),
+  setupOmniroute: (allowInstall = true) => post<Json>("/system/omniroute/setup", { allow_install: allowInstall }),
+  stopOmniroute: () => post<Json>("/system/omniroute/stop", {}),
+  ponytailPreview: (text, redactPii = true) => post<Json>("/system/omniroute/ponytail-preview", {
+    text,
+    redact_pii: redactPii,
+  }),
   growth: () => get<GrowthReport>(`/growth?user_id=${encodeURIComponent(userId())}`),
   explainability: (requestId) => get<Json>(`/agent/requests/${requestId}/explainability?user_id=${encodeURIComponent(userId())}`),
   worldAwareness: () => get<Json>(`/world-awareness?user_id=${encodeURIComponent(userId())}`),
