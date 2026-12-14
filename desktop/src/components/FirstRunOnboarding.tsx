@@ -9,6 +9,7 @@ import {
   type OnboardingStatusResponse,
 } from "../api/client";
 import { useAppStore } from "../state/app-store";
+import { OmnisCore } from "./OmnisCore";
 
 type StepId = "awakening" | "owner" | "hardware_scan" | "models" | "initialize";
 
@@ -53,12 +54,31 @@ const INITIAL_PROBES: ProbeItem[] = [
 ];
 
 const TIER_DESCRIPTIONS: Record<string, { title: string; subtitle: string }> = {
-  lite: { title: "Lite", subtitle: "8 GB RAM · Compact 1–3B models" },
-  standard: { title: "Standard", subtitle: "16 GB RAM or 6 GB VRAM · 7–8B models" },
-  plus: { title: "Plus", subtitle: "32 GB RAM or 12 GB VRAM · 14B models" },
-  workstation: { title: "Workstation", subtitle: "64 GB RAM / 24 GB+ VRAM · 32B coding models" },
-  custom: { title: "Custom", subtitle: "Specify your own local Ollama model tags" },
+  lite: { title: "Lite", subtitle: "8 GB RAM · Fast 1–3B models for chat, memory & quick drafts" },
+  standard: { title: "Standard", subtitle: "16 GB RAM or 6 GB VRAM · 7–8B models for Project Brain & Workflow Studio" },
+  plus: { title: "Plus", subtitle: "32 GB RAM or 12 GB VRAM · 14B models for multi-file full-stack synthesis" },
+  workstation: { title: "Workstation", subtitle: "64 GB RAM / 24 GB+ VRAM · 32B local engineering models" },
+  custom: { title: "Custom", subtitle: "Specify your own local Ollama model tags for each role" },
 };
+
+const V2_CAPABILITIES = [
+  {
+    title: "✦ Living Intelligence Core",
+    detail: "Real-time visual state: Cyan (Ready & Reasoning), Gold (Memory & Sync), Emerald (Verified), Amber (Approval Needed), Crimson (Attention).",
+  },
+  {
+    title: "◈ Project Brain & 9-Stage Studio",
+    detail: "Import existing repositories to map architecture & health, or generate, test, repair, and run full-stack applications locally.",
+  },
+  {
+    title: "◉ Second Brain & Google Workspace",
+    detail: "Encrypted local long-term memory plus optional 1-click DPAPI-encrypted Gmail, Docs, Sheets, Forms, Calendar & Tasks with zero auto-send.",
+  },
+  {
+    title: "⬡ Local-First Privacy & Hybrid Routing",
+    detail: "Runs 100% offline on Ollama by default. Switch to Hybrid or Online mode anytime with automatic PII redaction.",
+  },
+];
 
 function formatBytes(bytes: number): string {
   if (!bytes || bytes <= 0) return "0 B";
@@ -491,11 +511,11 @@ export function FirstRunOnboarding({ initialStatus, onClose }: Props) {
       >
         <div className="onboarding-topbar">
           <div className="onboarding-brand">
-            <div className="brand-mark" aria-hidden="true">Ω</div>
+            <OmnisCore size="mini" decorative />
             <div>
-              <strong>OMNIS</strong>
+              <strong>OMNIS v2.0</strong>
               <small style={{ display: "block", color: "var(--muted)", fontSize: 11 }}>
-                Local-First AI Operating System
+                Personal Intelligence Environment · Local-First OS
               </small>
             </div>
           </div>
@@ -532,19 +552,27 @@ export function FirstRunOnboarding({ initialStatus, onClose }: Props) {
         {/* STEP 1: AWAKENING */}
         {step === "awakening" && (
           <section className="onboarding-awakening">
-            <div className="onboarding-orb-wrap" aria-hidden="true">
-              <div className="onboarding-orb-ring" />
-              <div className="orb">
-                <span>Ω</span>
+            <div className="omnis-onboard-v2-hero">
+              <div className="omnis-onboard-v2-core" aria-hidden="true">
+                <OmnisCore size="dock" stateOverride={handshakeReady ? "IDLE" : "AI_THINKING"} decorative />
               </div>
+              <p className="eyebrow" style={{ margin: 0 }}>OMNIS v2.0 · SYSTEM AWAKENING</p>
+              <h1 style={{ margin: "2px 0 4px" }}>Welcome to OMNIS</h1>
+              <p style={{ margin: 0, maxWidth: 620 }}>
+                Your private Personal Intelligence Environment is online. In four quick steps we will
+                personalize your owner profile, run real hardware telemetry, and configure your local AI models.
+              </p>
             </div>
-            <p className="eyebrow">SYSTEM AWAKENING</p>
-            <h1>Welcome to OMNIS</h1>
-            <p>
-              Your private, local-first AI workspace is online. In the next few steps we will
-              register you as the workspace owner, inspect your real hardware capabilities,
-              and configure your local AI models.
-            </p>
+
+            <div className="omnis-onboard-v2-grid">
+              {V2_CAPABILITIES.map((cap) => (
+                <div key={cap.title} className="omnis-onboard-v2-card">
+                  <strong>{cap.title}</strong>
+                  <p>{cap.detail}</p>
+                </div>
+              ))}
+            </div>
+
             <div className="onboarding-handshake" role="status">
               <span className={`status-dot ${handshakeReady ? "online" : ""}`} />
               <span>{handshakeText}</span>
@@ -950,14 +978,37 @@ export function FirstRunOnboarding({ initialStatus, onClose }: Props) {
         {/* STEP 5: INITIALIZE WORKSPACE & LAUNCH INTO /chat */}
         {step === "initialize" && (
           <section className="onboarding-awakening">
-            <p className="eyebrow">STEP 5 · READY TO LAUNCH</p>
-            <h1>Initialize Your Workspace</h1>
-            <p>
-              OMNIS will seed your local owner memory for{" "}
-              <strong>{displayName || "Owner"}</strong>, apply the{" "}
-              <strong>{selectedTier.toUpperCase()}</strong> model profile, and open your first
-              personalized conversation.
-            </p>
+            <div className="omnis-onboard-v2-hero">
+              <div className="omnis-onboard-v2-core" aria-hidden="true">
+                <OmnisCore size="dock" stateOverride="SUCCESS" decorative />
+              </div>
+              <p className="eyebrow" style={{ margin: 0 }}>STEP 5 · READY TO LAUNCH</p>
+              <h1 style={{ margin: "2px 0 4px" }}>Initialize Your Workspace</h1>
+              <p style={{ margin: 0, maxWidth: 600 }}>
+                OMNIS will seed your local owner memory for{" "}
+                <strong>{displayName || "Owner"}</strong>, apply the{" "}
+                <strong>{selectedTier.toUpperCase()}</strong> model profile, and open your first
+                personalized conversation.
+              </p>
+            </div>
+
+            <div className="omnis-onboard-v2-summary">
+              <div className="omnis-onboard-v2-stat">
+                <span>Owner Identity</span>
+                <strong>{displayName || "Owner"}</strong>
+                <small>{primaryRole} · {communicationStyle}</small>
+              </div>
+              <div className="omnis-onboard-v2-stat">
+                <span>AI Engine Profile</span>
+                <strong>{selectedTier.toUpperCase()} Tier</strong>
+                <small>{ollamaReachable ? "Local Ollama Verified" : "Configurable in Models"}</small>
+              </div>
+              <div className="omnis-onboard-v2-stat">
+                <span>Privacy & Control</span>
+                <strong>100% Local-First</strong>
+                <small>DPAPI Vault · Approval Gates</small>
+              </div>
+            </div>
 
             <div className="onboarding-actions">
               <button

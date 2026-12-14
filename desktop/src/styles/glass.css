@@ -753,11 +753,11 @@ kbd {
 
 .omnis-dock-core-slot {
   width: 48px;
-  height: 48px;
+  height: auto;
   display: grid;
   place-items: center;
   margin-bottom: 4px;
-  padding-bottom: 8px;
+  padding: 2px 0 10px;
   border-bottom: 1px solid var(--border);
 }
 
@@ -3099,8 +3099,113 @@ html[data-theme="alabaster"] .omnis-gws-revoke-confirm div {
 
 .omnis-dock-core-slot.is-observing {
   position: relative;
+}
+
+.omnis-dock-core-slot.is-observing .omnis-core-btn.dock {
   border-radius: 50%;
-  box-shadow: 0 0 18px rgba(56, 232, 255, 0.22), 0 0 8px rgba(216, 184, 99, 0.16);
+  box-shadow: 0 0 16px rgba(56, 232, 255, 0.26), 0 0 6px rgba(216, 184, 99, 0.2);
+}
+
+/* ==========================================================================
+   OMNIS v2 UPGRADED SETUP WIZARD CAPABILITIES & SUMMARY GRID
+   ========================================================================== */
+.omnis-onboard-v2-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.omnis-onboard-v2-core {
+  width: 72px;
+  height: 72px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(56, 232, 255, 0.12), rgba(216, 184, 99, 0.05) 58%, transparent 74%);
+  margin-bottom: 4px;
+}
+
+.omnis-onboard-v2-core .omnis-core-btn.dock {
+  width: 64px;
+  height: 64px;
+}
+
+.omnis-onboard-v2-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 14px 0 16px;
+  text-align: left;
+}
+
+.omnis-onboard-v2-card {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(11, 15, 22, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.omnis-onboard-v2-card strong {
+  font-size: 12.5px;
+  color: var(--gold-bright);
+  font-weight: 600;
+}
+
+.omnis-onboard-v2-card p {
+  margin: 0 !important;
+  font-size: 11.5px !important;
+  line-height: 1.45 !important;
+  color: var(--text-secondary) !important;
+}
+
+.omnis-onboard-v2-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 16px 0;
+  text-align: left;
+}
+
+.omnis-onboard-v2-stat {
+  padding: 11px 13px;
+  border-radius: 11px;
+  background: rgba(11, 15, 22, 0.72);
+  border: 1px solid rgba(216, 184, 99, 0.22);
+}
+
+.omnis-onboard-v2-stat span {
+  display: block;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.omnis-onboard-v2-stat strong {
+  display: block;
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.omnis-onboard-v2-stat small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+@media (max-width: 720px) {
+  .omnis-onboard-v2-grid,
+  .omnis-onboard-v2-summary {
+    grid-template-columns: 1fr;
+  }
 }
 
 html[data-theme="alabaster"] .omnis-presence-pill {
