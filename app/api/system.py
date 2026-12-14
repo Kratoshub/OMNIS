@@ -1912,3 +1912,32 @@ def get_shared_handoff_envelope(request: Request) -> dict:
 @router.post("/omniroute/handoff-envelope")
 def update_shared_handoff_envelope(request: Request, payload: dict) -> dict:
     return request.app.state.omniroute_engine.update_shared_envelope(payload)
+
+
+# ---------------------------------------------------------------------------
+# OMNIS V2 CP-4 — Signature Built-In OMNIS Voice (Zero User API Keys)
+# ---------------------------------------------------------------------------
+@router.get("/voice/status")
+def get_signature_voice_status(request: Request, user_id: str = "desktop-user") -> dict:
+    return request.app.state.voice_engine.get_status(user_id)
+
+
+@router.post("/voice/preferences")
+def update_signature_voice_preferences(request: Request, payload: dict | None = None) -> dict:
+    body = payload or {}
+    user_id = str(body.get("user_id", "desktop-user"))
+    return request.app.state.voice_engine.update_preferences(user_id, body)
+
+
+@router.post("/voice/speak")
+def speak_signature_omnis_voice(request: Request, payload: dict) -> Any:
+    from fastapi.responses import Response
+
+    user_id = str(payload.get("user_id", "desktop-user"))
+    text = str(payload.get("text") or "").strip()
+    wav_bytes, engine_used = request.app.state.voice_engine.synthesize_wav(text, user_id=user_id)
+    return Response(
+        content=wav_bytes,
+        media_type="audio/wav",
+        headers={"X-OMNIS-Voice-Engine": engine_used},
+    )

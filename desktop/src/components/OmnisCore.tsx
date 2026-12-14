@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import * as THREE from "three";
 import { spatialSpring } from "../motion";
-import { CORE_STATE_META, type CoreState, getLiveKeystrokeSeq, useCoreStore } from "../state/core-store";
+import { CORE_STATE_META, type CoreState, getLiveAudioAmplitude, getLiveKeystrokeSeq, useCoreStore } from "../state/core-store";
 
 interface OmnisCoreProps {
   size?: "hero" | "dock" | "boot" | "mini";
@@ -704,16 +704,17 @@ export function OmnisCore({
           cur === "MEMORY_RETRIEVAL" ? 0.28 : cur === "STABILIZING" ? 0.24 : cur === "AWAITING_APPROVAL" ? 0.18 : 0;
         smoothEmissiveBoost += (targetEmissive - smoothEmissiveBoost) * damp;
 
+        const audioAmp = getLiveAudioAmplitude();
         plasmaUniforms.uTime.value = elapsed;
-        plasmaUniforms.uEnergy.value = speed + heartbeat * 4.2 + smoothPulse * 1.4;
+        plasmaUniforms.uEnergy.value = speed + heartbeat * 4.2 + smoothPulse * 1.4 + audioAmp * 2.2;
         plasmaUniforms.uCoreColor.value.lerp(tmpCoreColor, damp);
         plasmaUniforms.uGlowColor.value.lerp(tmpGlowColor, damp);
         goldMat.color.lerp(tmpGoldColor, damp);
-        goldMat.emissiveIntensity = 0.54 + heartbeat * 1.8 + smoothPulse * 0.4 + smoothEmissiveBoost;
+        goldMat.emissiveIntensity = 0.54 + heartbeat * 1.8 + smoothPulse * 0.4 + smoothEmissiveBoost + audioAmp * 0.55;
         coreLight.color.lerp(tmpCoreColor, damp);
-        coreLight.intensity = 3.4 + heartbeat * 9.5 + smoothPulse * 1.6;
+        coreLight.intensity = 3.4 + heartbeat * 9.5 + smoothPulse * 1.6 + audioAmp * 3.8;
         haloUniforms.uGlowColor.value.lerp(tmpCoreColor, damp);
-        haloUniforms.uPulse.value = 0.38 + heartbeat * 4.4 + smoothPulse * 1.05;
+        haloUniforms.uPulse.value = 0.38 + heartbeat * 4.4 + smoothPulse * 1.05 + audioAmp * 1.8;
 
         const targetSweepSpeed = heavyLoad || cur === "MEMORY_RETRIEVAL" ? 1.95 : 0.52;
         smoothSweepSpeed += (targetSweepSpeed - smoothSweepSpeed) * damp;
@@ -721,7 +722,7 @@ export function OmnisCore({
         sweepLight.position.x = Math.cos(sweepPhase) * 3.5;
         sweepLight.position.y = Math.sin(sweepPhase) * 3.5;
 
-        const breathe = 1 + heartbeat + smoothPulse * 0.14;
+        const breathe = 1 + heartbeat + smoothPulse * 0.14 + audioAmp * 0.12;
         coreMesh.scale.setScalar(breathe);
         coreMesh.rotation.y += dt * (0.42 + heartbeat * 1.6) * speed;
         coreMesh.position.x += (targetTiltY * 0.14 - coreMesh.position.x) * 0.08;

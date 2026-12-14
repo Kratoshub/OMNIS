@@ -7,6 +7,7 @@ import { useAppStore } from "../state/app-store";
 import { useCoreStore } from "../state/core-store";
 import { OmnisCore } from "../components/OmnisCore";
 import { timeOfDayGreeting } from "../components/WorkspaceShell";
+import { startOmnisListening, stopOmnisListening } from "../utils/omnisVoice";
 
 function formatOwnerName(raw: string): string {
   const clean = raw.trim();
@@ -49,7 +50,8 @@ interface AmbientPulseItem {
 export function HomePage() {
   const navigate = useNavigate();
   const [prompt, setPrompt] = useState("");
-  const [voiceHint, setVoiceHint] = useState(false);
+  const [voiceListening, setVoiceListening] = useState(false);
+  const [voiceStatus, setVoiceStatus] = useState("");
   const [pulseIndex, setPulseIndex] = useState(0);
   const [miniCardTab, setMiniCardTab] = useState<"brain" | "google">("brain");
   const [googleSnap, setGoogleSnap] = useState<Record<string, unknown> | null>(null);
@@ -675,10 +677,39 @@ export function HomePage() {
             <button
               type="button"
               className="omnis-composer-chip"
-              style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", padding: "6px 9px" }}
-              title="Voice Input (v2 native voice pipeline slot)"
+              data-testid="home-voice-mic-btn"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                padding: "6px 9px",
+                borderColor: voiceListening ? "var(--cyan)" : undefined,
+                color: voiceListening ? "var(--cyan)" : undefined,
+              }}
+              title={voiceListening ? "Stop voice input" : "Speak to OMNIS (bundled STT synced with Living Core)"}
               aria-label="Voice input"
-              onClick={() => setVoiceHint((v) => !v)}
+              onClick={() => {
+                if (voiceListening) {
+                  stopOmnisListening();
+                  setVoiceListening(false);
+                  setVoiceStatus("");
+                  return;
+                }
+                setVoiceStatus("Listening… speak naturally");
+                setVoiceListening(true);
+                void startOmnisListening({
+                  onTranscript: (text) => setPrompt(text),
+                  onComplete: (finalText) => {
+                    setPrompt(finalText);
+                    setVoiceStatus("");
+                    if (finalText.trim()) {
+                      navigate(`/workspace?ask=${encodeURIComponent(finalText.trim())}&send=1`);
+                    }
+                  },
+                  onError: (msg) => setVoiceStatus(msg),
+                  onEnd: () => setVoiceListening(false),
+                });
+              }}
             >
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
                 <rect x="9" y="2" width="6" height="11" rx="3" />
@@ -692,10 +723,9 @@ export function HomePage() {
           </div>
         </motion.form>
 
-        {voiceHint && (
-          <p className="muted" style={{ marginTop: 8, fontSize: 11.5 }}>
-            Native voice input pipeline slot ready — connect microphone &amp; speech model in{" "}
-            <Link to="/settings" style={{ color: "var(--gold-bright)" }}>Settings → Workspace &amp; Voice</Link>.
+        {voiceStatus && (
+          <p className="muted" style={{ marginTop: 8, fontSize: 11.5, color: voiceListening ? "var(--cyan)" : "var(--gold-bright)" }}>
+            {voiceStatus}
           </p>
         )}
 

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, type Json } from "../api/client";
 import { OmnisCore } from "../components/OmnisCore";
+import { speakWithOmnisVoice } from "../utils/omnisVoice";
 import {
   type AwakeningPace,
   type GraphicsTier,
@@ -18,6 +19,7 @@ export function SettingsPage() {
   const [plugins, setPlugins] = useState<Json[]>([]);
   const [worldData, setWorldData] = useState<Json | null>(null);
   const [notifPrefs, setNotifPrefs] = useState<Record<string, unknown> | null>(null);
+  const [voicePrefs, setVoicePrefs] = useState<Record<string, unknown> | null>(null);
   const [notice, setNotice] = useState("");
 
   const theme = useCoreStore((s) => s.theme);
@@ -37,6 +39,7 @@ export function SettingsPage() {
   useEffect(() => {
     if (tab === "workspace") {
       void api.notificationPreferences?.().then((p) => setNotifPrefs(p as Record<string, unknown>)).catch(() => {});
+      void api.voiceStatus?.().then((v) => setVoicePrefs(v as Record<string, unknown>)).catch(() => {});
     } else if (tab === "google") {
       void api.googleDashboard?.().then(setGoogleDash).catch(() => setGoogleDash(null));
     } else if (tab === "plugins") {
@@ -365,12 +368,67 @@ export function SettingsPage() {
               )}
             </div>
           </div>
-          <div style={{ borderTop: "1px solid var(--border)", paddingTop: 14 }}>
-            <p className="eyebrow">V2 ONLINE &amp; VOICE PIPELINE</p>
-            <strong>Native Voice Input &amp; Speech-to-Intent</strong>
-            <p className="muted" style={{ margin: "4px 0 0" }}>
-              UI command slot is active in Home &amp; Workspace composers — ready for local Whisper / Web Speech wiring in Phase 4.
-            </p>
+          <div style={{ borderTop: "1px solid var(--border)", paddingTop: 14, display: "grid", gap: 10 }} data-testid="signature-voice-settings">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+              <div>
+                <p className="eyebrow" style={{ margin: "0 0 2px" }}>SIGNATURE BUILT-IN OMNIS VOICE · ZERO USER API KEYS</p>
+                <strong>Universal Built-In Voice (Identical Across Offline / Online / Hybrid)</strong>
+                <p className="muted" style={{ margin: "4px 0 0" }}>
+                  Built-in local speech synthesis &amp; microphone STT synchronized with the Living Core — no API keys required.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn-gold"
+                onClick={() => {
+                  void speakWithOmnisVoice("OMNIS personal intelligence voice online. Local, hybrid, and online modes are synchronized.");
+                  setNotice("Playing built-in Signature OMNIS Voice preview.");
+                }}
+              >
+                ▶ Preview Signature Voice
+              </button>
+            </div>
+            <div className="omnis-grid-3" style={{ gap: 10 }}>
+              <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5 }}>
+                <input
+                  type="checkbox"
+                  checked={voicePrefs?.voice_output_enabled !== false}
+                  onChange={(e) => {
+                    void api.updateVoicePreferences?.({ voice_output_enabled: e.target.checked }).then((v) => {
+                      if (v) setVoicePrefs(v as Record<string, unknown>);
+                      setNotice("Voice preferences updated.");
+                    });
+                  }}
+                />
+                Enable OMNIS Voice Output
+              </label>
+              <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5 }}>
+                <input
+                  type="checkbox"
+                  checked={Boolean(voicePrefs?.auto_speak_responses)}
+                  onChange={(e) => {
+                    void api.updateVoicePreferences?.({ auto_speak_responses: e.target.checked }).then((v) => {
+                      if (v) setVoicePrefs(v as Record<string, unknown>);
+                      setNotice("Auto-speak preference saved.");
+                    });
+                  }}
+                />
+                Auto-speak assistant replies
+              </label>
+              <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5 }}>
+                <input
+                  type="checkbox"
+                  checked={voicePrefs?.auto_submit_stt !== false}
+                  onChange={(e) => {
+                    void api.updateVoicePreferences?.({ auto_submit_stt: e.target.checked }).then((v) => {
+                      if (v) setVoicePrefs(v as Record<string, unknown>);
+                      setNotice("Auto-submit voice command saved.");
+                    });
+                  }}
+                />
+                Auto-send after speaking
+              </label>
+            </div>
           </div>
         </section>
       )}

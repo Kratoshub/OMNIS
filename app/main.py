@@ -547,6 +547,7 @@ async def lifespan(app: FastAPI):
     from app.runtime.notification_alerts import NotificationAlertManager
     from app.runtime.omniroute_engine import OmniRouteEngine
     from app.runtime.stabilizer import IntelligenceStabilizer
+    from app.runtime.voice_engine import SignatureVoiceEngine
 
     app.state.brain_router = BrainIntentRouter(
         identity_service=app.state.identity_service,
@@ -565,6 +566,9 @@ async def lifespan(app: FastAPI):
     app.state.omniroute_engine = OmniRouteEngine(
         storage_path=Path(settings.database_path).parent / "omniroute_state.json",
         event_bus=app.state.event_bus,
+    )
+    app.state.voice_engine = SignatureVoiceEngine(
+        storage_path=Path(settings.database_path).parent / "voice_prefs.json",
     )
     app.state.stabilizer = IntelligenceStabilizer(
         autonomous_engine=app.state.autonomous_engine,

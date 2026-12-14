@@ -258,10 +258,20 @@ let transientResetTimer: number | undefined;
 let sleepShutdownTimer: number | undefined;
 let sleepDoneCallback: (() => void) | undefined;
 let liveKeystrokeSeq = 0;
+let liveAudioAmplitude = 0;
 
 /** Zero-re-render monotonic counter read directly by OmnisCore's 60fps WebGL loop. */
 export function getLiveKeystrokeSeq(): number {
   return liveKeystrokeSeq;
+}
+
+/** Zero-re-render live microphone / OMNIS voice amplitude (0.0 – 1.0) for audio-reactive Living Core. */
+export function setLiveAudioAmplitude(amp: number): void {
+  liveAudioAmplitude = Math.max(0, Math.min(1, Number.isFinite(amp) ? amp : 0));
+}
+
+export function getLiveAudioAmplitude(): number {
+  return liveAudioAmplitude;
 }
 
 export const useCoreStore = create<CoreStoreState>((set, get) => ({

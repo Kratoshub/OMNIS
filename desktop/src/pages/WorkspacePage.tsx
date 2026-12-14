@@ -8,6 +8,7 @@ import { IntelligenceReport } from "../components/IntelligenceReport";
 import { useAppStore } from "../state/app-store";
 import { useCoreStore } from "../state/core-store";
 import { extractLabelList } from "../utils/format";
+import { speakWithOmnisVoice, startOmnisListening, stopOmnisListening, stopOmnisVoiceOutput } from "../utils/omnisVoice";
 
 type IntelTab = "project" | "memory" | "google";
 
@@ -113,6 +114,8 @@ export function WorkspacePage() {
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [stagedContext, setStagedContext] = useState<StagedContextChip[]>([]);
   const [attachError, setAttachError] = useState("");
+  const [voiceListening, setVoiceListening] = useState(false);
+  const [voiceSpeaking, setVoiceSpeaking] = useState(false);
   const [expandedContextMsgId, setExpandedContextMsgId] = useState<string | null>(null);
 
   const [builderGraph, setBuilderGraph] = useState<Json | null>(null);
@@ -1048,6 +1051,67 @@ export function WorkspacePage() {
                 aria-label="Attach files"
               >
                 + File
+              </button>
+              <button
+                type="button"
+                className="btn-glass"
+                data-testid="chat-voice-mic-btn"
+                style={{
+                  padding: "7px 10px",
+                  borderColor: voiceListening ? "var(--cyan)" : undefined,
+                  color: voiceListening ? "var(--cyan)" : undefined,
+                }}
+                disabled={busy}
+                aria-label={voiceListening ? "Stop voice listening" : "Start voice input"}
+                title={voiceListening ? "Stop listening" : "Speak to OMNIS (auto-types & sends when finished)"}
+                onClick={() => {
+                  if (voiceListening) {
+                    stopOmnisListening();
+                    setVoiceListening(false);
+                    return;
+                  }
+                  setAttachError("");
+                  setVoiceListening(true);
+                  void startOmnisListening({
+                    onTranscript: (text) => setInput(text),
+                    onComplete: (finalText) => {
+                      const clean = finalText.trim();
+                      if (clean) {
+                        setInput("");
+                        void sendMessage(clean, []);
+                      }
+                    },
+                    onError: (msg) => setAttachError(msg),
+                    onEnd: () => setVoiceListening(false),
+                  });
+                }}
+              >
+                {voiceListening ? "● Rec" : "🎙"}
+              </button>
+              <button
+                type="button"
+                className="btn-glass"
+                data-testid="chat-voice-speak-btn"
+                style={{
+                  padding: "7px 9px",
+                  borderColor: voiceSpeaking ? "var(--gold-bright)" : undefined,
+                  color: voiceSpeaking ? "var(--gold-bright)" : undefined,
+                }}
+                aria-label={voiceSpeaking ? "Stop OMNIS voice" : "Speak latest reply with OMNIS voice"}
+                title="Signature Built-In OMNIS Voice (Zero API keys · Identical across all modes)"
+                onClick={() => {
+                  if (voiceSpeaking) {
+                    stopOmnisVoiceOutput();
+                    setVoiceSpeaking(false);
+                    return;
+                  }
+                  const lastAssistant = [...messages].reverse().find((m) => m.role === "assistant" && m.content.trim());
+                  if (!lastAssistant) return;
+                  setVoiceSpeaking(true);
+                  void speakWithOmnisVoice(lastAssistant.content).finally(() => setVoiceSpeaking(false));
+                }}
+              >
+                {voiceSpeaking ? "■ Voice" : "🔊"}
               </button>
               <textarea
                 ref={composerRef}

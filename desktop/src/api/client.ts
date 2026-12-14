@@ -531,6 +531,8 @@ export interface ApiClient {
   setupOmniroute?(allowInstall?: boolean): Promise<Json>;
   stopOmniroute?(): Promise<Json>;
   ponytailPreview?(text: string, redactPii?: boolean): Promise<Json>;
+  voiceStatus?(): Promise<Json>;
+  updateVoicePreferences?(patch: Json): Promise<Json>;
   growth(): Promise<GrowthReport>;
   explainability(requestId: string): Promise<Json>;
   worldAwareness(): Promise<Json>;
@@ -1240,6 +1242,8 @@ export const api: ApiClient = {
     text,
     redact_pii: redactPii,
   }),
+  voiceStatus: () => get<Json>(`/system/voice/status?user_id=${encodeURIComponent(userId())}`),
+  updateVoicePreferences: (patch) => post<Json>("/system/voice/preferences", { user_id: userId(), ...patch }),
   growth: () => get<GrowthReport>(`/growth?user_id=${encodeURIComponent(userId())}`),
   explainability: (requestId) => get<Json>(`/agent/requests/${requestId}/explainability?user_id=${encodeURIComponent(userId())}`),
   worldAwareness: () => get<Json>(`/world-awareness?user_id=${encodeURIComponent(userId())}`),
