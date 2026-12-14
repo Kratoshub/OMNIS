@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { api, type ChatAttachment, type Json } from "../api/client";
 import { glassCardVariants, spatialEase } from "../motion";
 import { ProjectConstellation } from "../components/ProjectConstellation";
+import { IntelligenceReport } from "../components/IntelligenceReport";
 import { useAppStore } from "../state/app-store";
 import { useCoreStore } from "../state/core-store";
 
@@ -647,10 +648,13 @@ export function WorkspacePage() {
                 </div>
               </div>
             ) : (
-              messages.map((msg) => {
+              messages.map((msg, msgIndex) => {
                 const msgId = String(msg.clientKey ?? msg.id);
                 const trace = (msg.trace ?? {}) as Record<string, unknown>;
                 const isAssistant = msg.role === "assistant";
+                const prevUserMsg = isAssistant && msgIndex > 0 && messages[msgIndex - 1]?.role === "user"
+                  ? messages[msgIndex - 1]
+                  : undefined;
                 const showExplain = expandedContextMsgId === msgId;
                 const usedModel = String(trace.model ?? telemetry.activeModel ?? "Local Ollama");
                 const conf = typeof trace.confidence === "number" ? `${Math.round(trace.confidence * 100)}%` : null;
@@ -668,7 +672,41 @@ export function WorkspacePage() {
                       </strong>
                       <span>{msg.streaming ? "Streaming…" : ""}</span>
                     </div>
-                    <div className="omnis-msg-body">{renderFormattedText(msg.content)}</div>
+                    {isAssistant ? (
+                      <IntelligenceReport
+                        content={msg.content}
+                        streaming={Boolean(msg.streaming)}
+                        userPrompt={prevUserMsg?.content ?? ""}
+                        userAttachments={prevUserMsg?.attachments ?? []}
+                        trace={trace}
+                        activeProjectName={activeProject?.name}
+                        activeWorkflowLabel={
+                          latestWorkflow
+                            ? `${String(latestWorkflow.project_name ?? "Build")} · ${String(latestWorkflow.current_stage ?? latestWorkflow.state ?? "")}`
+                            : undefined
+                        }
+                        memoryCount={memories.length}
+                        googleConnected={gwsSignedIn}
+                        modelName={usedModel}
+                        confidenceLabel={conf}
+                        onRunFollowUp={(prompt) => {
+                          if (!busy) void sendMessage(prompt);
+                        }}
+                      />
+                    ) : (
+                      <>
+                        {msg.attachments && msg.attachments.length > 0 && (
+                          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 6 }}>
+                            {msg.attachments.map((attName, aIdx) => (
+                              <span key={`${attName}-${aIdx}`} className="omnis-ir-rel-chip is-project">
+                                📎 {attName.replace(/\.txt$/i, "")}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        <div className="omnis-msg-body">{renderFormattedText(msg.content)}</div>
+                      </>
+                    )}
 
                     {/* Collapsible Response Grounding ('Context Used') on finished OMNIS replies */}
                     {isAssistant && !msg.streaming && msg.content.trim().length > 0 && (

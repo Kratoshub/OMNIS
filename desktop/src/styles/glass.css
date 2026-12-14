@@ -4136,3 +4136,550 @@ html[data-theme="alabaster"] .omnis-btn-subtle {
     animation: none !important;
   }
 }
+
+
+/* ==========================================================================
+   OMNIS V2 – INTELLIGENCE RESPONSE RENDERING SYSTEM
+   Transforms assistant replies into structured Obsidian Glass Intelligence Reports
+   with progressive staggered reveals, semantic insight chips, collapsible
+   knowledge sections, related context, and suggested next actions.
+   ========================================================================== */
+
+@keyframes omnisIrReveal {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.omnis-ir-stage-1 { animation: omnisIrReveal 260ms var(--ease-spatial, cubic-bezier(0.22, 1, 0.36, 1)) both; animation-delay: 0ms; }
+.omnis-ir-stage-2 { animation: omnisIrReveal 280ms var(--ease-spatial, cubic-bezier(0.22, 1, 0.36, 1)) both; animation-delay: 55ms; }
+.omnis-ir-stage-3 { animation: omnisIrReveal 300ms var(--ease-spatial, cubic-bezier(0.22, 1, 0.36, 1)) both; animation-delay: 110ms; }
+.omnis-ir-stage-4 { animation: omnisIrReveal 300ms var(--ease-spatial, cubic-bezier(0.22, 1, 0.36, 1)) both; animation-delay: 165ms; }
+.omnis-ir-stage-5 { animation: omnisIrReveal 300ms var(--ease-spatial, cubic-bezier(0.22, 1, 0.36, 1)) both; animation-delay: 215ms; }
+
+@media (prefers-reduced-motion: reduce) {
+  .omnis-ir-stage-1,
+  .omnis-ir-stage-2,
+  .omnis-ir-stage-3,
+  .omnis-ir-stage-4,
+  .omnis-ir-stage-5 {
+    animation: none;
+  }
+}
+
+.omnis-ir-root {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+}
+
+.omnis-ir-compact {
+  font-size: 13.8px;
+  line-height: 1.62;
+  color: var(--text-primary);
+}
+
+.omnis-ir-streaming {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(56, 232, 255, 0.24);
+  background: linear-gradient(135deg, rgba(56, 232, 255, 0.06), rgba(8, 11, 17, 0.45));
+}
+
+.omnis-ir-stream-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Header */
+.omnis-ir-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(216, 184, 99, 0.14);
+}
+
+.omnis-ir-header-left {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.omnis-ir-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  align-self: flex-start;
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.11em;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 232, 255, 0.28);
+  background: rgba(56, 232, 255, 0.08);
+  color: var(--cyan);
+}
+
+.omnis-ir-badge.is-gold {
+  border-color: rgba(216, 184, 99, 0.34);
+  background: rgba(216, 184, 99, 0.1);
+  color: var(--gold-bright);
+}
+
+.omnis-ir-badge.is-emerald {
+  border-color: rgba(34, 197, 94, 0.32);
+  background: rgba(34, 197, 94, 0.09);
+  color: #4ade80;
+}
+
+.omnis-ir-title {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 600;
+  line-height: 1.32;
+  color: var(--text-primary);
+  letter-spacing: -0.01em;
+}
+
+.omnis-ir-header-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.omnis-ir-conf-pill,
+.omnis-ir-model-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(11, 15, 20, 0.56);
+  color: var(--text-secondary);
+}
+
+.omnis-ir-raw-btn {
+  padding: 2px 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text-muted);
+  font-size: 10.5px;
+  cursor: pointer;
+  transition: border-color 150ms ease, color 150ms ease, background 150ms ease;
+}
+
+.omnis-ir-raw-btn:hover {
+  border-color: rgba(216, 184, 99, 0.38);
+  color: var(--gold-bright);
+  background: rgba(216, 184, 99, 0.08);
+}
+
+.omnis-ir-raw-pre {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(5, 7, 11, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-x: auto;
+}
+
+/* Executive Summary Card */
+.omnis-ir-summary-card {
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(216, 184, 99, 0.22);
+  background: linear-gradient(135deg, rgba(216, 184, 99, 0.07), rgba(11, 15, 20, 0.52) 65%);
+}
+
+.omnis-ir-section-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.1em;
+  color: var(--gold-bright);
+  margin-bottom: 6px;
+}
+
+.omnis-ir-summary-text {
+  margin: 0;
+  font-size: 13.4px;
+  line-height: 1.6;
+  color: var(--text-primary);
+}
+
+/* Key Insight Chips Grid */
+.omnis-ir-insights-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 8px;
+}
+
+.omnis-ir-insight-chip {
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(11, 15, 20, 0.55);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: border-color 160ms ease, transform 160ms ease;
+}
+
+.omnis-ir-insight-chip:hover {
+  border-color: rgba(216, 184, 99, 0.32);
+  transform: translateY(-1px);
+}
+
+.omnis-ir-insight-chip.is-risk {
+  border-color: rgba(245, 158, 11, 0.28);
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.08), rgba(11, 15, 20, 0.58));
+}
+
+.omnis-ir-insight-chip.is-action {
+  border-color: rgba(216, 184, 99, 0.28);
+  background: linear-gradient(135deg, rgba(216, 184, 99, 0.08), rgba(11, 15, 20, 0.58));
+}
+
+.omnis-ir-insight-chip.is-verified {
+  border-color: rgba(34, 197, 94, 0.24);
+  background: linear-gradient(135deg, rgba(34, 197, 94, 0.07), rgba(11, 15, 20, 0.58));
+}
+
+.omnis-ir-insight-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.omnis-ir-kind-tag {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 1px 6px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background: rgba(56, 232, 255, 0.14);
+  color: var(--cyan);
+}
+
+.omnis-ir-kind-tag.is-risk { background: rgba(245, 158, 11, 0.18); color: #fbbf24; }
+.omnis-ir-kind-tag.is-action { background: rgba(216, 184, 99, 0.18); color: var(--gold-bright); }
+.omnis-ir-kind-tag.is-decision { background: rgba(56, 232, 255, 0.15); color: var(--cyan); }
+.omnis-ir-kind-tag.is-verified { background: rgba(34, 197, 94, 0.16); color: #4ade80; }
+
+.omnis-ir-insight-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.omnis-ir-insight-detail {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+/* Collapsible Knowledge Sections */
+.omnis-ir-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.omnis-ir-section-card {
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(8, 11, 17, 0.52);
+  overflow: hidden;
+}
+
+.omnis-ir-section-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 13px;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+  text-align: left;
+  transition: background 150ms ease;
+}
+
+.omnis-ir-section-head:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.omnis-ir-section-head-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.omnis-ir-section-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--gold);
+  box-shadow: 0 0 8px rgba(216, 184, 99, 0.55);
+  flex-shrink: 0;
+}
+
+.omnis-ir-section-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.omnis-ir-section-count {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(216, 184, 99, 0.14);
+  color: var(--gold-bright);
+}
+
+.omnis-ir-chevron {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.omnis-ir-section-body {
+  padding: 0 13px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
+  padding-top: 10px;
+}
+
+.omnis-ir-section-para {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.56;
+  color: var(--text-secondary);
+}
+
+.omnis-ir-items-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.omnis-ir-item-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.omnis-ir-item-indicator {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  margin-top: 6px;
+  flex-shrink: 0;
+  background: var(--cyan);
+}
+
+.omnis-ir-item-indicator.is-risk { background: #f59e0b; }
+.omnis-ir-item-indicator.is-action { background: var(--gold); }
+.omnis-ir-item-indicator.is-verified { background: #22c55e; }
+
+.omnis-ir-item-content {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.omnis-ir-item-label {
+  font-size: 12.6px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.omnis-ir-item-text {
+  font-size: 12.6px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.omnis-ir-item-tag {
+  font-size: 10px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(216, 184, 99, 0.24);
+  color: var(--gold-bright);
+  background: rgba(216, 184, 99, 0.08);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* Code Panel */
+.omnis-ir-code-card {
+  border-radius: 10px;
+  border: 1px solid rgba(56, 232, 255, 0.18);
+  background: rgba(4, 6, 10, 0.82);
+  overflow: hidden;
+}
+
+.omnis-ir-code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  font-size: 10.5px;
+  color: var(--cyan);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.omnis-ir-code-pre {
+  margin: 0;
+  padding: 10px 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-primary);
+  overflow-x: auto;
+}
+
+/* Related Knowledge Footer */
+.omnis-ir-related {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.omnis-ir-related-label {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--text-muted);
+}
+
+.omnis-ir-related-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.omnis-ir-rel-chip {
+  font-size: 11px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(11, 15, 20, 0.6);
+  color: var(--text-secondary);
+  text-decoration: none;
+  transition: border-color 150ms ease, color 150ms ease;
+}
+
+.omnis-ir-rel-chip:hover {
+  border-color: rgba(216, 184, 99, 0.42);
+  color: var(--gold-bright);
+}
+
+.omnis-ir-rel-chip.is-project { border-color: rgba(216, 184, 99, 0.25); color: var(--gold-bright); }
+.omnis-ir-rel-chip.is-memory { border-color: rgba(56, 232, 255, 0.24); color: var(--cyan); }
+.omnis-ir-rel-chip.is-workflow { border-color: rgba(34, 197, 94, 0.25); color: #4ade80; }
+
+/* Suggested Actions Bar */
+.omnis-ir-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.omnis-ir-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(216, 184, 99, 0.28);
+  background: rgba(216, 184, 99, 0.08);
+  color: var(--gold-bright);
+  font-size: 11.5px;
+  font-weight: 520;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 150ms ease, border-color 150ms ease, transform 150ms ease;
+}
+
+.omnis-ir-action-btn:hover {
+  background: rgba(216, 184, 99, 0.16);
+  border-color: rgba(236, 210, 137, 0.56);
+  transform: translateY(-1px);
+}
+
+/* Alabaster Light Theme Harmony */
+html[data-theme="alabaster"] .omnis-ir-summary-card {
+  background: linear-gradient(135deg, rgba(180, 138, 42, 0.1), rgba(255, 253, 248, 0.88) 70%);
+  border-color: rgba(156, 117, 30, 0.28);
+}
+
+html[data-theme="alabaster"] .omnis-ir-insight-chip,
+html[data-theme="alabaster"] .omnis-ir-section-card {
+  background: rgba(255, 253, 248, 0.84);
+  border-color: rgba(15, 23, 36, 0.11);
+}
+
+html[data-theme="alabaster"] .omnis-ir-item-row {
+  background: rgba(15, 23, 36, 0.025);
+  border-color: rgba(15, 23, 36, 0.07);
+}
+
+html[data-theme="alabaster"] .omnis-ir-conf-pill,
+html[data-theme="alabaster"] .omnis-ir-model-pill,
+html[data-theme="alabaster"] .omnis-ir-rel-chip {
+  background: rgba(255, 253, 248, 0.9);
+  border-color: rgba(15, 23, 36, 0.12);
+}
+
+html[data-theme="alabaster"] .omnis-ir-code-card,
+html[data-theme="alabaster"] .omnis-ir-raw-pre {
+  background: rgba(15, 23, 36, 0.05);
+  border-color: rgba(15, 23, 36, 0.12);
+}
