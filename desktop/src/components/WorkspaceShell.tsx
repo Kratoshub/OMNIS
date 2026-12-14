@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { AnimatePresence, LayoutGroup, motion } from "framer-motion";
 import { api, health } from "../api/client";
@@ -194,6 +194,28 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
       );
     }
   };
+
+  const [nowClock, setNowClock] = useState<Date>(() => new Date());
+
+  useEffect(() => {
+    const t = window.setInterval(() => setNowClock(new Date()), 10_000);
+    return () => window.clearInterval(t);
+  }, []);
+
+  const topbarClockTime = useMemo(() => {
+    const h = nowClock.getHours() % 12 || 12;
+    const m = String(nowClock.getMinutes()).padStart(2, "0");
+    return `${h}:${m}`;
+  }, [nowClock]);
+  const topbarClockAmPm = nowClock.getHours() >= 12 ? "PM" : "AM";
+  const topbarClockDate = useMemo(
+    () =>
+      nowClock
+        .toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })
+        .replace(",", " ·")
+        .toUpperCase(),
+    [nowClock],
+  );
 
   // Trigger signature Gold-Cyan horizon sweep on route change
   useEffect(() => {
@@ -476,6 +498,27 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
             >
               <kbd>Ctrl K</kbd> Command
             </button>
+            <AnimatePresence>
+              {!isHome && (
+                <motion.div
+                  key="topbar-ambient-clock"
+                  layoutId="omnis-ambient-clock"
+                  layout="position"
+                  className="omnis-topbar-clock"
+                  data-testid="topbar-ambient-clock"
+                  aria-label="Current local time"
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 6 }}
+                  transition={{ duration: 0.44, ease: spatialEase }}
+                >
+                  <span className="omnis-topbar-sep">·</span>
+                  <span className="omnis-topbar-clock-time">{topbarClockTime}</span>
+                  <span className="omnis-topbar-clock-ampm">{topbarClockAmPm}</span>
+                  <span className="omnis-topbar-clock-date">{topbarClockDate}</span>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
 
           <div className="omnis-topbar-center">

@@ -192,3 +192,40 @@ def test_guided_phases_project_workflow_sync_and_key_security(tmp_path: Path, mo
     assert st_lim["quota_reset_in_seconds"] is not None
     assert 1700 <= st_lim["quota_reset_in_seconds"] <= 1805
     assert st_lim["usage_limits"]["omnis_requests_rate_limited"] >= 1
+
+    # 8. Zero configured upstream providers + only virtual auto/* aliases -> awaiting_provider & not inference ready
+    eng2 = OmniRouteEngine(tmp_path / "omniroute_zero_prov.json")
+    eng2.set_mode("online")
+    monkeypatch.setattr(
+        eng2,
+        "probe_omniroute",
+        lambda timeout=1.4, force=False: {
+            "reachable": True,
+            "auth_required": False,
+            "models": ["auto/gemini", "auto/qwen", "dva/claude-fable-5-1-max"],
+            "endpoint": "http://127.0.0.1:20128/v1",
+        },
+    )
+    eng2._cli_telemetry_cache = (
+        9999999999.0,
+        {
+            "configured_providers_count": 0,
+            "configured_providers": [],
+            "gateway_requests_total": 0,
+            "gateway_tokens_in": 0,
+            "gateway_tokens_out": 0,
+            "provider_usage": [],
+        },
+    )
+    st_zero = eng2.status()
+    assert st_zero["connection_phase"] == "awaiting_provider"
+    assert st_zero["provider_ready"] is False
+    assert eng2.is_inference_ready() is False
+
+    # 9. Ponytail compress_and_record persists real saved token counts
+    comp = eng2.compress_and_record(
+        "=====================================\nID: abc-123\nLine A\nLine A\nLine A\nContact test@example.com\n",
+        redact_pii=True,
+    )
+    assert comp["saved_tokens_est"] > 0
+    assert eng2.status()["ponytail_stats"]["total_tokens_saved"] >= comp["saved_tokens_est"]

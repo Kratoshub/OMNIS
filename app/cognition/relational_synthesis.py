@@ -77,6 +77,175 @@ def _builtin_relational_blueprint(objective: str) -> dict[str, Any]:
     """Return a rich, domain-authentic multi-entity relational schema for common domains."""
     low = objective.lower()
 
+    if any(k in low for k in ("portfolio", "personal website", "personal site", "resume", "cv site", "developer showcase")):
+        return {
+            "domain": "Personal Developer Portfolio",
+            "entities": [
+                {
+                    "name": "SkillCategory",
+                    "table": "skill_categories",
+                    "view_mode": "cards",
+                    "fields": [
+                        {"name": "name", "type": "str", "required": True, "index": True},
+                        {"name": "skills_list", "type": "text", "required": True, "default": "Python, TypeScript, React"},
+                        {"name": "proficiency", "type": "int", "required": True, "default": 90, "min": 1},
+                    ],
+                    "foreign_keys": [],
+                    "seed": [
+                        {"name": "AI & Systems Engineering", "skills_list": "Python, FastAPI, SQLAlchemy, Local LLMs, Multi-Agent Systems", "proficiency": 95},
+                        {"name": "Frontend & Product Craft", "skills_list": "React, TypeScript, Electron, Framer Motion, Design Systems", "proficiency": 92},
+                        {"name": "Data & Analytics", "skills_list": "SQL, Pandas, DuckDB, Data Pipelines, Distributed Systems", "proficiency": 88},
+                    ],
+                },
+                {
+                    "name": "Project",
+                    "table": "projects",
+                    "view_mode": "cards",
+                    "fields": [
+                        {"name": "title", "type": "str", "required": True, "index": True},
+                        {"name": "tagline", "type": "str", "required": True, "default": "Production-grade software system"},
+                        {"name": "tech_stack", "type": "str", "required": True, "default": "TypeScript · Python · FastAPI"},
+                        {"name": "status", "type": "str", "required": True, "default": "Featured"},
+                        {"name": "summary", "type": "text", "required": False, "default": ""},
+                    ],
+                    "foreign_keys": [
+                        {"column": "category_id", "references": "skill_categories", "on_delete": "CASCADE", "required": True},
+                    ],
+                    "seed": [
+                        {"title": "OMNIS Personal Intelligence OS", "tagline": "Local-first AI operating environment with Project Brain & Autonomous Studio", "tech_stack": "Electron · React · FastAPI · SQLite · Ollama", "status": "Featured", "summary": "Architected an end-to-end local-first AI desktop OS with partitioned cognition, living visualizations, and autonomous full-stack synthesis.", "category_id": 1},
+                        {"title": "Real-Time Big Data Stream Explorer", "tagline": "Interactive telemetry ingestion and anomaly visualization workbench", "tech_stack": "Python · DuckDB · TypeScript · Chart.js", "status": "Featured", "summary": "Built sub-second analytical profiling and interactive multi-metric dashboards for high-volume operational datasets.", "category_id": 3},
+                        {"title": "Adaptive Design System Kit", "tagline": "High-craft dark/light token architecture with spatial motion", "tech_stack": "TypeScript · CSS Tokens · Framer Motion", "status": "Shipped", "summary": "Crafted an accessible glassmorphism component library with automated contrast and layout verification.", "category_id": 2},
+                    ],
+                },
+                {
+                    "name": "Experience",
+                    "table": "experiences",
+                    "view_mode": "timeline",
+                    "fields": [
+                        {"name": "role", "type": "str", "required": True, "index": True},
+                        {"name": "organization", "type": "str", "required": True, "default": "Independent Engineering"},
+                        {"name": "period", "type": "str", "required": True, "default": "2024 – Present"},
+                        {"name": "highlights", "type": "text", "required": True, "default": ""},
+                    ],
+                    "foreign_keys": [],
+                    "seed": [
+                        {"role": "Founder & Solo Systems Architect", "organization": "OMNIS Labs", "period": "2025 – Present", "highlights": "Designed and shipped a full local-first AI desktop environment with multi-provider routing, approval governance, and repository intelligence."},
+                        {"role": "B.Tech Big Data Analytics Engineer", "organization": "Engineering Program", "period": "2023 – Present", "highlights": "Focused on distributed data systems, applied machine learning, and production full-stack software engineering."},
+                    ],
+                },
+                {
+                    "name": "ContactMessage",
+                    "table": "contact_messages",
+                    "view_mode": "table",
+                    "fields": [
+                        {"name": "sender_name", "type": "str", "required": True, "index": True},
+                        {"name": "sender_email", "type": "str", "required": True, "default": "hello@example.com"},
+                        {"name": "subject", "type": "str", "required": True, "default": "Project Collaboration"},
+                        {"name": "message", "type": "text", "required": True, "default": ""},
+                        {"name": "status", "type": "str", "required": True, "default": "New"},
+                    ],
+                    "foreign_keys": [],
+                    "seed": [
+                        {"sender_name": "Elena Rostova", "sender_email": "elena@venturelabs.io", "subject": "Technical Advisor Inquiry", "message": "Impressed by your local-first AI architecture—would love to connect next week.", "status": "New"},
+                    ],
+                },
+            ],
+        }
+
+    if any(k in low for k in ("hospital", "clinic", "patient", "doctor", "medflow", "medical", "pharmacy", "healthcare", "medication", "prescription")):
+        return {
+            "domain": "Healthcare & Clinical Operations",
+            "entities": [
+                {
+                    "name": "Department",
+                    "table": "departments",
+                    "view_mode": "cards",
+                    "fields": [
+                        {"name": "name", "type": "str", "required": True, "index": True},
+                        {"name": "head_clinician", "type": "str", "required": True, "default": "Dr. Ananya Rao"},
+                        {"name": "bed_capacity", "type": "int", "required": True, "default": 24, "min": 1},
+                        {"name": "status", "type": "str", "required": True, "default": "Operational"},
+                    ],
+                    "foreign_keys": [],
+                    "seed": [
+                        {"name": "Clinical Pharmacy & Dispensing", "head_clinician": "Dr. Meera Nair", "bed_capacity": 18, "status": "Operational"},
+                        {"name": "Cardiology & Acute Care", "head_clinician": "Dr. Arjun Verma", "bed_capacity": 32, "status": "Operational"},
+                    ],
+                },
+                {
+                    "name": "Patient",
+                    "table": "patients",
+                    "view_mode": "table",
+                    "fields": [
+                        {"name": "full_name", "type": "str", "required": True, "index": True},
+                        {"name": "age", "type": "int", "required": True, "default": 42, "min": 0},
+                        {"name": "care_status", "type": "str", "required": True, "default": "Active"},
+                        {"name": "notes", "type": "text", "required": False, "default": ""},
+                    ],
+                    "foreign_keys": [
+                        {"column": "department_id", "references": "departments", "on_delete": "CASCADE", "required": True},
+                    ],
+                    "seed": [
+                        {"full_name": "Rohan Kulkarni", "age": 54, "care_status": "Monitoring", "notes": "Routine hypertension follow-up.", "department_id": 2},
+                        {"full_name": "Priya Deshmukh", "age": 31, "care_status": "Active", "notes": "Outpatient pharmacy refill scheduled.", "department_id": 1},
+                    ],
+                },
+                {
+                    "name": "Medication",
+                    "table": "medications",
+                    "view_mode": "cards",
+                    "fields": [
+                        {"name": "name", "type": "str", "required": True, "index": True},
+                        {"name": "dosage", "type": "str", "required": True, "default": "500mg"},
+                        {"name": "stock_units", "type": "int", "required": True, "default": 240, "min": 0},
+                        {"name": "status", "type": "str", "required": True, "default": "In Stock"},
+                    ],
+                    "foreign_keys": [
+                        {"column": "department_id", "references": "departments", "on_delete": "CASCADE", "required": True},
+                    ],
+                    "seed": [
+                        {"name": "Amoxicillin Trihydrate", "dosage": "500mg Capsule", "stock_units": 420, "status": "In Stock", "department_id": 1},
+                        {"name": "Atorvastatin Calcium", "dosage": "20mg Tablet", "stock_units": 85, "status": "Low Stock", "department_id": 2},
+                    ],
+                },
+                {
+                    "name": "Prescription",
+                    "table": "prescriptions",
+                    "view_mode": "kanban",
+                    "fields": [
+                        {"name": "medication_name", "type": "str", "required": True, "index": True},
+                        {"name": "prescriber", "type": "str", "required": True, "default": "Dr. Arjun Verma"},
+                        {"name": "status", "type": "str", "required": True, "default": "Pending Verification"},
+                        {"name": "instructions", "type": "text", "required": False, "default": ""},
+                    ],
+                    "foreign_keys": [
+                        {"column": "patient_id", "references": "patients", "on_delete": "CASCADE", "required": True},
+                    ],
+                    "seed": [
+                        {"medication_name": "Atorvastatin 20mg", "prescriber": "Dr. Arjun Verma", "status": "Dispensed", "instructions": "Once daily after dinner.", "patient_id": 1},
+                        {"medication_name": "Amoxicillin 500mg", "prescriber": "Dr. Meera Nair", "status": "Pending Verification", "instructions": "Twice daily for 5 days.", "patient_id": 2},
+                    ],
+                },
+                {
+                    "name": "Appointment",
+                    "table": "appointments",
+                    "view_mode": "timeline",
+                    "fields": [
+                        {"name": "title", "type": "str", "required": True, "index": True},
+                        {"name": "scheduled_slot", "type": "str", "required": True, "default": "Tomorrow · 10:30 AM"},
+                        {"name": "status", "type": "str", "required": True, "default": "Confirmed"},
+                    ],
+                    "foreign_keys": [
+                        {"column": "patient_id", "references": "patients", "on_delete": "CASCADE", "required": True},
+                    ],
+                    "seed": [
+                        {"title": "Cardiology ECG & Blood Panel", "scheduled_slot": "Dec 16 · 10:00 AM", "status": "Confirmed", "patient_id": 1},
+                        {"title": "Clinical Pharmacist Consultation", "scheduled_slot": "Dec 16 · 02:30 PM", "status": "Scheduled", "patient_id": 2},
+                    ],
+                },
+            ],
+        }
+
     if any(k in low for k in ("rpg", "dungeon", "campaign", "quest", "faction", "lore", "guild", "tabletop", "d&d")):
         return {
             "domain": "Tabletop RPG Campaign Studio",
@@ -850,13 +1019,13 @@ def discover_relational_schema(
         prompt = (
             f'You are a Principal Database Architect designing a relational SQLite + SQLAlchemy 2.0 schema for "{project_name}".\n'
             f'PROJECT BRIEF:\n"""\n{objective[:2800]}\n"""\n\n'
-            "CRITICAL REQUIREMENT:\n"
-            "- If the brief explicitly lists modules or entities (e.g., Product Ideas, Research Documents, Feature Requests, "
-            "Product Roadmaps, Sprints, Tasks, Team Members, User Feedback, Releases), create a REAL relational table for EVERY "
-            "single one of them (up to 9 entities) with realistic fields, foreign keys, and 2-3 domain-authentic seed rows each!\n"
-            "- For each entity, also set `view_mode` to the best UI pattern requested by the brief: "
-            '`"timeline"` (for roadmaps/schedules/milestones), `"kanban"` (for tasks/sprints/pipelines/assignments), '
-            '`"cards"` (for ideas/products/releases/feedback/courses/documents/team), or `"table"` (for orders/ledgers/logs).\n'
+            "CRITICAL DOMAIN-PURITY REQUIREMENTS:\n"
+            "- Design ONLY entities that directly belong to THIS specific project brief and industry (typically 3 to 6 focused entities, or up to 9 ONLY when the brief explicitly names that many distinct modules).\n"
+            "- NEVER invent unrelated generic SaaS/project-management tables (e.g., product_ideas, research_documents, feature_requests, product_roadmaps, sprints) unless the brief explicitly asks for a product-management platform!\n"
+            "- Every entity, field, and seed row must match the exact domain of the brief (e.g., for a portfolio: projects, skill_categories, experiences, contact_messages; for healthcare: departments, patients, medications, prescriptions, appointments).\n"
+            "- For each entity, also set `view_mode` to the best UI pattern for that entity: "
+            '`"timeline"` (for experiences/schedules/appointments/milestones), `"kanban"` (for workflows/prescriptions/orders/pipelines), '
+            '`"cards"` (for showcase projects/skills/catalog items/profiles), or `"table"` (for ledgers/messages/patients/logs).\n'
             "Return ONLY valid JSON matching this exact structure:\n"
             "{\n"
             '  "domain": "Short domain name",\n'
@@ -888,7 +1057,13 @@ def discover_relational_schema(
             parsed = json.loads(_strip_fences(raw))
             validated = _validate_and_normalize_schema(parsed) if isinstance(parsed, dict) else None
             if validated is not None:
-                schema = validated
+                # Hard anti-contamination guard: reject hallucinated generic SaaS PM tables when brief is for another domain
+                obj_low = objective.lower()
+                pm_requested = any(k in obj_low for k in ("product idea", "feature request", "product roadmap", "sprint", "forgemind", "agile"))
+                pm_tables = {"product_ideas", "research_documents", "feature_requests", "product_roadmaps", "sprints"}
+                gen_tables = {e["table"] for e in validated.get("entities") or []}
+                if pm_requested or len(gen_tables & pm_tables) < 2:
+                    schema = validated
         except Exception:  # noqa: BLE001, S110
             pass
 

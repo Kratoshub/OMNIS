@@ -648,6 +648,46 @@ html,
   opacity: 0.3;
 }
 
+.omnis-topbar-clock {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding-left: 2px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.omnis-topbar-clock-time {
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+  text-shadow: 0 0 12px rgba(216, 184, 99, 0.16);
+}
+
+.omnis-topbar-clock-ampm {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--gold-bright);
+  opacity: 0.92;
+}
+
+.omnis-topbar-clock-date {
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  color: var(--text-muted);
+  margin-left: 3px;
+}
+
+@media (max-width: 1120px) {
+  .omnis-topbar-clock-date {
+    display: none;
+  }
+}
+
 .omnis-topbar-action-btn {
   display: inline-flex;
   align-items: center;

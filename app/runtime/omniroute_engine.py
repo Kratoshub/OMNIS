@@ -158,6 +158,8 @@ def ponytail_compress_and_redact(text: str, *, redact_pii: bool = True, max_char
             continue
         if set(s) <= {"=", "-", "_", "*", "#"} and len(s) >= 4:
             continue
+        # Strip redundant filler markdown decoration without altering code/JSON semantics
+        s = re.sub(r"\s{2,}", " ", s)
         norm = s.lower()
         if norm in seen_lines:
             continue
@@ -521,7 +523,15 @@ class OmniRouteEngine:
             self._last_probe_cache = (now, result)
         return result
 
-    def _compute_connection_phase(self, probe: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    @staticmethod
+    def _only_virtual_aliases(models: list[str]) -> bool:
+        return bool(models) and all(m.lower().startswith(("auto/", "dva/")) for m in models)
+
+    def _compute_connection_phase(
+        self,
+        probe: dict[str, Any],
+        cli_telemetry: dict[str, Any] | None = None,
+    ) -> tuple[str, dict[str, Any]]:
         """Determine exact live phase + actionable user guidance."""
         with self._lock:
             setup_active = bool(self._setup_progress.get("active"))
@@ -563,16 +573,20 @@ class OmniRouteEngine:
                     f"Open OmniRoute Dashboard ({dashboard_url}) → API Keys, copy a valid key, and click 'Connect & Verify' below.",
                 ],
             }
-        if not probe["models"]:
+        prov_count = cli_telemetry.get("configured_providers_count") if isinstance(cli_telemetry, dict) else None
+        if not probe["models"] or (prov_count == 0 and self._only_virtual_aliases(list(probe.get("models") or []))):
             return "awaiting_provider", {
-                "title": "Connect a Free-Tier Provider in OmniRoute",
-                "summary": "OmniRoute Gateway is LIVE and authenticated on :20128, with 0 provider models linked yet. OMNIS is auto-listening and will sync the moment you sign in.",
+                "title": "API Key Valid — Connect 1 Free Provider in OmniRoute",
+                "summary": (
+                    "Your local OmniRoute API key is authenticated on :20128 (do NOT delete it!), "
+                    "but 0 upstream AI providers are connected inside OmniRoute yet. Local Ollama is safely handling builds until you link a provider."
+                ),
                 "next_action": "connect_provider",
                 "dashboard_url": dashboard_url,
                 "steps": [
-                    "Click 'Connect Google Gemini' or 'Open OmniRoute Dashboard' below.",
-                    "Sign in with your free-tier account inside OmniRoute (Gemini, GitHub Copilot, Codex, Claude Code, etc.).",
-                    "Return here — OMNIS automatically detects your live models every 2.5s and syncs Core, Projects & Workflow Studio!",
+                    "Keep your current OmniRoute API key — it is already working and encrypted in OMNIS.",
+                    "Click 'Connect Google Gemini', 'Connect GitHub Copilot', or 'Open OmniRoute Dashboard' → Providers and sign in with your free-tier account.",
+                    "Return here — OMNIS auto-detects connected providers every 3s and immediately routes Chat & Workflow Studio through frontier models!",
                 ],
             }
         return "connected", {
@@ -587,12 +601,39 @@ class OmniRouteEngine:
         }
 
     def is_inference_ready(self) -> bool:
-        """True only when Online mode is active, gateway is live with >= 1 model, and quota is not exhausted."""
+        """True only when Online mode is active, gateway is live with >= 1 configured provider/model, and quota is healthy."""
         with self._lock:
             if self._mode != "online" or self._quota_exhausted:
                 return False
+            cached_cli = self._cli_telemetry_cache[1] if self._cli_telemetry_cache is not None else None
         probe = self.probe_omniroute(timeout=0.8)
-        return bool(probe["reachable"] and not probe["auth_required"] and probe["models"])
+        if not (probe["reachable"] and not probe["auth_required"] and probe["models"]):
+            return False
+        if (
+            cached_cli is not None
+            and cached_cli.get("configured_providers_count") == 0
+            and self._only_virtual_aliases(list(probe.get("models") or []))
+        ):
+            return False
+        return True
+
+    def compress_and_record(
+        self,
+        text: str,
+        *,
+        redact_pii: bool = True,
+        max_chars: int = 14000,
+    ) -> dict[str, Any]:
+        """Run Ponytail compression + PII redaction and persist real token/PII savings cleanly."""
+        res = ponytail_compress_and_redact(text, redact_pii=redact_pii, max_chars=max_chars)
+        saved = int(res.get("saved_tokens_est") or 0)
+        pii = int(res.get("pii_redacted_count") or 0)
+        if saved > 0 or pii > 0:
+            with self._lock:
+                self._total_tokens_saved += saved
+                self._total_pii_redacted += pii
+                self._save_state()
+        return res
 
     def _default_cli_telemetry(self) -> dict[str, Any]:
         return {
@@ -613,13 +654,14 @@ class OmniRouteEngine:
                 return
 
             def _extract_json(raw: str) -> Any:
-                idx_obj = raw.find("{")
-                idx_arr = raw.find("[")
+                clean_raw = _ANSI_ESCAPE_RE.sub("", raw or "")
+                idx_obj = clean_raw.find("{")
+                idx_arr = clean_raw.find("[")
                 starts = [i for i in (idx_obj, idx_arr) if i != -1]
                 if not starts:
                     return None
                 try:
-                    return json.loads(raw[min(starts):])
+                    return json.loads(clean_raw[min(starts):])
                 except Exception:  # noqa: BLE001
                     return None
 
@@ -627,7 +669,8 @@ class OmniRouteEngine:
             try:
                 p_res = subprocess.run(
                     [bin_path, "--quiet", "--output", "json", "providers", "status"],
-                    capture_output=True, text=True, timeout=6.0, check=False, creationflags=cflags,
+                    capture_output=True, text=True, encoding="utf-8", errors="replace",
+                    timeout=8.0, check=False, creationflags=cflags,
                 )
                 parsed_p = _extract_json(p_res.stdout or "")
                 if isinstance(parsed_p, dict):
@@ -649,7 +692,8 @@ class OmniRouteEngine:
             try:
                 u_res = subprocess.run(
                     [bin_path, "--quiet", "--output", "json", "usage", "analytics"],
-                    capture_output=True, text=True, timeout=6.0, check=False, creationflags=cflags,
+                    capture_output=True, text=True, encoding="utf-8", errors="replace",
+                    timeout=8.0, check=False, creationflags=cflags,
                 )
                 parsed_u = _extract_json(u_res.stdout or "")
                 if isinstance(parsed_u, list):
@@ -686,6 +730,9 @@ class OmniRouteEngine:
 
     def _probe_cli_usage_and_providers(self, *, force: bool = False) -> dict[str, Any]:
         """Return cached OmniRoute usage/provider stats immediately (< 1ms) and refresh asynchronously."""
+        # Only query the global local OmniRoute CLI when targeting the default local OmniRoute port (:20128)
+        if self._gateway_port() != 20128:
+            return self._default_cli_telemetry()
         now = time.monotonic()
         should_spawn = False
         cached_val: dict[str, Any] = self._default_cli_telemetry()
@@ -853,7 +900,7 @@ class OmniRouteEngine:
                 except ValueError:
                     pass
 
-            phase, guidance = self._compute_connection_phase(probe)
+            phase, guidance = self._compute_connection_phase(probe, cli_telemetry)
             quota_reset_in_seconds: int | None = None
             if self._quota_exhausted and self._quota_reset_at:
                 try:
@@ -880,7 +927,7 @@ class OmniRouteEngine:
                 "npm_available": npm_available,
                 "managed_process_running": bool(self._proc and self._proc.poll() is None),
                 "connection_phase": phase,
-                "provider_ready": bool(probe["reachable"] and not probe["auth_required"] and probe["models"]),
+                "provider_ready": bool(phase == "connected"),
                 "discovered_models": probe["models"],
                 "active_gateway_model": active_gateway_model,
                 "guidance": guidance,

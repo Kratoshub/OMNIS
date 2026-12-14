@@ -95,19 +95,35 @@ export default function App() {
           if (
             evType === "system.notification.os_alert"
             || evType === "google.meeting_soon"
+            || evType === "workflow.awaiting_approval"
             || (evType === "approval.changed" && Boolean(payload.added))
           ) {
             const title = String(
               payload.title
-              ?? (evType === "approval.changed" ? "Approval Queued in OMNIS" : "OMNIS Alert"),
+              ?? (evType === "workflow.awaiting_approval"
+                ? `Workflow Approval Needed: ${String(payload.project_name ?? "Workflow Studio")}`
+                : evType === "approval.changed"
+                  ? "Approval Queued in OMNIS"
+                  : "OMNIS Alert"),
             );
             const body = String(
               payload.body
-              ?? (evType === "approval.changed" ? "Review and approve in Activity → Approvals." : ""),
+              ?? payload.blocker_reason
+              ?? (evType === "workflow.awaiting_approval"
+                ? "Workflow paused at an approval gate. Click to review or resume."
+                : evType === "approval.changed"
+                  ? "Review and approve in Activity → Approvals."
+                  : ""),
             );
             const route = String(
               payload.route
-              ?? (evType === "approval.changed" ? "/activity" : evType === "google.meeting_soon" ? "/google" : "/activity"),
+              ?? (evType === "workflow.awaiting_approval"
+                ? "/workflows"
+                : evType === "approval.changed"
+                  ? "/activity"
+                  : evType === "google.meeting_soon"
+                    ? "/google"
+                    : "/activity"),
             );
             window.dispatchEvent(new CustomEvent("omnis:live-alert-toast", { detail: { title, body, route } }));
             // Fallback native browser Notification when running outside Electron

@@ -72,12 +72,17 @@ def classify_event_for_os_alert(
         }
 
     elif ev in {"workflow.completed", "workflow.failed", "workflow.awaiting_approval"} or (
-        ev == "workflow.updated" and str(data.get("state") or "").upper() in {"COMPLETED", "FAILED", "AWAITING_APPROVAL"}
+        ev == "workflow.updated"
+        and str(
+            (data.get("workflow") if isinstance(data.get("workflow"), dict) else data).get("state") or ""
+        ).upper()
+        in {"COMPLETED", "FAILED", "AWAITING_APPROVAL"}
     ):
         if not prefs.get("alert_workflows", True):
             return None
-        state = str(data.get("state") or ev.split(".")[-1]).upper()
-        proj = str(data.get("project_name") or data.get("objective") or "Workflow Studio")
+        wf_obj = data.get("workflow") if isinstance(data.get("workflow"), dict) else data
+        state = str(wf_obj.get("state") or ev.split(".")[-1]).upper()
+        proj = str(wf_obj.get("project_name") or wf_obj.get("objective") or "Workflow Studio")
         if state == "COMPLETED":
             alert = {
                 "category": "workflow",
@@ -90,15 +95,15 @@ def classify_event_for_os_alert(
             alert = {
                 "category": "workflow",
                 "title": f"Workflow Needs Attention: {proj[:52]}",
-                "body": str(data.get("error") or "A stage failed verification. Inspect details in Workflow Studio.")[:160],
+                "body": str(wf_obj.get("blocker_reason") or wf_obj.get("error") or "A stage failed verification. Inspect details in Workflow Studio.")[:160],
                 "route": "/workflows",
                 "severity": "error",
             }
         else:
             alert = {
                 "category": "workflow",
-                "title": f"Workflow Gate Ready: {proj[:52]}",
-                "body": "Autonomous workflow paused at an approval gate.",
+                "title": f"Workflow Approval Needed: {proj[:52]}",
+                "body": str(wf_obj.get("blocker_reason") or "Autonomous workflow paused at an approval gate. Click to review.")[:160],
                 "route": "/workflows",
                 "severity": "warning",
             }

@@ -78,6 +78,9 @@ describe("OMNIS v2 Obsidian Glass OS", () => {
     expect(screen.getByPlaceholderText(/What would you like to build today/i)).toBeInTheDocument();
     expect(screen.getByText(/Continue Project/i)).toBeInTheDocument();
     expect(screen.getByText(/Workflow Studio/i)).toBeInTheDocument();
+    // On Home, time sits in the frameless top-left ambient HUD (not in topbar)
+    expect(screen.getByTestId("home-ambient-clock-calendar")).toBeInTheDocument();
+    expect(screen.queryByTestId("topbar-ambient-clock")).not.toBeInTheDocument();
 
     // Typing in universal composer pulses all Living Cores (hero, dock, composer mini)
     fireEvent.change(screen.getByLabelText("Universal command to OMNIS"), {
@@ -131,6 +134,8 @@ describe("OMNIS v2 Obsidian Glass OS", () => {
         </MemoryRouter>,
       );
       expect(screen.getByText(matcher)).toBeInTheDocument();
+      // On all non-Home pages, the morphing clock sits cleanly in the topbar slot
+      expect(screen.getByTestId("topbar-ambient-clock")).toBeInTheDocument();
       unmount();
     }
   });

@@ -479,10 +479,16 @@ export function HomePage() {
             exit={{ opacity: 0, y: -6 }}
             transition={{ duration: 0.38, ease: spatialEase }}
           >
-            <div className="omnis-ambient-time-row" aria-label="Current local time">
+            <motion.div
+              layoutId="omnis-ambient-clock"
+              layout="position"
+              className="omnis-ambient-time-row"
+              aria-label="Current local time"
+              transition={{ duration: 0.44, ease: spatialEase }}
+            >
               <span className="omnis-ambient-time">{clockTimeText}</span>
               <span className="omnis-ambient-ampm">{clockAmPm}</span>
-            </div>
+            </motion.div>
             <div className="omnis-ambient-date">{clockDateText}</div>
             <button
               type="button"

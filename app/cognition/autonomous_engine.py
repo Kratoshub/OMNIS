@@ -1139,6 +1139,16 @@ class AutonomousExecutionEngine:
                     related_label="Review approval",
                     related_id=plan.id,
                 )
+            self._publish(
+                "workflow.awaiting_approval",
+                {
+                    "user_id": user_id,
+                    "workflow_id": wf["id"],
+                    "project_name": wf.get("project_name") or wf["objective"],
+                    "state": "AWAITING_APPROVAL",
+                    "blocker_reason": wf["blocker_reason"],
+                },
+            )
             return self._save_and_broadcast(wf)
 
         blueprint: dict[str, Any] | None = None
@@ -1220,6 +1230,7 @@ class AutonomousExecutionEngine:
                 gw_model = self._omniroute_engine.select_gateway_model(preferred_role="coding")
                 if gw_model:
                     coder_model = f"omniroute/{gw_model}"
+            self._synthesis.last_actual_model = ""
             fs_files, _fs_arch = synthesize_fullstack_workspace(
                 proot,
                 wf["objective"],
@@ -1228,7 +1239,15 @@ class AutonomousExecutionEngine:
                 ollama_caller=self._synthesis._call_ollama,
                 on_progress=_on_fs_step,
             )
-            wf["active_model"] = coder_model
+            actual_model = self._synthesis.last_actual_model or coder_model
+            wf["active_model"] = actual_model
+            if actual_model != coder_model and (proot / "architecture.json").is_file():
+                try:
+                    arch_data = json.loads((proot / "architecture.json").read_text(encoding="utf-8"))
+                    arch_data["model_used"] = actual_model
+                    (proot / "architecture.json").write_text(json.dumps(arch_data, indent=2), encoding="utf-8")
+                except Exception:  # noqa: BLE001
+                    pass
             written_files = list(fs_files.keys())
             if self._plugins is not None:
                 self._plugins.invoke(
@@ -1528,6 +1547,16 @@ class AutonomousExecutionEngine:
                 )
                 self._push_proactive_status(
                     wf, "Waiting for your approval.", severity="critical", notify_hub=True,
+                )
+                self._publish(
+                    "workflow.awaiting_approval",
+                    {
+                        "user_id": user_id,
+                        "workflow_id": wf["id"],
+                        "project_name": wf.get("project_name") or wf["objective"],
+                        "state": "AWAITING_APPROVAL",
+                        "blocker_reason": wf["blocker_reason"],
+                    },
                 )
                 return self._save_and_broadcast(wf)
             self._complete_subtask(wf, 4, created_task_ids, created_milestones, user_id)

@@ -1174,6 +1174,398 @@ def _synthesize_bespoke_page_html(
     return _generate_page_html(plan, project_name, objective, page)
 
 
+def _is_portfolio_objective(objective: str) -> bool:
+    low = (objective or "").lower()
+    return bool(re.search(r"\b(portfolio|personal\s+website|personal\s+site|resume\s+site|developer\s+showcase)\b", low))
+
+
+def generate_portfolio_showcase_html(
+    schema: dict[str, Any],
+    project_name: str,
+    tagline: str,
+    objective: str,
+    palette: dict[str, Any],
+) -> str:
+    """Generate a real, editorial-grade personal portfolio website wired to live FastAPI + SQLite APIs."""
+    entities = schema.get("entities") or []
+    tables = {e["table"] for e in entities}
+    proj_table = next((t for t in ("projects", "portfolio_projects", "works") if t in tables), entities[0]["table"] if entities else "projects")
+    skill_table = next((t for t in ("skill_categories", "skills", "technologies") if t in tables), "")
+    exp_table = next((t for t in ("experiences", "timeline", "education") if t in tables), "")
+    msg_table = next((t for t in ("contact_messages", "messages", "inquiries") if t in tables), "")
+
+    # Derive clean display title (never raw prompt sentence)
+    display_name = project_name.strip() or "Developer Portfolio"
+    if display_name.lower() in {"portfolio", "my portfolio", "personal portfolio"}:
+        display_name = "Creative Engineer · Portfolio"
+    safe_title = display_name.replace("<", "&lt;").replace(">", "&gt;")
+    safe_tagline = (tagline or "Building intelligent systems, scalable software, and thoughtful user experiences.").replace("<", "&lt;").replace(">", "&gt;")
+
+    manage_links = "".join(
+        f'<a class="pf-cms-link" href="/pages/{p["slug"]}.html">{p["title"]}</a>'
+        for p in schema.get("pages", [])
+        if p.get("entity")
+    )
+
+    return f'''<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{safe_title}</title>
+  <link rel="stylesheet" href="/design-tokens.css" />
+  <link rel="stylesheet" href="/layout.css" />
+  <link rel="stylesheet" href="/components.css" />
+  <style>
+    :root {{
+      --pf-bg: #07090f;
+      --pf-surface: rgba(16, 21, 34, 0.78);
+      --pf-border: rgba(255, 255, 255, 0.09);
+      --pf-text: #f3f6fc;
+      --pf-muted: #9aa7bd;
+      --pf-accent: {palette.get("accent", "#38e8ff")};
+      --pf-gold: #e6c36a;
+    }}
+    [data-theme="light"] {{
+      --pf-bg: #f8f7f3;
+      --pf-surface: rgba(255, 255, 255, 0.92);
+      --pf-border: rgba(15, 23, 36, 0.1);
+      --pf-text: #0f172a;
+      --pf-muted: #475569;
+    }}
+    * {{ box-sizing: border-box; }}
+    html {{ scroll-behavior: smooth; }}
+    body {{
+      margin: 0;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif;
+      background:
+        radial-gradient(ellipse 75% 45% at 50% -10%, rgba(56, 232, 255, 0.14), transparent 65%),
+        radial-gradient(ellipse 55% 35% at 85% 20%, rgba(230, 195, 106, 0.10), transparent 60%),
+        var(--pf-bg);
+      color: var(--pf-text);
+      min-height: 100vh;
+      line-height: 1.6;
+    }}
+    .pf-nav {{
+      position: sticky; top: 0; z-index: 40;
+      backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+      background: rgba(7, 9, 15, 0.72);
+      border-bottom: 1px solid var(--pf-border);
+    }}
+    [data-theme="light"] .pf-nav {{ background: rgba(248, 247, 243, 0.85); }}
+    .pf-nav-inner {{
+      max-width: 1140px; margin: 0 auto; padding: 14px 24px;
+      display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+    }}
+    .pf-brand {{ display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: -0.02em; font-size: 16px; text-decoration: none; color: var(--pf-text); }}
+    .pf-brand-dot {{ width: 10px; height: 10px; border-radius: 50%; background: linear-gradient(135deg, var(--pf-gold), var(--pf-accent)); box-shadow: 0 0 12px var(--pf-accent); }}
+    .pf-links {{ display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }}
+    .pf-links a {{ color: var(--pf-muted); text-decoration: none; font-size: 13.5px; font-weight: 500; transition: color .18s; }}
+    .pf-links a:hover {{ color: var(--pf-text); }}
+    .pf-main {{ max-width: 1140px; margin: 0 auto; padding: 56px 24px 96px; display: grid; gap: 84px; }}
+    .portfolio-hero {{
+      display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(260px, 0.65fr); gap: 36px; align-items: center;
+      padding: 44px; border-radius: 24px; border: 1px solid var(--pf-border);
+      background: linear-gradient(145deg, var(--pf-surface), rgba(56, 232, 255, 0.03));
+      box-shadow: 0 28px 80px rgba(0, 0, 0, 0.28);
+    }}
+    @media (max-width: 820px) {{ .portfolio-hero {{ grid-template-columns: 1fr; padding: 28px; }} }}
+    .pf-eyebrow {{ font-size: 11.5px; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; color: var(--pf-gold); margin: 0 0 12px; }}
+    .portfolio-hero h1 {{ margin: 0 0 14px; font-size: clamp(32px, 4.6vw, 52px); line-height: 1.08; letter-spacing: -0.03em; }}
+    .pf-lead {{ margin: 0 0 26px; font-size: 16.5px; color: var(--pf-muted); max-width: 60ch; }}
+    .pf-cta-row {{ display: flex; gap: 12px; flex-wrap: wrap; }}
+    .pf-btn-primary {{
+      padding: 11px 20px; border-radius: 999px; border: none; cursor: pointer; font-weight: 600; font-size: 13.5px;
+      background: linear-gradient(135deg, var(--pf-gold), #d4a644); color: #0a0d14; text-decoration: none;
+      display: inline-flex; align-items: center; gap: 8px;
+    }}
+    .pf-btn-ghost {{
+      padding: 10px 18px; border-radius: 999px; border: 1px solid var(--pf-border); cursor: pointer;
+      background: transparent; color: var(--pf-text); font-weight: 500; font-size: 13.5px; text-decoration: none;
+      display: inline-flex; align-items: center; gap: 8px;
+    }}
+    .pf-stats-col {{ display: grid; gap: 12px; }}
+    .pf-stat-card {{ padding: 16px 18px; border-radius: 16px; border: 1px solid var(--pf-border); background: rgba(255, 255, 255, 0.025); }}
+    .pf-stat-num {{ font-size: 28px; font-weight: 700; letter-spacing: -0.02em; color: var(--pf-accent); display: block; }}
+    .pf-stat-lbl {{ font-size: 12px; color: var(--pf-muted); }}
+    .pf-sec-head {{ display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin-bottom: 24px; }}
+    .pf-sec-head h2 {{ margin: 0; font-size: 28px; letter-spacing: -0.02em; }}
+    .pf-controls {{ display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }}
+    .pf-input {{
+      padding: 9px 14px; border-radius: 10px; border: 1px solid var(--pf-border);
+      background: var(--pf-surface); color: var(--pf-text); font-size: 13.5px; min-width: 220px;
+    }}
+    .pf-grid {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 20px; }}
+    .pf-card {{
+      padding: 24px; border-radius: 18px; border: 1px solid var(--pf-border); background: var(--pf-surface);
+      display: grid; gap: 12px; transition: transform .2s, border-color .2s;
+    }}
+    .pf-card:hover {{ transform: translateY(-3px); border-color: rgba(56, 232, 255, 0.42); }}
+    .pf-tag {{
+      display: inline-flex; padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 600;
+      background: rgba(56, 232, 255, 0.12); color: var(--pf-accent); width: fit-content;
+    }}
+    .pf-bar-track {{ height: 6px; border-radius: 999px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }}
+    .pf-bar-fill {{ height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--pf-accent), var(--pf-gold)); }}
+    .pf-timeline {{ display: grid; gap: 16px; border-left: 2px solid var(--pf-border); padding-left: 24px; }}
+    .pf-tl-item {{ position: relative; padding: 20px 22px; border-radius: 16px; border: 1px solid var(--pf-border); background: var(--pf-surface); }}
+    .pf-tl-item::before {{
+      content: ""; position: absolute; left: -31px; top: 24px; width: 12px; height: 12px; border-radius: 50%;
+      background: var(--pf-gold); box-shadow: 0 0 12px rgba(230, 195, 106, 0.55);
+    }}
+    .pf-contact-box {{
+      padding: 36px; border-radius: 22px; border: 1px solid var(--pf-border); background: var(--pf-surface);
+      display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: 32px;
+    }}
+    @media (max-width: 820px) {{ .pf-contact-box {{ grid-template-columns: 1fr; }} }}
+    .pf-form {{ display: grid; gap: 14px; }}
+    .pf-form label {{ display: grid; gap: 6px; font-size: 12.5px; color: var(--pf-muted); }}
+    .pf-form input, .pf-form textarea {{
+      padding: 10px 14px; border-radius: 10px; border: 1px solid var(--pf-border);
+      background: rgba(0, 0, 0, 0.22); color: var(--pf-text); font: inherit;
+    }}
+    [data-theme="light"] .pf-form input, [data-theme="light"] .pf-form textarea {{ background: #ffffff; }}
+    .pf-footer {{
+      border-top: 1px solid var(--pf-border); padding: 28px 24px; max-width: 1140px; margin: 0 auto;
+      display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+      font-size: 12.5px; color: var(--pf-muted);
+    }}
+    .pf-cms-links {{ display: flex; gap: 12px; flex-wrap: wrap; }}
+    .pf-cms-link {{ color: var(--pf-muted); text-decoration: none; font-size: 12px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--pf-border); }}
+    .pf-cms-link:hover {{ color: var(--pf-text); border-color: var(--pf-accent); }}
+    .ds-toast {{
+      position: fixed; right: 20px; bottom: 20px; padding: 12px 18px; border-radius: 12px;
+      background: #101829; border: 1px solid var(--pf-accent); color: #fff; font-size: 13px;
+      display: none; z-index: 90; box-shadow: 0 12px 32px rgba(0,0,0,0.45);
+    }}
+  </style>
+</head>
+<body>
+  <nav class="pf-nav ds-topbar" aria-label="Portfolio navigation">
+    <div class="pf-nav-inner">
+      <a class="pf-brand" href="#top"><span class="pf-brand-dot"></span><span>{safe_title}</span></a>
+      <div class="pf-links">
+        <a href="#work">Selected Work</a>
+        <a href="#skills">Capabilities</a>
+        <a href="#experience">Experience</a>
+        <a href="#contact">Contact</a>
+        <button type="button" class="pf-btn-ghost ds-theme-toggle" id="theme-toggle" aria-label="Toggle color theme">Light / Dark</button>
+      </div>
+    </div>
+  </nav>
+
+  <main class="pf-main ds-content" id="top">
+    <section class="portfolio-hero ds-hero" aria-label="Introduction">
+      <div>
+        <p class="pf-eyebrow">AVAILABLE FOR HIGH-IMPACT ENGINEERING</p>
+        <h1>{safe_title}</h1>
+        <p class="pf-lead">{safe_tagline}</p>
+        <div class="pf-cta-row">
+          <a class="pf-btn-primary" href="#work">Explore Selected Work →</a>
+          <a class="pf-btn-ghost" href="#contact">Start a Conversation</a>
+        </div>
+      </div>
+      <div class="pf-stats-col ds-kpi-grid">
+        <div class="pf-stat-card ds-kpi">
+          <span class="pf-stat-num" id="stat-projects">—</span>
+          <span class="pf-stat-lbl">Featured Projects Shipped</span>
+        </div>
+        <div class="pf-stat-card ds-kpi">
+          <span class="pf-stat-num" id="stat-skills">—</span>
+          <span class="pf-stat-lbl">Core Engineering Domains</span>
+        </div>
+        <div class="pf-stat-card ds-kpi">
+          <span class="pf-stat-num" id="stat-exp">—</span>
+          <span class="pf-stat-lbl">Career Milestones</span>
+        </div>
+      </div>
+    </section>
+
+    <section id="work" aria-label="Selected Projects">
+      <div class="pf-sec-head">
+        <div>
+          <p class="pf-eyebrow">PORTFOLIO SHOWCASE</p>
+          <h2>Selected Work</h2>
+        </div>
+        <div class="pf-controls">
+          <input id="project-search" class="pf-input" type="search" placeholder="Filter projects or tech stack…" aria-label="Filter projects" />
+          <a class="pf-btn-ghost" href="/pages/{proj_table}.html">+ Manage Projects</a>
+        </div>
+      </div>
+      <div class="pf-grid" id="projects-grid">
+        <div class="pf-card ds-skeleton">Loading live portfolio projects…</div>
+      </div>
+    </section>
+
+    <section id="skills" aria-label="Skills and Capabilities">
+      <div class="pf-sec-head">
+        <div>
+          <p class="pf-eyebrow">TECHNICAL DEPTH</p>
+          <h2>Skills &amp; Capabilities</h2>
+        </div>
+      </div>
+      <div class="pf-grid" id="skills-grid"></div>
+    </section>
+
+    <section id="experience" aria-label="Experience Timeline">
+      <div class="pf-sec-head">
+        <div>
+          <p class="pf-eyebrow">JOURNEY</p>
+          <h2>Experience &amp; Milestones</h2>
+        </div>
+      </div>
+      <div class="pf-timeline" id="experience-list"></div>
+    </section>
+
+    <section id="contact" aria-label="Contact Form">
+      <div class="pf-contact-box">
+        <div>
+          <p class="pf-eyebrow">GET IN TOUCH</p>
+          <h2 style="margin:0 0 12px;font-size:28px;">Let&apos;s build something remarkable.</h2>
+          <p style="color:var(--pf-muted);margin:0;">Have an engineering challenge, collaboration idea, or role in mind? Messages submitted here persist directly to the live SQLite backend.</p>
+        </div>
+        <form class="pf-form" id="contact-form">
+          <label>Your Name<input name="sender_name" required placeholder="Alex Rivera" /></label>
+          <label>Email Address<input name="sender_email" type="email" required placeholder="alex@company.com" /></label>
+          <label>Subject<input name="subject" required placeholder="Collaboration / Opportunity" /></label>
+          <label>Message<textarea name="message" rows="4" required placeholder="Tell me about what you're building…"></textarea></label>
+          <button type="submit" class="pf-btn-primary" style="width:fit-content;">Send Message →</button>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <footer class="pf-footer">
+    <span>{safe_title} · Powered by live FastAPI + SQLite</span>
+    <div class="pf-cms-links" aria-label="Portfolio CMS management">
+      {manage_links}
+    </div>
+  </footer>
+
+  <div class="ds-toast" id="pf-toast" role="status" aria-live="polite"></div>
+
+  <script src="/api.js"></script>
+  <script>
+    (function () {{
+      const toastEl = document.getElementById("pf-toast");
+      function showToast(msg) {{
+        toastEl.textContent = msg;
+        toastEl.style.display = "block";
+        clearTimeout(window.__pfToastTimer);
+        window.__pfToastTimer = setTimeout(() => {{ toastEl.style.display = "none"; }}, 3600);
+      }}
+      const themeBtn = document.getElementById("theme-toggle");
+      themeBtn.addEventListener("click", () => {{
+        const cur = document.documentElement.getAttribute("data-theme") || "dark";
+        document.documentElement.setAttribute("data-theme", cur === "dark" ? "light" : "dark");
+      }});
+
+      let allProjects = [];
+      function esc(v) {{
+        return String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      }}
+
+      function renderProjects(list) {{
+        const grid = document.getElementById("projects-grid");
+        if (!list.length) {{
+          grid.innerHTML = '<div class="pf-card"><p style="margin:0;color:var(--pf-muted);">No matching projects yet.</p></div>';
+          return;
+        }}
+        grid.innerHTML = list.map((p) => {{
+          const title = esc(p.title || p.name || "Untitled Project");
+          const tag = esc(p.status || "Featured");
+          const tagline = esc(p.tagline || p.summary || p.description || "");
+          const stack = esc(p.tech_stack || "");
+          const summary = esc(p.summary || "");
+          return `<article class="pf-card ds-card">
+            <span class="pf-tag">${{tag}}</span>
+            <h3 style="margin:0;font-size:19px;">${{title}}</h3>
+            <p style="margin:0;color:var(--pf-muted);font-size:13.5px;">${{tagline}}</p>
+            ${{summary && summary !== tagline ? `<p style="margin:0;font-size:13px;opacity:.88;">${{summary}}</p>` : ""}}
+            ${{stack ? `<div style="font-size:12px;color:var(--pf-gold);font-family:monospace;">${{stack}}</div>` : ""}}
+          </article>`;
+        }}).join("");
+      }}
+
+      document.getElementById("project-search").addEventListener("input", (e) => {{
+        const q = (e.target.value || "").trim().toLowerCase();
+        if (!q) return renderProjects(allProjects);
+        renderProjects(allProjects.filter((p) => JSON.stringify(p).toLowerCase().includes(q)));
+      }});
+
+      async function hydrate() {{
+        try {{
+          const projApi = window.AppApi["{proj_table}"];
+          if (projApi) {{
+            allProjects = await projApi.list();
+            document.getElementById("stat-projects").textContent = String(allProjects.length);
+            renderProjects(allProjects);
+          }}
+          const skillApi = "{skill_table}" ? window.AppApi["{skill_table}"] : null;
+          if (skillApi) {{
+            const skills = await skillApi.list();
+            document.getElementById("stat-skills").textContent = String(skills.length);
+            document.getElementById("skills-grid").innerHTML = skills.map((s) => {{
+              const pct = Math.max(10, Math.min(100, Number(s.proficiency || 85)));
+              return `<article class="pf-card ds-card">
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                  <strong style="font-size:16px;">${{esc(s.name || s.title)}}</strong>
+                  <span style="font-size:12px;color:var(--pf-accent);font-family:monospace;">${{pct}}%</span>
+                </div>
+                <p style="margin:0;color:var(--pf-muted);font-size:13px;">${{esc(s.skills_list || s.description || "")}}</p>
+                <div class="pf-bar-track"><div class="pf-bar-fill" style="width:${{pct}}%"></div></div>
+              </article>`;
+            }}).join("");
+          }} else {{
+            document.getElementById("skills").style.display = "none";
+          }}
+          const expApi = "{exp_table}" ? window.AppApi["{exp_table}"] : null;
+          if (expApi) {{
+            const exps = await expApi.list();
+            document.getElementById("stat-exp").textContent = String(exps.length);
+            document.getElementById("experience-list").innerHTML = exps.map((ex) => `
+              <article class="pf-tl-item">
+                <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+                  <strong style="font-size:17px;">${{esc(ex.role || ex.title)}}</strong>
+                  <span class="pf-tag">${{esc(ex.period || "")}}</span>
+                </div>
+                <div style="color:var(--pf-gold);font-size:13.5px;margin:4px 0 8px;">${{esc(ex.organization || "")}}</div>
+                <p style="margin:0;color:var(--pf-muted);font-size:13.5px;">${{esc(ex.highlights || ex.summary || "")}}</p>
+              </article>
+            `).join("");
+          }} else {{
+            document.getElementById("experience").style.display = "none";
+          }}
+        }} catch (err) {{
+          showToast("Failed to load live portfolio data.");
+        }}
+      }}
+
+      const form = document.getElementById("contact-form");
+      form.addEventListener("submit", async (e) => {{
+        e.preventDefault();
+        const fd = new FormData(form);
+        const payload = Object.fromEntries(fd.entries());
+        try {{
+          const msgApi = "{msg_table}" ? window.AppApi["{msg_table}"] : null;
+          if (msgApi) {{
+            await msgApi.create({{ ...payload, status: "New" }});
+          }}
+          form.reset();
+          showToast("Message received! Saved to live portfolio inbox.");
+        }} catch (err) {{
+          showToast("Could not send message. Please check all fields.");
+        }}
+      }});
+
+      hydrate();
+    }})();
+  </script>
+</body>
+</html>
+'''
+
+
 def _synthesize_bespoke_relational_page_html(
     schema: dict[str, Any],
     project_name: str,
@@ -1366,15 +1758,24 @@ def synthesize_fullstack_workspace(
                 page_html = ""
         if not page_html:
             if is_dash:
-                page_html = generate_premium_dashboard_html(
-                    schema,
-                    clean_name,
-                    hero_tagline,
-                    palette,
-                    domain_intel=domain_intel,
-                    expert_profile=expert_profile,
-                    domain_components=domain_components,
-                )
+                if _is_portfolio_objective(objective):
+                    page_html = generate_portfolio_showcase_html(
+                        schema,
+                        clean_name,
+                        hero_tagline,
+                        objective,
+                        palette,
+                    )
+                else:
+                    page_html = generate_premium_dashboard_html(
+                        schema,
+                        clean_name,
+                        hero_tagline,
+                        palette,
+                        domain_intel=domain_intel,
+                        expert_profile=expert_profile,
+                        domain_components=domain_components,
+                    )
             else:
                 ent = by_table[entity_table]
                 pg["view_mode"] = select_entity_view_mode(ent)
@@ -1389,14 +1790,24 @@ def synthesize_fullstack_workspace(
         review = evaluate_design_quality(page_html, is_dashboard=is_dash)
         if not review["passed"]:
             page_html = (
-                generate_premium_dashboard_html(
-                    schema,
-                    clean_name,
-                    hero_tagline,
-                    palette,
-                    domain_intel=domain_intel,
-                    expert_profile=expert_profile,
-                    domain_components=domain_components,
+                (
+                    generate_portfolio_showcase_html(
+                        schema,
+                        clean_name,
+                        hero_tagline,
+                        objective,
+                        palette,
+                    )
+                    if _is_portfolio_objective(objective)
+                    else generate_premium_dashboard_html(
+                        schema,
+                        clean_name,
+                        hero_tagline,
+                        palette,
+                        domain_intel=domain_intel,
+                        expert_profile=expert_profile,
+                        domain_components=domain_components,
+                    )
                 )
                 if is_dash
                 else generate_premium_entity_html(

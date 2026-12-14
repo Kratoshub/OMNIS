@@ -569,11 +569,12 @@ function classifyLiveSseAlert(
     && prefs.alert_workflows !== false
   ) {
     const proj = String(payload.project_name ?? payload.objective ?? "Workflow Studio").slice(0, 50);
-    const label = ev === "workflow.completed" ? "Complete" : ev === "workflow.failed" ? "Needs Attention" : "Approval Gate";
+    const label = ev === "workflow.completed" ? "Complete" : ev === "workflow.failed" ? "Needs Attention" : "Approval Needed";
     return {
       title: `Workflow ${label}: ${proj}`,
-      body: String(payload.error ?? "Click to inspect status in Workflow Studio.").slice(0, 150),
+      body: String(payload.blocker_reason ?? payload.error ?? "Click to inspect or approve in Workflow Studio.").slice(0, 150),
       route: "/workflows",
+      urgent: ev === "workflow.awaiting_approval" || ev === "workflow.failed",
     };
   }
   if (ev === "system.stabilization.triggered" && prefs.alert_stabilization !== false) {

@@ -212,6 +212,7 @@ class OmnisProjectSynthesisEngine:
         self._cached_models: list[str] | None = None
         self._last_ollama_reachable: bool = False
         self._omniroute_engine: Any = None
+        self.last_actual_model: str = ""
 
     def set_omniroute_engine(self, engine: Any) -> None:
         self._omniroute_engine = engine
@@ -467,7 +468,7 @@ class OmnisProjectSynthesisEngine:
         deadline_monotonic: float | None = None,
         cancel_event: threading.Event | None = None,
     ) -> str:
-        # Online Free-Tier OmniRoute Waterfall (with Canonical Shared Context + automatic Ollama fallback)
+        # Online Free-Tier OmniRoute Waterfall (with Ponytail Compression + Canonical Shared Context + automatic Ollama fallback)
         if (
             self._omniroute_engine is not None
             and self._omniroute_engine.is_inference_ready()
@@ -492,18 +493,33 @@ class OmnisProjectSynthesisEngine:
                 )
                 gw_text = str(gw_out.get("text") or "").strip()
                 if gw_text:
+                    self.last_actual_model = f"omniroute/{gw_out.get('model') or 'gateway'}"
                     return gw_text
             except (SynthesisCancelledError, SynthesisTimeoutError):
                 raise
             except Exception as exc:  # noqa: BLE001
-                self._omniroute_engine.record_gateway_fallback(exc, local_model_name=model)
+                local_fallback_name = self.select_live_model("coder") if model.startswith("omniroute/") else model
+                self._omniroute_engine.record_gateway_fallback(exc, local_model_name=local_fallback_name)
 
-        # Build resilient model fallback order: requested model -> retry once -> next smaller coding model
+        # Compress prompt via Ponytail before local synthesis as well so token savings stay active & accurate
+        effective_prompt = prompt
+        if self._omniroute_engine is not None and hasattr(self._omniroute_engine, "compress_and_record"):
+            try:
+                comp = self._omniroute_engine.compress_and_record(prompt, redact_pii=False, max_chars=24000)
+                if comp.get("compressed_text"):
+                    effective_prompt = str(comp["compressed_text"])
+            except Exception:  # noqa: BLE001
+                pass
+
+        # Never send virtual "omniroute/*" IDs to local Ollama — resolve best local coding model immediately
+        local_primary = self.select_live_model("coder") if model.startswith("omniroute/") else model
+
+        # Build resilient model fallback order: primary local model -> retry once -> next smaller coding model
         installed = [m for m in self.available_models() if not self.is_embedding_model(m)]
-        fallbacks = [m for m in installed if m != model and (self.is_coding_model(m) or self.is_reasoning_model(m))]
+        fallbacks = [m for m in installed if m != local_primary and (self.is_coding_model(m) or self.is_reasoning_model(m))]
         # Prefer 7b/smaller fallback first if 14b/32b hit a VRAM 500 error
         fallbacks.sort(key=lambda m: (0 if ":7b" in m.lower() or ":8b" in m.lower() else 1, m))
-        candidates = [model, model, *fallbacks[:2]]
+        candidates = [local_primary, local_primary, *fallbacks[:2]]
 
         env_override = os.environ.get("OMNIS_OLLAMA_STAGE_TIMEOUT_SECONDS", "").strip()
         default_stage_timeout = STAGE_TIMEOUT_SECONDS.get(stage, 180.0)
@@ -531,7 +547,7 @@ class OmnisProjectSynthesisEngine:
             timeout = httpx.Timeout(connect=10.0, read=effective_read, write=30.0, pool=10.0)
             payload: dict[str, Any] = {
                 "model": candidate,
-                "prompt": prompt,
+                "prompt": effective_prompt,
                 "system": system,
                 "stream": False,
                 "options": {
@@ -549,6 +565,7 @@ class OmnisProjectSynthesisEngine:
                 text = body.get("response")
                 if not isinstance(text, str) or not text.strip():
                     raise RuntimeError(f"Empty generation response from {candidate}")
+                self.last_actual_model = candidate
                 return text
             except httpx.TimeoutException as exc:
                 raise SynthesisTimeoutError(
