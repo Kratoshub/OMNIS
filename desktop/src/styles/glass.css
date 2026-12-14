@@ -64,20 +64,61 @@ kbd {
   border-radius: 6px;
 }
 
-/* Custom sleek scrollbars */
+/* Custom luxury gold-reactive scrollbars + smooth native scroll */
+html,
+.omnis-chat-stream,
+.omnis-threads-list,
+.omnis-brain-drawer-body,
+.omnis-page-container,
+.omnis-builder-deck {
+  scroll-behavior: smooth;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html,
+  .omnis-chat-stream,
+  .omnis-threads-list,
+  .omnis-brain-drawer-body,
+  .omnis-page-container,
+  .omnis-builder-deck {
+    scroll-behavior: auto;
+  }
+}
+
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(216, 184, 99, 0.18);
   border-radius: 999px;
+  border: 1.5px solid transparent;
+  background-clip: content-box;
+  transition: background 180ms ease;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(180deg, #ecd289, #d8b863);
+  background-clip: content-box;
+  box-shadow: 0 0 8px rgba(216, 184, 99, 0.45);
+}
+::-webkit-scrollbar-thumb:active {
+  background: linear-gradient(180deg, #f4df9e, #ecd289);
+  background-clip: content-box;
 }
 [data-theme="alabaster"] ::-webkit-scrollbar-thumb {
-  background: rgba(15, 23, 36, 0.16);
+  background: rgba(15, 23, 36, 0.18);
+  background-clip: content-box;
+}
+[data-theme="alabaster"] ::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(180deg, #d4ab48, #b88c28);
+  background-clip: content-box;
+}
+[data-theme="alabaster"] ::-webkit-scrollbar-thumb:active {
+  background: linear-gradient(180deg, #e0ba58, #c49a38);
+  background-clip: content-box;
 }
 
 /* ==========================================================================

@@ -18,8 +18,30 @@ interface StagedContextChip {
   content: string;
 }
 
+function WorkflowStudioIcon({ size = 13 }: { size?: number }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.85}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      style={{ flexShrink: 0 }}
+    >
+      <circle cx="6" cy="6" r="2.5" />
+      <circle cx="18" cy="6" r="2.5" />
+      <circle cx="12" cy="18" r="2.5" />
+      <path d="M8.5 6h7M7.2 8.2 10.8 15.8M16.8 8.2 13.2 15.8" />
+    </svg>
+  );
+}
+
 const COMMAND_MODES: { id: string; label: string; icon: string; prefix: string; hint: string }[] = [
-  { id: "build", label: "Build", icon: "⚡", prefix: "Build ", hint: "Synthesize a full-stack application in Workflow Studio" },
+  { id: "build", label: "Build", icon: "workflow", prefix: "Build ", hint: "Synthesize a full-stack application in Workflow Studio" },
   { id: "analyze", label: "Analyze", icon: "◈", prefix: "Analyze the architecture and risks of ", hint: "Inspect repository architecture & dependencies" },
   { id: "plan", label: "Plan", icon: "▤", prefix: "Create a step-by-step engineering plan for ", hint: "Draft an architecture & implementation plan" },
   { id: "research", label: "Research", icon: "◎", prefix: "Research and compare approaches for ", hint: "Deep grounded synthesis using Second Brain" },
@@ -137,6 +159,7 @@ export function WorkspacePage() {
     () => workspaceMode === "builder" || (workspaceMode !== "focus" && !projectBrainOpen),
   );
   const [showCommandChips, setShowCommandChips] = useState(() => workspaceMode !== "focus");
+  const [dismissedInsightKeys, setDismissedInsightKeys] = useState<string[]>([]);
   const [intelTab, setIntelTab] = useState<IntelTab>("project");
   const isFocusMode = workspaceMode === "focus";
   const isInvestigationMode = workspaceMode === "research";
@@ -547,8 +570,13 @@ export function WorkspacePage() {
 
             <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
               {!isFocusMode && (
-                <Link to="/workflows" className="btn-glass" style={{ textDecoration: "none", fontSize: 12 }}>
-                  ⚡ Studio
+                <Link
+                  to="/workflows"
+                  className="btn-glass"
+                  style={{ textDecoration: "none", fontSize: 12, display: "inline-flex", alignItems: "center", gap: 6 }}
+                >
+                  <WorkflowStudioIcon size={13} />
+                  <span>Studio</span>
                 </Link>
               )}
               <button
@@ -592,7 +620,8 @@ export function WorkspacePage() {
                   <span>Memory: <strong>{memories.length} Nodes</strong></span>
                 </button>
                 <Link to="/workflows" className="omnis-ctx-chip" style={{ textDecoration: "none" }}>
-                  <span>⚡ {telemetry.runningWorkflows > 0 ? `${telemetry.runningWorkflows} Running` : "Studio Ready"}</span>
+                  <WorkflowStudioIcon size={12} />
+                  <span>{telemetry.runningWorkflows > 0 ? `${telemetry.runningWorkflows} Running` : "Studio Ready"}</span>
                 </Link>
                 <Link to="/models" className="omnis-ctx-chip mono" style={{ textDecoration: "none" }}>
                   <span className={`live-dot ${telemetry.ollamaReachable ? "emerald" : "amber"}`} />
@@ -824,8 +853,8 @@ export function WorkspacePage() {
         {/* Mission-Control Command Composer */}
         <form className="omnis-chat-composer-wrap" onSubmit={(e) => void handleSend(e)}>
           <div className="omnis-chat-composer-inner">
-            {/* Natural High-Precision Live Intelligence Insight (only shown when genuinely matched) */}
-            {liveInsight && !buildIntentDetected && (
+            {/* Natural High-Precision Live Intelligence Insight (dismissible with ×) */}
+            {liveInsight && !buildIntentDetected && !dismissedInsightKeys.includes(`${liveInsight.label}:${liveInsight.detail}`) && (
               <div className={`omnis-chat-live-insight is-${liveInsight.tone}`} data-testid="chat-live-insight">
                 <div style={{ minWidth: 0, flex: 1 }}>
                   <strong style={{ color: liveInsight.tone === "gold" ? "var(--gold-bright)" : "var(--cyan)" }}>
@@ -833,7 +862,7 @@ export function WorkspacePage() {
                   </strong>{" "}
                   <span>{liveInsight.detail}</span>
                 </div>
-                <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+                <div style={{ display: "flex", gap: 6, flexShrink: 0, alignItems: "center" }}>
                   {liveInsight.chip && (
                     <button
                       type="button"
@@ -854,6 +883,18 @@ export function WorkspacePage() {
                     onClick={() => { setShowIntelRail(true); setIntelTab(liveInsight.tab); }}
                   >
                     Inspect
+                  </button>
+                  <button
+                    type="button"
+                    className="omnis-btn-subtle"
+                    style={{ padding: "3px 7px" }}
+                    aria-label="Dismiss suggestion"
+                    title="Dismiss suggestion"
+                    onClick={() =>
+                      setDismissedInsightKeys((prev) => [...prev, `${liveInsight.label}:${liveInsight.detail}`])
+                    }
+                  >
+                    ×
                   </button>
                 </div>
               </div>
@@ -892,7 +933,7 @@ export function WorkspacePage() {
                   className="omnis-ctx-chip omnis-cmd-chip"
                   onClick={() => setShowCommandChips((v) => !v)}
                 >
-                  <span>⚡</span>
+                  <WorkflowStudioIcon size={12} />
                   <span>{showCommandChips ? "Hide Commands" : "Commands"}</span>
                 </button>
               )}
@@ -907,7 +948,7 @@ export function WorkspacePage() {
                     if (isFocusMode) setShowCommandChips(false);
                   }}
                 >
-                  <span>{cmd.icon}</span>
+                  {cmd.icon === "workflow" ? <WorkflowStudioIcon size={12} /> : <span>{cmd.icon}</span>}
                   <span>{cmd.label}</span>
                 </button>
               ))}

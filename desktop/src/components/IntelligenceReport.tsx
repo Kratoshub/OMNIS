@@ -80,7 +80,7 @@ const DOMAIN_META: Record<ReportDomain, { badge: string; accent: "gold" | "cyan"
   google: { badge: "GOOGLE WORKSPACE INTELLIGENCE", accent: "gold", icon: "✦" },
   project: { badge: "PROJECT INTELLIGENCE", accent: "gold", icon: "⬡" },
   memory: { badge: "SECOND BRAIN ANALYSIS", accent: "cyan", icon: "◎" },
-  workflow: { badge: "WORKFLOW INTELLIGENCE", accent: "emerald", icon: "⚡" },
+  workflow: { badge: "WORKFLOW INTELLIGENCE", accent: "emerald", icon: "◈" },
   briefing: { badge: "INTELLIGENCE BRIEFING", accent: "gold", icon: "✦" },
   general: { badge: "INTELLIGENCE REPORT", accent: "cyan", icon: "◈" },
 };
