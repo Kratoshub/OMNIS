@@ -541,6 +541,7 @@ async def lifespan(app: FastAPI):
         knowledge_graph=app.state.knowledge_graph,
         live_app_runner=app.state.live_app_runner,
     )
+    from app.analytics.analytic_intelligence import AnalyticIntelligenceService
     from app.cognition.brain_router import BrainIntentRouter
     from app.intelligence.deep_repo import DeepRepoManager
     from app.intelligence.user_profile import UserIntelligenceService
@@ -576,6 +577,16 @@ async def lifespan(app: FastAPI):
         memory_service=app.state.memory_service,
         live_app_runner=app.state.live_app_runner,
         event_bus=app.state.event_bus,
+    )
+    app.state.analytic_intelligence = AnalyticIntelligenceService(
+        storage_path=Path(settings.database_path).parent / "install_meta.json",
+        project_service=app.state.project_service,
+        memory_service=app.state.memory_service,
+        autonomous_engine=app.state.autonomous_engine,
+        google_suite=app.state.google_suite,
+        omniroute_engine=app.state.omniroute_engine,
+        stabilizer=app.state.stabilizer,
+        database=database,
     )
     integration_pipeline._brain_router = app.state.brain_router
     integration_pipeline._unified_orchestrator = app.state.unified_orchestrator

@@ -1941,3 +1941,78 @@ def speak_signature_omnis_voice(request: Request, payload: dict) -> Any:
         media_type="audio/wav",
         headers={"X-OMNIS-Voice-Engine": engine_used},
     )
+
+
+# ---------------------------------------------------------------------------
+# OMNIS V2 CP-5 — OMNIS Analytic Intelligence, Branded PDF & Data Analysis Skill
+# ---------------------------------------------------------------------------
+@router.get("/analytics/overview")
+def get_omnis_analytic_intelligence(
+    request: Request,
+    user_id: str = "desktop-user",
+    start_date: str | None = None,
+    end_date: str | None = None,
+) -> dict:
+    return request.app.state.analytic_intelligence.get_snapshot(
+        user_id,
+        start_date=start_date,
+        end_date=end_date,
+    )
+
+
+@router.post("/analytics/export-pdf")
+def export_omnis_analytics_pdf(request: Request, payload: dict | None = None) -> Any:
+    from fastapi import HTTPException
+    from fastapi.responses import Response
+
+    body = payload or {}
+    user_id = str(body.get("user_id", "desktop-user"))
+    owner_name = str(body.get("owner_name") or "OMNIS Owner")
+    start_date = str(body["start_date"]) if body.get("start_date") else None
+    end_date = str(body["end_date"]) if body.get("end_date") else None
+    try:
+        pdf_bytes = request.app.state.analytic_intelligence.export_branded_pdf(
+            user_id,
+            owner_name=owner_name,
+            start_date=start_date,
+            end_date=end_date,
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": 'attachment; filename="OMNIS_Analytic_Intelligence_Report.pdf"'},
+    )
+
+
+@router.post("/analytics/data-analyze")
+def analyze_uploaded_dataset(payload: dict) -> dict:
+    import base64
+    from fastapi import HTTPException
+    from app.analytics.analytic_intelligence import profile_and_query_dataset
+
+    filename = str(payload.get("filename") or "dataset.csv")
+    b64 = str(payload.get("content_base64") or "").strip()
+    raw_text = str(payload.get("content_text") or "")
+    if b64:
+        try:
+            raw_bytes = base64.b64decode(b64)
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(status_code=400, detail="Invalid base64 dataset payload.") from exc
+    elif raw_text.strip():
+        raw_bytes = raw_text.encode("utf-8")
+    else:
+        raise HTTPException(status_code=400, detail="Provide content_base64 or content_text.")
+
+    try:
+        return profile_and_query_dataset(
+            filename=filename,
+            raw_bytes=raw_bytes,
+            question=str(payload.get("question") or ""),
+            sql_query=str(payload.get("sql_query") or ""),
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc

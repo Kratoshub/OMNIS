@@ -5,6 +5,7 @@ import { api, getApiBaseUrl, type ChatAttachment, type Json } from "../api/clien
 import { glassCardVariants } from "../motion";
 import { useAppStore } from "../state/app-store";
 import { useCoreStore } from "../state/core-store";
+import { DataAnalysisSkillPanel } from "../components/DataAnalysisSkillPanel";
 
 const NINE_STAGES = [
   { key: "idea", num: "01", label: "Idea" },
@@ -436,6 +437,8 @@ export function WorkflowStudioPage() {
           )}
         </section>
       </div>
+
+      <DataAnalysisSkillPanel />
     </div>
   );
 }

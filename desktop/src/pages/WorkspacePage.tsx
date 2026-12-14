@@ -46,6 +46,7 @@ const COMMAND_MODES: { id: string; label: string; icon: string; prefix: string; 
   { id: "analyze", label: "Analyze", icon: "◈", prefix: "Analyze the architecture and risks of ", hint: "Inspect repository architecture & dependencies" },
   { id: "plan", label: "Plan", icon: "▤", prefix: "Create a step-by-step engineering plan for ", hint: "Draft an architecture & implementation plan" },
   { id: "research", label: "Research", icon: "◎", prefix: "Research and compare approaches for ", hint: "Deep grounded synthesis using Second Brain" },
+  { id: "data", label: "Data", icon: "◫", prefix: "Analyze the attached dataset or Google Sheet for patterns and anomalies: ", hint: "Local verified Data Analysis (CSV, Excel, Parquet, Sheets)" },
   { id: "google", label: "Google", icon: "◉", prefix: "Check my Google Workspace for ", hint: "Query synced Gmail, Docs, Calendar & Tasks" },
 ];
 

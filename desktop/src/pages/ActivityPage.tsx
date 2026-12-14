@@ -2,8 +2,9 @@ import { useEffect, useState } from "react";
 import { api, type Json } from "../api/client";
 import { useAppStore } from "../state/app-store";
 import { useCoreStore } from "../state/core-store";
+import { AnalyticIntelligenceView } from "../components/AnalyticIntelligenceView";
 
-type ActivityTab = "feed" | "approvals" | "tasks" | "executions";
+type ActivityTab = "analytics" | "feed" | "approvals" | "tasks" | "executions";
 
 function formatLocalTimestamp(raw: string): string {
   if (!raw) return "Just now";
@@ -94,6 +95,9 @@ export function ActivityPage() {
         <button type="button" className={`omnis-tab ${tab === "feed" ? "active" : ""}`} onClick={() => setTab("feed")}>
           Activity Feed ({notifications.length})
         </button>
+        <button type="button" className={`omnis-tab ${tab === "analytics" ? "active" : ""}`} onClick={() => setTab("analytics")}>
+          Analytic Intelligence
+        </button>
         <button type="button" className={`omnis-tab ${tab === "approvals" ? "active" : ""}`} onClick={() => setTab("approvals")}>
           Approvals ({approvals.length})
         </button>
@@ -106,6 +110,8 @@ export function ActivityPage() {
       </div>
 
       {notice && <p style={{ margin: "0 0 14px", fontSize: 12.5, color: "var(--gold-bright)" }}>{notice}</p>}
+
+      {tab === "analytics" && <AnalyticIntelligenceView />}
 
       {tab === "feed" && (
         <div style={{ display: "grid", gap: 10 }}>
