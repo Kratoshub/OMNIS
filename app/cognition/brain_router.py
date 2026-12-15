@@ -411,7 +411,7 @@ class BrainIntentRouter:
     # Domain 5: Google Workspace patterns
     _GOOGLE_PATTERNS: tuple[re.Pattern[str], ...] = (
         re.compile(r"\bgoogle\s+(?:workspace|suite|drive|docs?|sheets?|forms?|calendar|tasks?|maps?|meet|contacts?|sync)\b", re.IGNORECASE),
-        re.compile(r"\b(?:gmail|my\s+(?:inbox|emails?|mails?|calendar|meetings?|drive|google\s+docs?)|unread\s+emails?|important\s+emails?|project[- ]related\s+emails?|emails?\s+and\s+documents?|between\s+emails?|mentioned\s+in\s+emails?|documents?\s+that\s+affect|upcoming\s+meetings?|schedule\s+(?:a\s+)?(?:meeting|event|call)|reschedule\s+(?:meeting|event)|(?:send|draft)\s+(?:an?\s+)?email\s+to|(?:add|create|complete)\s+(?:a\s+)?google\s+task|traffic\s+to|commute\s+to)\b", re.IGNORECASE),
+        re.compile(r"\b(?:gmail|my\s+(?:inbox|e?mails?|calendar|meetings?|drive|google\s+docs?)|(?:how\s+many|any|count\s+of)\s+(?:unread\s+|important\s+|new\s+|synced\s+)?(?:e?mails?|meetings?|events?|docs?|sheets?|forms?|drive\s+files?)|(?:check|show|list|read|summarize)\s+(?:my\s+)?(?:unread\s+|important\s+|latest\s+|recent\s+)?(?:e?mails?|inbox|calendar|meetings?|google\s+docs?|sheets?|forms?|drive)|unread\s+e?mails?|important\s+e?mails?|project[- ]related\s+e?mails?|e?mails?\s+and\s+documents?|between\s+e?mails?|mentioned\s+in\s+e?mails?|documents?\s+that\s+affect|upcoming\s+meetings?|schedule\s+(?:a\s+)?(?:meeting|event|call)|reschedule\s+(?:meeting|event)|(?:send|draft)\s+(?:an?\s+)?e?mail\s+to|(?:add|create|complete)\s+(?:a\s+)?google\s+task|traffic\s+to|commute\s+to)\b", re.IGNORECASE),
     )
 
     # Domain 6: Second Brain Memory patterns

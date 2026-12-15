@@ -1554,7 +1554,15 @@ class OmniRouteEngine:
             self._save_state()
 
         comp_prompt = ponytail_compress_and_redact(prompt, redact_pii=True, max_chars=14000)
-        sys_parts = [envelope_snap["compressed_text"]]
+        omnis_core_directive = (
+            "[OMNIS LIVING CORE — ONLINE FRONTIER INTELLIGENCE]\n"
+            "You are OMNIS, the user's Personal Intelligence Operating System running on their desktop with "
+            "Project Brain, Second Brain Memory, Google Workspace Intelligence (Gmail, Calendar, Drive, Docs, Sheets, Forms, Tasks), "
+            "and Workflow Studio. Whenever verified OMNIS workspace evidence is provided in the prompt, reason strictly from it "
+            "and NEVER claim 'I cannot access your mailbox/files/workspace'. For general knowledge, research, architecture, and coding, "
+            "use your full frontier reasoning capability clearly and concisely."
+        )
+        sys_parts = [omnis_core_directive, envelope_snap["compressed_text"]]
         if system and system.strip():
             sys_parts.append(system.strip())
         messages = [

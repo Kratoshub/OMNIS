@@ -407,8 +407,9 @@ class AutonomousExecutionEngine:
             or (rmode == "hybrid" and self._hybrid_online is not None and self._hybrid_online.is_ready())
         )
         if is_frontier:
-            base = 165.0 if is_fs else 85.0
-            extra = min(105.0, max(0.0, (words - 12) * 2.2))
+            # Honest ETA for unchained multi-page Frontier synthesis (domain intel + schema + parallel bespoke pages)
+            base = 600.0 if is_fs else 120.0
+            extra = min(240.0, max(0.0, (words - 12) * 3.5))
             return round(base + extra, 1)
         # Local single-GPU Ollama sequential synthesis
         base = 330.0 if is_fs else 160.0
