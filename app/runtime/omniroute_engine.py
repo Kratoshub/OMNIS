@@ -768,7 +768,13 @@ class OmniRouteEngine:
             is_dva_experimental = low.startswith("dva/")
             base = 0
             if preferred_role in {"coding", "architecture", "workflow"}:
-                if low == "auto/gemini":
+                if low == "auto/best-coding":
+                    base = 105
+                elif low == "auto/pro-coding":
+                    base = 103
+                elif low == "auto/coding":
+                    base = 101
+                elif low == "auto/gemini":
                     base = 100
                 elif low == "auto/claude":
                     base = 98
@@ -791,7 +797,9 @@ class OmniRouteEngine:
                 else:
                     base = 30
             else:
-                if low in {"auto/gemini", "auto/gpt", "auto/claude", "auto/qwen", "auto/glm", "auto/llama"}:
+                if low in {"auto/best-chat", "auto/best-reasoning", "auto/smart"}:
+                    base = 102
+                elif low in {"auto/gemini", "auto/gpt", "auto/claude", "auto/qwen", "auto/glm", "auto/llama"}:
                     base = 95
                 elif is_auto:
                     base = 88
