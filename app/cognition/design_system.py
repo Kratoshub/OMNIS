@@ -1815,7 +1815,7 @@ def evaluate_design_quality(
         score = hierarchy + consistency + spacing + readability + modernity
         return {
             "score": score,
-            "passed": score >= 75 and "window.appapi" in low and len(html) >= 1400,
+            "passed": score >= 75 and "<style" in low and "window.appapi" in low and len(html) >= 1400,
             "pillars": {
                 "visual_hierarchy": hierarchy,
                 "consistency": consistency,

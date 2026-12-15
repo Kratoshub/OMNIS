@@ -1628,19 +1628,24 @@ def _synthesize_bespoke_relational_page_html(
             model=model_used,
             prompt=prompt,
             json_mode=False,
-            max_tokens=8192,
+            max_tokens=6000,
             temperature=0.35,
         )
         html = _strip_code_fences(raw)
         low = html.lower()
-        if len(html) >= 400 and ("<!doctype html" in low or "<html" in low) and "</html>" in low:
+        if len(html) >= 1400 and ("<!doctype html" in low or "<html" in low) and "<style" in low:
+            if "</html>" not in low:
+                if "</body>" not in low:
+                    html += "\n</body>"
+                html += "\n</html>"
             html = re.sub(r'src=["\'](?:\.\./|\./)?api\.js["\']', 'src="/api.js"', html, flags=re.IGNORECASE)
             if "/api.js" not in html and "</body>" in html.lower():
                 html = re.sub(r"</body>", '  <script src="/api.js"></script>\n</body>', html, count=1, flags=re.IGNORECASE)
             return html + "\n"
     except Exception:  # noqa: BLE001, S110
         pass
-    return generate_relational_page_html(schema, project_name, objective, page)
+    # Return empty string on failure so caller falls back to the polished Premium/Portfolio UI (never bare unstyled HTML!)
+    return ""
 
 
 def synthesize_fullstack_workspace(
@@ -1656,6 +1661,13 @@ def synthesize_fullstack_workspace(
     root.mkdir(parents=True, exist_ok=True)
     for sub in ("backend", "frontend", "frontend/pages", "frontend/vendor", "data", "tests"):
         (root / sub).mkdir(parents=True, exist_ok=True)
+    # Remove stale pages from any prior build of the same project name so old entities never linger
+    pages_dir = root / "frontend" / "pages"
+    for stale_pg in pages_dir.glob("*.html"):
+        try:
+            stale_pg.unlink()
+        except OSError:
+            pass
     stale_db = root / "data" / "app.db"
     if stale_db.is_file():
         try:
