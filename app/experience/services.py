@@ -217,6 +217,22 @@ class AgentExperienceService:
             return self._conversations.recent_attachments(conversation_id, user_id)
         return []
 
+    @staticmethod
+    def _memory_project_id_for_response(project_id: str | None, response: AgentResponse) -> str | None:
+        """Prevent casual general-chat / briefing / identity turns from polluting a project's memory."""
+        if not project_id:
+            return None
+        data = response.data if isinstance(response.data, dict) else {}
+        route = data.get("brain_route") if isinstance(data.get("brain_route"), dict) else {}
+        primary = str(route.get("primary_domain") or "").lower()
+        secondary = [str(d).lower() for d in (route.get("secondary_domains") or [])]
+        if primary in {"omnis_identity", "session_briefing", "general_intelligence", "second_brain_memory", "google_workspace"}:
+            if "project_brain" not in secondary and "workflow_studio" not in secondary:
+                return None
+        if str(data.get("model") or "") in {"OMNIS System Clock", "OMNIS Identity Partition", "OMNIS Briefing Engine"}:
+            return None
+        return project_id
+
     def handle(self, user_id: str, message: str, project_id: str | None = None,
                conversation_id: str | None = None, tool_input: dict | None = None,
                runtime_id: str | None = None,
@@ -261,8 +277,9 @@ class AgentExperienceService:
             conversation_id=conversation_id, **options,
         )
         self._conversations.append(conversation_id, user_id, "assistant", response.message)
+        scoped_project_id = self._memory_project_id_for_response(project_id, response)
         self._conversations.remember_turn(
-            conversation_id, user_id, project_id, response.message,
+            conversation_id, user_id, scoped_project_id, response.message,
         )
         return response
 
@@ -330,8 +347,9 @@ class AgentExperienceService:
                 self._conversations.append(
                     conversation_id, user_id, "assistant", response.message,
                 )
+                scoped_project_id = self._memory_project_id_for_response(project_id, response)
                 self._conversations.remember_turn(
-                    conversation_id, user_id, project_id, response.message,
+                    conversation_id, user_id, scoped_project_id, response.message,
                 )
                 events.put(StreamEvent("intent", response.intent.value, {}))
                 events.put(StreamEvent("status", response.status, {}))

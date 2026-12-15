@@ -43,13 +43,44 @@ _CODE_EXTS: frozenset[str] = frozenset({
 })
 
 _SUBSYSTEM_KEYWORDS: dict[str, tuple[str, ...]] = {
-    "Authentication & Security": ("auth", "oauth", "login", "jwt", "session", "token", "security", "firebase", "crypto"),
-    "Database & Persistence": ("database", "sqlite", "postgres", "prisma", "schema", "model", "migration", "storage", "firestore"),
-    "API & Backend Services": ("api", "route", "server", "controller", "service", "endpoint", "fastapi", "express"),
-    "UI & Frontend Views": ("component", "page", "view", "layout", "app.tsx", "styles", "css", "theme", "modal"),
-    "State & Orchestration": ("store", "state", "context", "redux", "zustand", "hook", "workflow", "router"),
-    "Testing & Verification": ("test", "spec", "e2e", "playwright", "pytest", "vitest"),
+    "Authentication & Security": ("auth", "oauth", "login", "logout", "jwt", "rbac", "password", "credential", "security", "crypto", "encrypt", "access_token"),
+    "Database & Persistence": ("database", "sqlite", "postgres", "prisma", "drizzle", "sqlalchemy", "schema", "models", "migration", "repository", "firestore"),
+    "API & Backend Services": ("api", "route", "routes", "server", "controller", "service", "endpoint", "fastapi", "express"),
+    "UI & Frontend Views": ("component", "components", "page", "pages", "view", "views", "layout", "styles", "theme", "modal", "design-tokens"),
+    "State & Orchestration": ("store", "state", "context", "redux", "zustand", "hook", "hooks", "workflow", "router"),
+    "Testing & Verification": ("test", "tests", "spec", "e2e", "playwright", "pytest", "vitest"),
 }
+
+_STYLE_OR_MARKUP_EXTS: frozenset[str] = frozenset({".css", ".scss", ".sass", ".less", ".html", ".htm"})
+_TEST_PATH_RE = re.compile(r"(?:^|/)(?:tests?|__tests__|e2e|specs?)/|(?:^|/)test_|\.(?:test|spec)\.[a-z0-9]+$|_test\.py$", re.IGNORECASE)
+
+
+def _classify_file_subsystems(rel: str, ext: str, symbols: list[str]) -> list[str]:
+    """Accurately classify a repo file into subsystems using extension + word-boundary matching."""
+    low_rel = rel.lower()
+    if ext in _STYLE_OR_MARKUP_EXTS:
+        return ["UI & Frontend Views"]
+
+    matched: list[str] = []
+    if _TEST_PATH_RE.search(low_rel):
+        matched.append("Testing & Verification")
+
+    # Tokenize path segments and code symbols on non-alphanumeric boundaries
+    path_tokens = set(re.findall(r"[a-z0-9]+", low_rel))
+    sym_tokens = set(re.findall(r"[a-z0-9]+", " ".join(symbols[:12]).lower()))
+
+    for sub_name, keywords in _SUBSYSTEM_KEYWORDS.items():
+        if sub_name == "Testing & Verification":
+            continue
+        if sub_name == "Database & Persistence" and ("theme" in path_tokens or low_rel.startswith("omnis_ui/")):
+            continue
+        # Require path-token match for strict accuracy; allow symbol match only for API/Auth/DB in backend files
+        if any(kw in path_tokens or f"/{kw}/" in f"/{low_rel}/" for kw in keywords):
+            matched.append(sub_name)
+        elif sub_name in {"Authentication & Security", "Database & Persistence"} and ext == ".py":
+            if any(kw in sym_tokens for kw in keywords):
+                matched.append(sub_name)
+    return matched
 
 _TS_IMPORT_RE = re.compile(r"""(?:import|export)\s+(?:[^'"]*?\s+from\s+)?['"]([^'"]+)['"]|require\(\s*['"]([^'"]+)['"]\s*\)""")
 _TS_SYMBOL_RE = re.compile(r"""(?:export\s+)?(?:async\s+)?(?:function|class|const|interface|type)\s+([A-Za-z_][A-Za-z0-9_]*)""")
@@ -235,13 +266,11 @@ def inspect_repository_deep(project_id: str, project_name: str, root_path: str |
                 reverse_deps.setdefault(target_rel, []).append(rel)
         forward_deps[rel] = resolved_deps
 
-        low_probe = f"{rel} {' '.join(symbols[:10])}".lower()
-        if any(tok in rel.lower() for tok in ("test", "spec")):
+        if _TEST_PATH_RE.search(rel):
             test_file_count += 1
-        for sub_name, keywords in _SUBSYSTEM_KEYWORDS.items():
-            if any(kw in low_probe for kw in keywords):
-                if rel not in subsystems[sub_name]:
-                    subsystems[sub_name].append(rel)
+        for sub_name in _classify_file_subsystems(rel, ext, symbols):
+            if rel not in subsystems[sub_name]:
+                subsystems[sub_name].append(rel)
 
         file_records.append({
             "path": rel,

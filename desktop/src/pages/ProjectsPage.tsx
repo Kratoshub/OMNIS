@@ -249,9 +249,23 @@ export function ProjectsPage() {
     if (
       content.startsWith("INSUFFICIENT EVIDENCE:")
       || content.startsWith("Welcome back. Morning Briefing:")
+      || content.startsWith("Welcome back. Evening Briefing:")
+      || content.startsWith("Welcome back. Afternoon Briefing:")
+      || content.startsWith("The current local time is")
       || content.includes("I couldn't verify a reliable answer")
     ) {
       return false;
+    }
+    // Exclude casual general-chat turns previously saved under an active project_id
+    const srcLow = String(m.source ?? "").toLowerCase();
+    const typeLow = String(m.type ?? "").toLowerCase();
+    if (srcLow === "agent_experience" && typeLow === "conversation") {
+      const low = content.toLowerCase();
+      const mentionsProject = activeProjNameLow.length >= 3 && low.includes(activeProjNameLow);
+      const isEngineeringSubstance = /\b(architecture|database|schema|endpoint|api|backend|frontend|workflow|repository|codebase|decision|risk|deploy|sqlite|fastapi|react|module|component)\b/i.test(content);
+      if (!mentionsProject && !isEngineeringSubstance) {
+        return false;
+      }
     }
     if (selectedId) {
       const memProjId = String((m as unknown as Record<string, unknown>).project_id ?? "").trim();

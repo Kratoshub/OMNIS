@@ -269,6 +269,7 @@ class OmniRouteEngine:
         self._proc: subprocess.Popen[Any] | None = None
         self._setup_thread: threading.Thread | None = None
         self._mode: str = "local"
+        self._auto_connect_configured: bool = False
         self._omniroute_url: str = os.environ.get("OMNIS_OMNIROUTE_URL", _DEFAULT_OMNIROUTE_URL).rstrip("/")
         self._api_key: str = os.environ.get("OMNIROUTE_API_KEY", "").strip()
         self._quota_exhausted: bool = False
@@ -305,8 +306,28 @@ class OmniRouteEngine:
         }
         self._load_state()
         atexit.register(self.stop_omniroute, refresh_status=False)
-        if self._mode == "online" and self._gateway_port() == 20128 and not os.environ.get("PYTEST_CURRENT_TEST"):
-            self._probe_cli_usage_and_providers(force=True)
+        if (
+            (self._mode == "online" or self._auto_connect_configured or bool(self._api_key))
+            and self._gateway_port() == 20128
+            and not os.environ.get("PYTEST_CURRENT_TEST")
+        ):
+            threading.Thread(
+                target=self._auto_connect_on_boot,
+                daemon=True,
+                name="omnis-omniroute-autoconnect",
+            ).start()
+
+    def _auto_connect_on_boot(self) -> None:
+        """Automatically reconnect or boot the local OmniRoute daemon on app startup once configured."""
+        try:
+            probe = self.probe_omniroute(force=True)
+            if probe.get("reachable"):
+                self._probe_cli_usage_and_providers(force=True)
+                return
+            if self._find_omniroute_bin():
+                self.start_guided_setup_async(allow_install=False)
+        except Exception:  # noqa: BLE001
+            pass
 
     def _load_state(self) -> None:
         try:
@@ -328,6 +349,11 @@ class OmniRouteEngine:
                     stored_key = str(raw.get("omniroute_api_key_enc") or "")
                     if stored_key and not self._api_key:
                         self._api_key = _deobfuscate_local_secret(stored_key).strip()
+                    self._auto_connect_configured = bool(
+                        raw.get("auto_connect_configured")
+                        or self._mode == "online"
+                        or bool(self._api_key)
+                    )
         except Exception:  # noqa: BLE001
             pass
 
@@ -336,6 +362,7 @@ class OmniRouteEngine:
             self._storage_path.parent.mkdir(parents=True, exist_ok=True)
             payload: dict[str, Any] = {
                 "mode": self._mode,
+                "auto_connect_configured": bool(self._auto_connect_configured or self._mode == "online" or bool(self._api_key)),
                 "omniroute_url": self._omniroute_url,
                 "total_tokens_saved": self._total_tokens_saved,
                 "total_pii_redacted": self._total_pii_redacted,
