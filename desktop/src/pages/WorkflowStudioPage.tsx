@@ -461,7 +461,7 @@ export function WorkflowStudioPage() {
                         {Number(wf.errors_fixed ?? 0)} / {Number(wf.errors_detected ?? 0)}
                       </p>
                       {state === "RUNNING" && (() => {
-                        const createdRaw = String(wf.created_at ?? wf.updated_at ?? "");
+                        const createdRaw = String(wf.started_at ?? wf.created_at ?? wf.updated_at ?? "");
                         const startedTs = createdRaw ? Date.parse(createdRaw) : NaN;
                         const elapsedSec = Number.isFinite(startedTs)
                           ? Math.max(0, Math.floor((nowMs - startedTs) / 1000))
