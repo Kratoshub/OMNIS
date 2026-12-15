@@ -208,7 +208,8 @@ def should_build_fullstack(objective: str, archetype: str) -> bool:
         return False
     if re.search(
         r"\b(full[\s-]?stack|backend|api|database|crud|multi[\s-]?page|dashboard|tracker|inventory|blog|chat|"
-        r"portfolio|manager|analytics|study|university|school|course|notes|crm|store|shop|startup|founder|"
+        r"portfolio|manager|analytics|study|university|school|course|notes|crm|store|shop|amazon|ecommerce|"
+        r"e-commerce|marketplace|cart|checkout|startup|founder|"
         r"runway|investor|funding|milestone|hospital|clinic|patient|doctor|healthcare|platform|portal|"
         r"operating\s+system|rpg|dungeon|campaign|quest|faction|lore|guild|tabletop)\b",
         low,

@@ -635,6 +635,20 @@ class OmnisProjectSynthesisEngine:
     # =========================================================================
     # STAGES 1, 2, 3: OBJECTIVE -> ARCHITECTURE -> INTERFACE CONTRACT & MANIFEST
     # =========================================================================
+    def active_display_model(self, role: str = "coder") -> str:
+        """Return the true active model label matching the user's selected Online/Hybrid/Local mode."""
+        if self._omniroute_engine is not None:
+            mode = str(getattr(self._omniroute_engine, "_mode", "local") or "local").lower()
+            if mode == "online" and self._omniroute_engine.is_inference_ready():
+                gw = self._omniroute_engine.select_gateway_model(preferred_role="coding")
+                if gw:
+                    return f"omniroute/{gw}"
+            if mode == "hybrid" and self._hybrid_online is not None and self._hybrid_online.is_ready():
+                return f"hybrid/{self._hybrid_online.model}"
+        elif self._hybrid_online is not None and self._hybrid_online.is_ready():
+            return f"hybrid/{self._hybrid_online.model}"
+        return self.select_live_model(role)
+
     def synthesize_blueprint(
         self,
         objective: str,
@@ -644,8 +658,9 @@ class OmnisProjectSynthesisEngine:
     ) -> dict[str, Any]:
         archetype = _detect_domain_archetype(objective)
         model = self.select_live_model("architect")
+        display_model = self.active_display_model("architect")
         if on_stage:
-            on_stage("Planning", f"Analyzing '{objective}' ({archetype}) with {model}")
+            on_stage("Planning", f"Analyzing '{objective}' ({archetype}) with {display_model}")
 
         default_js = (
             "game.js" if archetype == "browser_game"
@@ -857,6 +872,7 @@ CRITICAL:
         on_progress: Callable[[str], None] | None = None,
     ) -> tuple[dict[str, str], str]:
         coder_model = self.select_live_model("coder")
+        display_model = self.active_display_model("coder")
         s1 = blueprint["stage_1_objective"]
         s2 = blueprint["stage_2_architecture"]
         ic = blueprint["interface_contract"]
@@ -869,7 +885,7 @@ CRITICAL:
 
         # 1. Generate index.html FIRST so JS & CSS lock onto the exact real DOM!
         if on_progress:
-            on_progress(f"Synthesizing index.html ({ui_theme} theme) with {coder_model}...")
+            on_progress(f"Synthesizing index.html ({ui_theme} theme) with {display_model}...")
         canvas_rule = (
             '- Include a visible `<canvas id="game-canvas" width="760" height="460"></canvas>` inside a `.ui-card` in `<main>` (plus KPI HUD `.ui-stat-grid` and control buttons with `<i data-lucide="..."></i>` icons).'
             if needs_canvas
