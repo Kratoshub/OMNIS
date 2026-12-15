@@ -87,6 +87,16 @@ interface OmniRouteState {
     progress_percent: number;
     model_used: string;
   } | null;
+  active_oauth?: {
+    provider: string;
+    label: string;
+    status: "awaiting_browser" | "connected" | "failed";
+    device_code?: string;
+    verification_url?: string;
+    message: string;
+    started_at?: string;
+    updated_at?: string;
+  } | null;
   last_sync_at?: string | null;
   sync_targets?: {
     core: boolean;
@@ -207,10 +217,11 @@ export function OmniRoutePanel() {
   const providersChecking = Boolean(
     state?.omniroute_reachable && state.usage_limits && state.usage_limits.configured_providers_count === null,
   );
+  const oauthInProgress = state?.active_oauth?.status === "awaiting_browser";
 
   useEffect(() => {
-    if (!setupActive && phase !== "auth_required" && phase !== "awaiting_provider" && !providersChecking) return;
-    const intervalMs = setupActive ? 900 : providersChecking ? 1800 : 3000;
+    if (!setupActive && phase !== "auth_required" && phase !== "awaiting_provider" && !providersChecking && !oauthInProgress) return;
+    const intervalMs = setupActive ? 900 : oauthInProgress ? 1600 : providersChecking ? 1800 : 3000;
     let inFlight = false;
     const timer = window.setInterval(() => {
       if (inFlight) return;
@@ -230,7 +241,7 @@ export function OmniRoutePanel() {
         });
     }, intervalMs);
     return () => window.clearInterval(timer);
-  }, [setupActive, phase, providersChecking, applyStatusToCore]);
+  }, [setupActive, phase, providersChecking, oauthInProgress, applyStatusToCore]);
 
   // Immediately re-sync when user switches back from OmniRoute Dashboard after connecting a provider
   useEffect(() => {
@@ -342,10 +353,12 @@ export function OmniRoutePanel() {
     if (oauthBusy) return;
     setOauthBusy(providerId);
     setNotice("");
-    setCoreState("MEMORY_RETRIEVAL", `Opening ${label} sign-in via OmniRoute…`);
+    setCoreState("MEMORY_RETRIEVAL", `Starting 1-click ${label} sign-in…`);
     try {
-      const res = await api.launchOmnirouteOAuth?.(providerId);
-      setNotice(String(res?.message ?? `Opened ${label} sign-in. Complete login in your browser — OMNIS is listening!`));
+      const fn = api.quickConnectOmnirouteProvider ?? api.launchOmnirouteOAuth;
+      const res = await fn?.(providerId);
+      setNotice(String(res?.message ?? `Opened ${label} sign-in. Click Allow in your browser — OMNIS will auto-sync!`));
+      void load(false);
     } catch (err) {
       setNotice(err instanceof Error ? err.message : `Could not start ${label} login. Use Open Dashboard ↗ instead.`);
     } finally {
@@ -457,6 +470,155 @@ export function OmniRoutePanel() {
             {notice}
           </div>
         )}
+
+        {/* 1-Click Free AI Account Sign-In (Zero Dashboard Required) */}
+        <div
+          data-testid="omniroute-quick-signin-grid"
+          style={{
+            padding: 14,
+            borderRadius: 14,
+            border: "1px solid rgba(56, 232, 255, 0.18)",
+            background: "rgba(8, 12, 20, 0.45)",
+            display: "grid",
+            gap: 10,
+          }}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <div>
+              <p className="eyebrow" style={{ margin: "0 0 2px", color: "var(--gold-bright)" }}>
+                1-CLICK FREE AI SIGN-IN · NO DASHBOARD OR API KEYS NEEDED
+              </p>
+              <span className="muted" style={{ fontSize: 12 }}>
+                Sign in with 1 or more free accounts below — OMNIS starts OmniRoute automatically, rotates quotas across connected providers, and falls back to Local Ollama seamlessly.
+              </span>
+            </div>
+            {state?.active_oauth?.status === "awaiting_browser" && (
+              <span className="badge badge-cyan" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <span className="live-dot cyan" /> Waiting for browser Allow…
+              </span>
+            )}
+          </div>
+
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
+              gap: 10,
+            }}
+          >
+            {(
+              [
+                {
+                  id: "gemini",
+                  label: "Google Gemini (Gmail)",
+                  sub: "1-click Google sign-in · Free tier",
+                  match: ["gemini", "google"],
+                },
+                {
+                  id: "codex",
+                  label: "OpenAI Codex",
+                  sub: "Free OAuth · Best for Studio builds",
+                  match: ["codex", "openai"],
+                },
+                {
+                  id: "copilot",
+                  label: "GitHub Copilot",
+                  sub: "Free OAuth · Backup coding tier",
+                  match: ["copilot", "github"],
+                },
+              ] as const
+            ).map((card) => {
+              const linked = (state?.usage_limits?.configured_providers ?? []).some((p) => {
+                const hay = `${p.provider} ${p.name}`.toLowerCase();
+                return card.match.some((m) => hay.includes(m));
+              });
+              const isStarting = oauthBusy === card.id || (state?.active_oauth?.provider === card.id && state.active_oauth.status === "awaiting_browser");
+              return (
+                <div
+                  key={card.id}
+                  style={{
+                    padding: "11px 13px",
+                    borderRadius: 12,
+                    border: linked
+                      ? "1px solid rgba(34, 197, 94, 0.34)"
+                      : "1px solid rgba(255, 255, 255, 0.08)",
+                    background: linked
+                      ? "rgba(34, 197, 94, 0.06)"
+                      : "rgba(255, 255, 255, 0.025)",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 10,
+                  }}
+                >
+                  <div style={{ minWidth: 0 }}>
+                    <strong style={{ fontSize: 12.8, display: "block" }}>{card.label}</strong>
+                    <span className="muted" style={{ fontSize: 11.2, display: "block" }}>{card.sub}</span>
+                  </div>
+                  {linked ? (
+                    <span className="badge badge-emerald" style={{ flexShrink: 0, fontSize: 10.5 }}>
+                      ✓ Connected
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn-gold"
+                      style={{ padding: "5px 11px", fontSize: 11.2, flexShrink: 0 }}
+                      disabled={oauthBusy !== null}
+                      onClick={() => void handleOAuthConnect(card.id, card.label)}
+                    >
+                      {isStarting ? "Opening…" : "Sign in →"}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {state?.active_oauth && (state.active_oauth.status === "awaiting_browser" || state.active_oauth.device_code) && (
+            <div
+              style={{
+                padding: "9px 12px",
+                borderRadius: 10,
+                border: "1px solid rgba(56, 232, 255, 0.3)",
+                background: "rgba(56, 232, 255, 0.07)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 10,
+                flexWrap: "wrap",
+                fontSize: 12,
+              }}
+            >
+              <span>{state.active_oauth.message}</span>
+              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                {state.active_oauth.device_code && (
+                  <button
+                    type="button"
+                    className="btn-gold mono"
+                    style={{ padding: "3px 9px", fontSize: 11.5 }}
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(state.active_oauth?.device_code || "");
+                      setNotice(`Copied code ${state.active_oauth?.device_code} to clipboard.`);
+                    }}
+                  >
+                    Copy Code: {state.active_oauth.device_code}
+                  </button>
+                )}
+                {state.active_oauth.verification_url && (
+                  <button
+                    type="button"
+                    className="btn-glass"
+                    style={{ padding: "3px 9px", fontSize: 11.2 }}
+                    onClick={() => window.open(state.active_oauth?.verification_url, "_blank", "noopener,noreferrer")}
+                  >
+                    Open Sign-In Page ↗
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
 
         {/* Animated Multi-Stage Process Loading Screen (visible during active setup OR error recovery) */}
         <AnimatePresence initial={false}>

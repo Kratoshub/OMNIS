@@ -532,6 +532,7 @@ export interface ApiClient {
   setupOmniroute?(allowInstall?: boolean, asyncMode?: boolean): Promise<Json>;
   saveOmnirouteApiKey?(apiKey: string): Promise<Json>;
   launchOmnirouteOAuth?(providerId: string): Promise<Json>;
+  quickConnectOmnirouteProvider?(providerId: string): Promise<Json>;
   syncOmnirouteContext?(payload?: {
     project_id?: string | null;
     project_name?: string;
@@ -1264,6 +1265,7 @@ export const api: ApiClient = {
   }),
   saveOmnirouteApiKey: (apiKey) => post<Json>("/system/omniroute/api-key", { api_key: apiKey }),
   launchOmnirouteOAuth: (providerId) => post<Json>(`/system/omniroute/oauth/${encodeURIComponent(providerId)}`, {}),
+  quickConnectOmnirouteProvider: (providerId) => post<Json>(`/system/omniroute/quick-connect/${encodeURIComponent(providerId)}`, {}),
   syncOmnirouteContext: (payload = {}) => post<Json>("/system/omniroute/sync-context", {
     user_id: userId(),
     ...payload,

@@ -166,9 +166,11 @@ def test_guided_phases_project_workflow_sync_and_key_security(tmp_path: Path, mo
     assert secret_key not in (tmp_path / "omniroute_state.json").read_text(encoding="utf-8")
     assert eng.is_inference_ready() is True
 
-    # 5. OAuth provider allowlist blocks arbitrary injection
+    # 5. OAuth provider allowlist blocks arbitrary injection (both oauth & quick-connect)
     with pytest.raises(ValueError, match="Unsupported OAuth provider"):
         eng.launch_oauth_provider("gemini && calc.exe")
+    with pytest.raises(ValueError, match="Unsupported OAuth provider"):
+        eng.quick_connect_provider("codex; rm -rf /")
 
     # 6. Model selection prefers reliable auto/* frontier routes over experimental dva/* aliases
     monkeypatch.setattr(

@@ -1943,6 +1943,18 @@ def start_omniroute_oauth(request: Request, provider_id: str) -> dict:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
+@router.post("/omniroute/quick-connect/{provider_id}")
+def quick_connect_omniroute_provider(request: Request, provider_id: str) -> dict:
+    from fastapi import HTTPException
+
+    try:
+        return request.app.state.omniroute_engine.quick_connect_provider(provider_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
 @router.post("/omniroute/sync-context")
 def sync_omniroute_ecosystem_context(request: Request, payload: dict | None = None) -> dict:
     body = payload or {}

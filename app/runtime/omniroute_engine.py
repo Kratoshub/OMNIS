@@ -289,6 +289,7 @@ class OmniRouteEngine:
         self._last_sync_at: str | None = None
         self._last_probe_cache: tuple[float, dict[str, Any]] | None = None
         self._probe_client: httpx.Client | None = None
+        self._active_oauth: dict[str, Any] | None = None
         self._log_tail: list[str] = []
         self._setup_progress: dict[str, Any] = {
             "active": False,
@@ -968,6 +969,7 @@ class OmniRouteEngine:
                 },
                 "shared_envelope": self._envelope.to_dict(),
                 "synced_workflow": dict(self._synced_workflow) if self._synced_workflow else None,
+                "active_oauth": dict(self._active_oauth) if self._active_oauth else None,
                 "last_sync_at": self._last_sync_at,
                 "sync_targets": {
                     "core": True,
@@ -1303,7 +1305,7 @@ class OmniRouteEngine:
         return self._run_setup_pipeline(allow_install=allow_install)
 
     def launch_oauth_provider(self, provider_id: str) -> dict[str, Any]:
-        """Launch OmniRoute's documented OAuth login flow for an allowlisted free-tier provider."""
+        """Launch OmniRoute's documented 1-click OAuth login flow (`omniroute oauth start --provider <id>`)."""
         clean = provider_id.strip().lower()
         if clean not in _ALLOWED_OAUTH_PROVIDERS:
             raise ValueError(
@@ -1312,23 +1314,145 @@ class OmniRouteEngine:
         bin_path = self._find_omniroute_bin()
         if not bin_path:
             raise RuntimeError("OmniRoute CLI is not installed yet. Run 1-Click Setup first.")
+        labels = {
+            "gemini": "Google Gemini (Gmail)",
+            "codex": "OpenAI Codex",
+            "copilot": "GitHub Copilot",
+            "claude-code": "Claude Code",
+            "kiro": "Amazon Kiro (Google)",
+            "antigravity": "Antigravity",
+        }
+        label = labels.get(clean, clean.title())
+        cmd = [bin_path, "oauth", "start", "--provider", clean]
+        if clean == "kiro":
+            cmd.extend(["--social", "google"])
         popen_kwargs: dict[str, Any] = {
             "stdout": subprocess.PIPE,
             "stderr": subprocess.STDOUT,
             "text": True,
             "encoding": "utf-8",
             "errors": "replace",
+            "bufsize": 1,
         }
         if os.name == "nt":
             popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        proc = subprocess.Popen([bin_path, "oauth", "start", clean], **popen_kwargs)
-        self._append_log(f"Started OAuth provider connection for '{clean}' via OmniRoute CLI.")
-        threading.Thread(target=self._stream_proc_output, args=(proc,), daemon=True).start()
+        proc = subprocess.Popen(cmd, **popen_kwargs)
+        now_iso = datetime.now(UTC).isoformat(timespec="seconds")
+        with self._lock:
+            self._active_oauth = {
+                "provider": clean,
+                "label": label,
+                "status": "awaiting_browser",
+                "device_code": "",
+                "verification_url": "",
+                "message": f"Browser opened for {label}. Click Allow to finish — OMNIS will auto-sync.",
+                "started_at": now_iso,
+                "updated_at": now_iso,
+            }
+        self._append_log(f"Started 1-click OAuth sign-in for '{label}' via OmniRoute CLI.")
+
+        def _watch_oauth() -> None:
+            url_re = re.compile(r"https?://[^\s)\"'>]+")
+            code_re = re.compile(r"\b([A-Z0-9]{4}-[A-Z0-9]{4})\b")
+            stream = proc.stdout
+            if stream is not None:
+                try:
+                    for raw_line in iter(stream.readline, ""):
+                        if not raw_line:
+                            break
+                        self._append_log(raw_line)
+                        cleaned = _ANSI_ESCAPE_RE.sub("", raw_line).strip()
+                        m_url = url_re.search(cleaned)
+                        m_code = code_re.search(cleaned)
+                        if m_url or m_code:
+                            with self._lock:
+                                if self._active_oauth and self._active_oauth.get("provider") == clean:
+                                    if m_url and not self._active_oauth.get("verification_url"):
+                                        self._active_oauth["verification_url"] = m_url.group(0)
+                                    if m_code:
+                                        self._active_oauth["device_code"] = m_code.group(1)
+                                        self._active_oauth["message"] = (
+                                            f"Enter code {m_code.group(1)} in your browser to link {label}."
+                                        )
+                                    self._active_oauth["updated_at"] = datetime.now(UTC).isoformat(timespec="seconds")
+                except Exception:  # noqa: BLE001
+                    pass
+            rc = proc.wait()
+            if rc == 0:
+                self._refresh_cli_telemetry_worker()
+                with self._lock:
+                    self._last_probe_cache = None
+                    self._mode = "online"
+                    self._fallback_active = False
+                    self._fallback_reason = ""
+                    self._last_sync_at = datetime.now(UTC).isoformat(timespec="seconds")
+                    self._active_oauth = {
+                        "provider": clean,
+                        "label": label,
+                        "status": "connected",
+                        "device_code": "",
+                        "verification_url": "",
+                        "message": f"{label} connected & synced across Core, Chat, Projects & Workflow Studio!",
+                        "started_at": now_iso,
+                        "updated_at": datetime.now(UTC).isoformat(timespec="seconds"),
+                    }
+                    self._save_state()
+                self._publish_event("omniroute.provider.connected", {"provider": clean, "label": label})
+            else:
+                with self._lock:
+                    if self._active_oauth and self._active_oauth.get("provider") == clean:
+                        self._active_oauth["status"] = "failed"
+                        self._active_oauth["message"] = (
+                            f"Sign-in for {label} did not complete (code {rc}). Click the card to retry."
+                        )
+                        self._active_oauth["updated_at"] = datetime.now(UTC).isoformat(timespec="seconds")
+
+        threading.Thread(target=_watch_oauth, daemon=True, name=f"omnis-oauth-{clean}").start()
         return {
             "ok": True,
             "provider": clean,
-            "message": f"Browser authorization launched for {clean}. Complete sign-in and OMNIS will auto-sync your models.",
+            "label": label,
+            "message": f"Browser sign-in opened for {label}. Click Allow and OMNIS will auto-sync your models.",
             "dashboard_url": f"{self._gateway_root_url()}/dashboard",
+        }
+
+    def quick_connect_provider(self, provider_id: str) -> dict[str, Any]:
+        """True 1-click Zero-Dashboard onboarding: ensure local OmniRoute is live, then launch OAuth sign-in."""
+        clean = provider_id.strip().lower()
+        if clean not in _ALLOWED_OAUTH_PROVIDERS:
+            raise ValueError(
+                f"Unsupported OAuth provider '{provider_id}'. Allowed: {', '.join(sorted(_ALLOWED_OAUTH_PROVIDERS))}."
+            )
+        probe = self.probe_omniroute(timeout=1.0, force=True)
+        if probe["reachable"]:
+            return self.launch_oauth_provider(clean)
+
+        # Boot OmniRoute first in background, then immediately trigger OAuth sign-in once live
+        def _boot_and_oauth() -> None:
+            res = self._run_setup_pipeline(allow_install=True)
+            if res.get("ok") or self.probe_omniroute(timeout=1.2, force=True)["reachable"]:
+                try:
+                    self.launch_oauth_provider(clean)
+                except Exception as exc:  # noqa: BLE001
+                    self._append_log(f"Quick-connect OAuth launch failed: {exc}")
+
+        with self._lock:
+            self._set_progress(
+                active=True,
+                stage="checking_environment",
+                status="running",
+                step_index=1,
+                percent=10,
+                message=f"Starting local OmniRoute gateway before signing into {clean.title()}...",
+            )
+            t = threading.Thread(target=_boot_and_oauth, daemon=True, name=f"omnis-quick-connect-{clean}")
+            self._setup_thread = t
+            t.start()
+        return {
+            "ok": True,
+            "accepted": True,
+            "provider": clean,
+            "message": f"Starting local OmniRoute gateway — your {clean.title()} sign-in window will open automatically in a few seconds.",
         }
 
     def stop_omniroute(self, *, refresh_status: bool = True) -> dict[str, Any]:
