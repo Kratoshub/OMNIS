@@ -389,6 +389,32 @@ class AutonomousExecutionEngine:
             except Exception:  # noqa: BLE001, S110
                 pass
 
+    def _estimate_task_duration_seconds(
+        self,
+        objective: str,
+        *,
+        use_live_synthesis: bool,
+    ) -> float:
+        """Estimate realistic total build duration based on task complexity and active Online/Hybrid/Local mode."""
+        if not use_live_synthesis:
+            return 25.0
+        archetype = _detect_domain_archetype(objective)
+        is_fs = should_build_fullstack(objective, archetype)
+        words = len((objective or "").split())
+        rmode = self._active_routing_mode()
+        is_frontier = (
+            (rmode == "online" and self._omniroute_engine is not None and self._omniroute_engine.is_inference_ready())
+            or (rmode == "hybrid" and self._hybrid_online is not None and self._hybrid_online.is_ready())
+        )
+        if is_frontier:
+            base = 165.0 if is_fs else 85.0
+            extra = min(105.0, max(0.0, (words - 12) * 2.2))
+            return round(base + extra, 1)
+        # Local single-GPU Ollama sequential synthesis
+        base = 330.0 if is_fs else 160.0
+        extra = min(210.0, max(0.0, (words - 12) * 3.5))
+        return round(base + extra, 1)
+
     def _estimate_remaining_seconds(self, completed_stages: set[str]) -> float:
         velocities = self._database.get_stage_velocities()
         rem = 0.0
@@ -893,9 +919,7 @@ class AutonomousExecutionEngine:
                 "(deterministic local template; no local coding model active)."
             )
         )
-        initial_eta = self._estimate_remaining_seconds(set())
-        if use_live_synthesis:
-            initial_eta = max(initial_eta, 45.0)
+        initial_eta = self._estimate_task_duration_seconds(objective, use_live_synthesis=use_live_synthesis)
         plan_model = self.model_orchestrator.select_for_stage("Planning")
 
         subtasks = [

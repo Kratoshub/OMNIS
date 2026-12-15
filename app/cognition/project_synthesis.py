@@ -873,6 +873,7 @@ CRITICAL:
     ) -> tuple[dict[str, str], str]:
         coder_model = self.select_live_model("coder")
         display_model = self.active_display_model("coder")
+        is_frontier = display_model.startswith(("omniroute/", "hybrid/"))
         s1 = blueprint["stage_1_objective"]
         s2 = blueprint["stage_2_architecture"]
         ic = blueprint["interface_contract"]
@@ -885,13 +886,39 @@ CRITICAL:
 
         # 1. Generate index.html FIRST so JS & CSS lock onto the exact real DOM!
         if on_progress:
-            on_progress(f"Synthesizing index.html ({ui_theme} theme) with {display_model}...")
-        canvas_rule = (
-            '- Include a visible `<canvas id="game-canvas" width="760" height="460"></canvas>` inside a `.ui-card` in `<main>` (plus KPI HUD `.ui-stat-grid` and control buttons with `<i data-lucide="..."></i>` icons).'
-            if needs_canvas
-            else "- Compose a polished product layout inside `<main class=\"ui-container\">` using `.ui-stat-grid` KPI cards, `.ui-card` glass panels, `.ui-btn` buttons with `<i data-lucide=\"...\"></i>` icons, and semantic controls."
-        )
-        html_prompt = f"""Generate ONLY the complete, production-quality `index.html` file for:
+            on_progress(
+                f"Synthesizing bespoke index.html with {display_model}..."
+                if is_frontier
+                else f"Synthesizing index.html ({ui_theme} theme) with {display_model}..."
+            )
+        if is_frontier:
+            canvas_rule = (
+                '- Include a crisp interactive `<canvas id="game-canvas" width="760" height="460"></canvas>` with a clean HUD and controls.'
+                if needs_canvas
+                else "- Design an original, domain-authentic layout with clean sticky navigation (never overlapping main content), rich visual hierarchy, and interactive controls."
+            )
+            html_prompt = f"""You are a Principal Product Designer & Staff Frontend Engineer with FULL creative freedom.
+Generate ONLY the complete, bespoke, production-quality `index.html` file for:
+OBJECTIVE: "{objective}"
+PROJECT NAME: "{project_name}"
+APPLICATION TYPE: {s1["application_type"]}
+REQUIREMENTS:
+{reqs_bullet}
+
+MANDATORY ARCHITECTURE CONTRACT (no rigid UI pack — design your own bespoke layout & classes):
+- Valid `<!DOCTYPE html>` document with `<html lang="en">` and responsive `<meta name="viewport" ...>`.
+- Link `<link rel="stylesheet" href="{entry_css}" />` in `<head>` and `<script src="{entry_js}"></script>` before `</body>` (NO `type="module"`, NO external CDNs).
+- MUST include EVERY one of these exact HTML `id` attributes somewhere in the body: {json.dumps(dom_ids)}
+{canvas_rule}
+- FORBIDDEN: Do NOT include generic SaaS pricing tables or placeholder lorem ipsum.
+- Output ONLY raw HTML code (no markdown explanation)."""
+        else:
+            canvas_rule = (
+                '- Include a visible `<canvas id="game-canvas" width="760" height="460"></canvas>` inside a `.ui-card` in `<main>` (plus KPI HUD `.ui-stat-grid` and control buttons with `<i data-lucide="..."></i>` icons).'
+                if needs_canvas
+                else "- Compose a polished product layout inside `<main class=\"ui-container\">` using `.ui-stat-grid` KPI cards, `.ui-card` glass panels, `.ui-btn` buttons with `<i data-lucide=\"...\"></i>` icons, and semantic controls."
+            )
+            html_prompt = f"""Generate ONLY the complete, production-quality `index.html` file for:
 OBJECTIVE: "{objective}"
 PROJECT NAME: "{project_name}"
 APPLICATION TYPE: {s1["application_type"]}
@@ -910,7 +937,12 @@ MANDATORY CONTRACT:
 - Output ONLY raw HTML code (no markdown explanation)."""
 
         raw_html = _strip_think_and_fences(
-            self._call_ollama(model=coder_model, prompt=html_prompt, max_tokens=1900, temperature=0.15)
+            self._call_ollama(
+                model=coder_model,
+                prompt=html_prompt,
+                max_tokens=4096 if is_frontier else 1900,
+                temperature=0.3 if is_frontier else 0.15,
+            )
         )
         index_html = self._ensure_html_contract(
             raw_html, project_name, entry_css, entry_js, dom_ids, needs_canvas, ui_theme=ui_theme
@@ -918,8 +950,21 @@ MANDATORY CONTRACT:
 
         # 2. Generate styles.css matched to index.html
         if on_progress:
-            on_progress(f"Synthesizing {entry_css} with {coder_model}...")
-        css_prompt = f"""Generate ONLY the domain-specific `{entry_css}` stylesheet for:
+            on_progress(f"Synthesizing {entry_css} with {display_model}...")
+        if is_frontier:
+            css_prompt = f"""You are a Principal Product Designer crafting a bespoke, award-winning `{entry_css}` stylesheet for:
+OBJECTIVE: "{objective}" ({s1["application_type"]})
+
+HERE IS THE EXACT `index.html` YOU ARE STYLING:
+```html
+{index_html[:5000]}
+```
+
+REQUIREMENTS:
+- Write a complete, self-contained, production-grade CSS design system with custom `:root` tokens, refined color harmony, crisp typography, responsive grids, proper spacing below any sticky header (never overlapping content!), hover states, smooth transitions, and WCAG AA contrast.
+- Output ONLY raw valid CSS code."""
+        else:
+            css_prompt = f"""Generate ONLY the domain-specific `{entry_css}` stylesheet for:
 OBJECTIVE: "{objective}" ({s1["application_type"]})
 
 HERE IS THE EXACT `index.html` YOU ARE STYLING:
@@ -933,7 +978,12 @@ REQUIREMENTS:
 - Style any custom app classes, HUD layouts, lists, or canvas wrappers cleanly. Output ONLY raw valid CSS code."""
 
         styles_css = _strip_think_and_fences(
-            self._call_ollama(model=coder_model, prompt=css_prompt, max_tokens=1600, temperature=0.15)
+            self._call_ollama(
+                model=coder_model,
+                prompt=css_prompt,
+                max_tokens=3200 if is_frontier else 1600,
+                temperature=0.3 if is_frontier else 0.15,
+            )
         )
         if len(styles_css) < 40:
             styles_css = (

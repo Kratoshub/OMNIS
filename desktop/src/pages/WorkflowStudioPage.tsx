@@ -466,9 +466,21 @@ export function WorkflowStudioPage() {
                         const elapsedSec = Number.isFinite(startedTs)
                           ? Math.max(0, Math.floor((nowMs - startedTs) / 1000))
                           : null;
-                        const elapsedLabel = elapsedSec !== null
-                          ? `${Math.floor(elapsedSec / 60)}:${String(elapsedSec % 60).padStart(2, "0")}`
-                          : "";
+                        const fmtMinSec = (sec: number) =>
+                          `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+                        const elapsedLabel = elapsedSec !== null ? fmtMinSec(elapsedSec) : "";
+                        const estTotal = Math.max(
+                          0,
+                          Math.round(Number(wf.initial_eta_seconds ?? wf.remaining_seconds ?? 0)),
+                        );
+                        const estRemaining =
+                          estTotal > 0 && elapsedSec !== null ? Math.max(0, estTotal - elapsedSec) : null;
+                        const estLabel =
+                          estTotal > 0
+                            ? estRemaining !== null && estRemaining > 0
+                              ? `Est. ~${Math.max(1, Math.round(estTotal / 60))}m (~${fmtMinSec(estRemaining)} left)`
+                              : `Est. ~${Math.max(1, Math.round(estTotal / 60))}m (finishing up…)`
+                            : "";
                         const liveStep = String(wf.current_subtask ?? "Synthesizing application modules…");
                         return (
                           <div
@@ -488,6 +500,11 @@ export function WorkflowStudioPage() {
                             {elapsedLabel && (
                               <span className="mono muted" style={{ fontSize: 11 }}>
                                 · Live {elapsedLabel}
+                              </span>
+                            )}
+                            {estLabel && (
+                              <span className="mono" style={{ fontSize: 11, color: "var(--gold-bright)" }}>
+                                · {estLabel}
                               </span>
                             )}
                           </div>

@@ -1576,10 +1576,14 @@ def _synthesize_bespoke_relational_page_html(
     ollama_caller: Callable[..., str],
     styles_css: str = "",
 ) -> str:
-    """Have the coding model write a bespoke HTML5 page wired to multi-entity window.AppApi."""
+    """Have a Frontier model write a 100% bespoke, unchained HTML5 + CSS + JS page wired to OMNIS's live window.AppApi.
+
+    In Online/Hybrid frontier mode, OMNIS intentionally disconnects its local-model UI Pack (/styles.css)
+    so the frontier model exercises full creative & engineering capability while obeying OMNIS's locked
+    relational backend contract (/api.js, exact entity field names, and navigation routes).
+    """
+    _ = styles_css  # intentionally unused in frontier mode so static local CSS never handcuffs frontier models
     nav_spec = ", ".join(f'{p["title"]} -> /pages/{p["slug"]}.html' for p in schema["pages"])
-    css_classes = sorted(set(re.findall(r"\.([a-zA-Z][a-zA-Z0-9_-]{1,32})\s*[{,:]", styles_css)))[:24]
-    css_hint = f"AVAILABLE CSS CLASSES IN /styles.css: {', '.join('.' + c for c in css_classes)}\n" if css_classes else ""
 
     entity_table = page.get("entity")
     api_summary_lines = [
@@ -1597,28 +1601,26 @@ def _synthesize_bespoke_relational_page_html(
             "interactive filterable Selected Work / Projects showcase cards loaded live from `window.AppApi`, "
             "visual Skills & Capabilities section with animated mastery bars, Experience timeline, and a working Contact Form wired to `POST` via `window.AppApi`."
             if is_portfolio_home
-            else "PRIMARY PURPOSE: Relational Dashboard showing live counts from `await window.AppApi.stats()` across all entities, interactive Chart.js visualization (`/vendor/chart.umd.js`), live search/filtering, and quick links to each entity page."
+            else "PRIMARY PURPOSE: Flagship Home / Storefront / Dashboard experience tailored 100% to this exact product and industry (e.g. for e-commerce: editorial storefront hero, live product grid with prices/ratings/categories, slide-over shopping cart drawer & checkout; for SaaS/clinical/ops: executive command center with Chart.js analytics via `/vendor/chart.umd.js`, live KPIs from `await window.AppApi.stats()`, instant search/filtering, and quick navigation)."
         )
     )
 
     prompt = (
-        f'You are a Principal Product Designer & Staff Frontend Engineer crafting a production-grade, bespoke web application page for "{project_name}" ({schema["domain"]}).\n'
+        f'You are a Principal Product Designer & Staff Frontend Engineer with FULL creative freedom crafting a bespoke, award-winning web application page for "{project_name}" ({schema["domain"]}).\n'
         f'USER REQUEST: "{objective}"\n'
         f'CURRENT PAGE: {page["title"]} (slug: {page["slug"]}, purpose: {page.get("purpose", page["title"])})\n'
         f'{focus_spec}\n'
-        f'TOP NAVIGATION LINKS (MUST include exact hrefs): {nav_spec}\n'
-        f'STYLESHEET (MUST include exact tag in <head>): <link rel="stylesheet" href="/styles.css" />\n'
-        f'{css_hint}'
-        f'OFFLINE CHARTING LIBRARY (optional for dashboards/analytics): <script src="/vendor/chart.umd.js"></script>\n'
-        f'LIVE BACKEND API SCRIPT (MUST include): <script src="/api.js"></script>\n'
-        "LIVE MULTI-ENTITY API CLIENT (already loaded via /api.js):\n"
+        f'NAVIGATION ROUTES (MUST include exact hrefs): {nav_spec}\n'
+        f'OFFLINE CHARTING LIBRARY (optional for analytics/dashboards): <script src="/vendor/chart.umd.js"></script>\n'
+        f'LIVE BACKEND API SCRIPT (MUST include before </body>): <script src="/api.js"></script>\n'
+        "OMNIS LOCKED BACKEND ARCHITECTURE CONTRACT (already loaded via /api.js):\n"
         "  - await window.AppApi.stats() -> { counts: { <table>: n }, total_records, entity_count, relationship_count }\n"
         + "\n".join(api_summary_lines)
-        + "\n\nFRONTIER-GRADE PRODUCT QUALITY CONSTITUTION:\n"
-        "- Do NOT build a generic bare CRUD table. Build a rich, executive-grade SaaS workspace tailored authentically to this exact industry.\n"
-        "- Include: polished navigation shell with active state, live KPI metric strip with real computed values, instant client-side search + status/category filter pills, interactive Chart.js visualization on dashboard/analytics views (using `/vendor/chart.umd.js`), clean modal or slide-over creation/edit form, status badges, empty states, and subtle micro-interactions.\n"
-        "- Use ONLY exact field names from the entity schema above when posting JSON to `window.AppApi.<entity>.create(...)` / `.update(id, ...)`.\n"
-        "- Guard all forms with `event.preventDefault()`. Zero external CDN links. Zero TODO placeholders.\n"
+        + "\n\nFRONTIER DESIGN & ENGINEERING FREEDOM:\n"
+        "- Do NOT rely on any external stylesheet or generic template. Write your own complete, self-contained `<style>` design system inside `<head>` tailored authentically to this exact brand and domain.\n"
+        "- Craft a truly distinctive, modern visual hierarchy: refined color palette with CSS custom properties (`:root` + `[data-theme=\"light\"]` toggle), generous spacing, clean sticky header that NEVER overlaps content below it, crisp typography, custom SVG icons/illustrations where appropriate, instant search & filter pills, smooth slide-over drawers or modals, toast feedback, and subtle CSS micro-interactions.\n"
+        "- Every interactive feature (lists, creation forms, cart/orders, filters, deletions) MUST persist live via `window.AppApi.<entity>` using ONLY the exact field names listed above.\n"
+        "- Guard all forms with `event.preventDefault()`. Zero external CDN links. Zero TODO placeholders. WCAG AA contrast in both dark and light modes.\n"
         "- Return ONLY the complete HTML document starting with <!DOCTYPE html> and ending with </html>."
     )
     try:
@@ -1626,16 +1628,13 @@ def _synthesize_bespoke_relational_page_html(
             model=model_used,
             prompt=prompt,
             json_mode=False,
-            max_tokens=6144,
-            temperature=0.25,
+            max_tokens=8192,
+            temperature=0.35,
         )
         html = _strip_code_fences(raw)
         low = html.lower()
         if len(html) >= 400 and ("<!doctype html" in low or "<html" in low) and "</html>" in low:
-            html = re.sub(r'href=["\'](?:\.\./|\./)?styles\.css["\']', 'href="/styles.css"', html, flags=re.IGNORECASE)
             html = re.sub(r'src=["\'](?:\.\./|\./)?api\.js["\']', 'src="/api.js"', html, flags=re.IGNORECASE)
-            if "/styles.css" not in html and "</head>" in html.lower():
-                html = re.sub(r"</head>", '  <link rel="stylesheet" href="/styles.css" />\n</head>', html, count=1, flags=re.IGNORECASE)
             if "/api.js" not in html and "</body>" in html.lower():
                 html = re.sub(r"</body>", '  <script src="/api.js"></script>\n</body>', html, count=1, flags=re.IGNORECASE)
             return html + "\n"
