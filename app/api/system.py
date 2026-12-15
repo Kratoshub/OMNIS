@@ -1875,29 +1875,52 @@ def delete_user_intelligence_trait(
 # ---------------------------------------------------------------------------
 # OMNIS V2 CP-3 — 3-Mode OmniRoute + Ponytail + Canonical Shared Context
 # ---------------------------------------------------------------------------
-def _sync_active_project_into_omniroute(request: Request, user_id: str = "desktop-user") -> None:
-    """Keep OmniRoute's Canonical Shared Context Envelope synced with the active Project Brain."""
+def _sync_active_project_into_omniroute(
+    request: Request,
+    user_id: str = "desktop-user",
+    preferred_project_id: str | None = None,
+) -> None:
+    """Keep OmniRoute's Canonical Shared Context Envelope synced with the real active Project Brain.
+
+    Never overwrites an already-synced active project/workflow with an arbitrary list[0] fallback.
+    """
     engine = getattr(request.app.state, "omniroute_engine", None)
     proj_svc = getattr(request.app.state, "project_service", None)
     if engine is None or proj_svc is None:
         return
     try:
         projects = list(proj_svc.list(user_id) or [])
-        active = next((p for p in projects if getattr(p, "is_active", False)), None) or (projects[0] if projects else None)
-        if active is not None:
-            current_env = engine.get_shared_envelope()
-            if current_env.get("project_id") != active.id or current_env.get("project_name") != active.name:
-                engine.sync_project_context(
-                    project_id=str(active.id),
-                    project_name=str(active.name),
-                )
+        if not projects:
+            return
+        current_env = engine.get_shared_envelope()
+        target = None
+        if preferred_project_id:
+            target = next((p for p in projects if str(p.id) == str(preferred_project_id)), None)
+        if target is None:
+            # Preserve existing synced project if it still exists; only default to projects[0] when empty
+            existing_id = current_env.get("project_id")
+            if existing_id and any(str(p.id) == str(existing_id) for p in projects):
+                return
+            target = next((p for p in projects if getattr(p, "is_active", False)), None) or projects[0]
+        if target is not None and (
+            current_env.get("project_id") != str(target.id) or current_env.get("project_name") != str(target.name)
+        ):
+            engine.sync_project_context(
+                project_id=str(target.id),
+                project_name=str(target.name),
+            )
     except Exception:  # noqa: BLE001
         pass
 
 
 @router.get("/omniroute/status")
-def get_omniroute_status(request: Request, user_id: str = "desktop-user", force: bool = False) -> dict:
-    _sync_active_project_into_omniroute(request, user_id=user_id)
+def get_omniroute_status(
+    request: Request,
+    user_id: str = "desktop-user",
+    force: bool = False,
+    project_id: str | None = None,
+) -> dict:
+    _sync_active_project_into_omniroute(request, user_id=user_id, preferred_project_id=project_id)
     return request.app.state.omniroute_engine.status(force_probe=force)
 
 

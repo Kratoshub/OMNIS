@@ -257,7 +257,12 @@ export function OmniRoutePanel() {
   // Keep Canonical Shared Context Envelope synced whenever active project changes
   useEffect(() => {
     if (!activeProject) return;
-    if (state?.shared_envelope?.project_id === activeProject.id) return;
+    if (
+      state?.shared_envelope?.project_id === activeProject.id
+      && state?.shared_envelope?.project_name === activeProject.name
+    ) {
+      return;
+    }
     void api.syncOmnirouteContext?.({
       project_id: activeProject.id,
       project_name: activeProject.name,
@@ -270,7 +275,7 @@ export function OmniRoutePanel() {
         }
       })
       .catch(() => {});
-  }, [activeProject, state?.shared_envelope?.project_id, applyStatusToCore]);
+  }, [activeProject, state?.shared_envelope?.project_id, state?.shared_envelope?.project_name, applyStatusToCore]);
 
   const switchMode = async (mode: ConnectivityMode) => {
     setNotice("");
