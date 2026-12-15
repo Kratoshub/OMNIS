@@ -95,3 +95,67 @@ def test_workflow_85_percent_approval_triggers_os_alert_for_nested_and_direct_ev
     )
     assert direct_alert is not None
     assert "Siva Portfolio" in direct_alert["title"]
+
+
+def test_frontier_bespoke_html_is_preserved_and_not_overwritten_by_template(tmp_path: Path) -> None:
+    """Real Frontier models writing original CSS classes (no internal ds-* classes) must be kept verbatim."""
+    bespoke_marker = "BESPOKE_FRONTIER_EDITORIAL_PORTFOLIO_V2"
+    bespoke_html = f"""<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Siva — Systems Engineer</title>
+  <style>
+    :root {{ --ink: #f8fafc; --bg: #05070c; --accent: #38e8ff; }}
+    body {{ margin: 0; font-family: Inter, system-ui, sans-serif; background: var(--bg); color: var(--ink); }}
+    .nav-bar {{ display: flex; justify-content: space-between; padding: 18px 32px; }}
+    .work-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px; }}
+    .work-card {{ border-radius: 16px; padding: 24px; border: 1px solid rgba(255,255,255,0.12); }}
+    @media (max-width: 720px) {{ .nav-bar {{ flex-direction: column; }} }}
+  </style>
+</head>
+<body>
+  <header class="nav-bar"><nav aria-label="Main navigation"><a href="#work">Work</a><a href="#contact">Contact</a></nav></header>
+  <main>
+    <section class="hero-stage" data-marker="{bespoke_marker}">
+      <h1>Siva — Distributed Systems &amp; AI Engineer</h1>
+      <p>Architecting local-first intelligence operating systems, real-time analytics pipelines, and developer tools.</p>
+    </section>
+    <section id="work">
+      <div class="work-grid" id="grid"></div>
+    </section>
+    <section id="contact">
+      <form id="contactForm"><label for="msg">Message</label><input id="msg" name="message" /></form>
+    </section>
+  </main>
+  <script src="/api.js"></script>
+  <script>
+    async function boot() {{
+      const stats = await window.AppApi.stats();
+      const grid = document.getElementById("grid");
+      grid.innerHTML = "<article class='work-card'>Live records: " + stats.total_records + "</article>";
+    }}
+    document.getElementById("contactForm").addEventListener("submit", (e) => {{ e.preventDefault(); }});
+    boot();
+  </script>
+</body>
+</html>"""
+
+    def mock_frontier(**kwargs):
+        if kwargs.get("json_mode"):
+            return "{}"
+        return bespoke_html
+
+    out_dir = tmp_path / "frontier_portfolio"
+    files, arch = synthesize_fullstack_workspace(
+        out_dir,
+        "Create a personal developer portfolio website for Siva",
+        "Siva Portfolio",
+        model_used="omniroute/auto/best-coding",
+        ollama_caller=mock_frontier,
+    )
+    assert bespoke_marker in files["index.html"]
+    assert arch["design_review"]["dashboard"]["passed"] is True
+    assert arch["design_review"]["dashboard"]["score"] >= 85
+

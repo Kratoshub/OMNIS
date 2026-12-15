@@ -212,10 +212,15 @@ class OmnisProjectSynthesisEngine:
         self._cached_models: list[str] | None = None
         self._last_ollama_reachable: bool = False
         self._omniroute_engine: Any = None
+        self._hybrid_online: Any = None
         self.last_actual_model: str = ""
+        self.actual_models_used: list[str] = []
 
     def set_omniroute_engine(self, engine: Any) -> None:
         self._omniroute_engine = engine
+
+    def set_hybrid_online(self, service: Any) -> None:
+        self._hybrid_online = service
 
     def available_models(self, force_refresh: bool = False) -> list[str]:
         if self._cached_models is not None and not force_refresh:
@@ -468,15 +473,24 @@ class OmnisProjectSynthesisEngine:
         deadline_monotonic: float | None = None,
         cancel_event: threading.Event | None = None,
     ) -> str:
-        # Online Free-Tier OmniRoute Waterfall (with Ponytail Compression + Canonical Shared Context + automatic Ollama fallback)
+        # Determine user's active routing mode: local (100% offline), online (OmniRoute), or hybrid (Paid BYOK)
+        routing_mode = "local"
+        if self._omniroute_engine is not None:
+            routing_mode = str(getattr(self._omniroute_engine, "_mode", "local") or "local").lower()
+        elif self._hybrid_online is not None and self._hybrid_online.is_ready():
+            routing_mode = "hybrid"
+
+        # 1. ONLINE MODE: Free-Tier OmniRoute Frontier Waterfall (Ponytail + Shared Context + Ollama fallback)
         if (
-            self._omniroute_engine is not None
+            routing_mode == "online"
+            and self._omniroute_engine is not None
             and self._omniroute_engine.is_inference_ready()
         ):
             if cancel_event is not None and cancel_event.is_set():
                 raise SynthesisCancelledError(f"Synthesis cancelled during stage '{stage}'.")
             try:
-                gw_timeout = float(read_timeout) if read_timeout is not None else STAGE_TIMEOUT_SECONDS.get(stage, 90.0)
+                default_gw = 120.0 if max_tokens >= 4096 else STAGE_TIMEOUT_SECONDS.get(stage, 90.0)
+                gw_timeout = float(read_timeout) if read_timeout is not None else default_gw
                 if deadline_monotonic is not None:
                     rem = deadline_monotonic - time.monotonic()
                     if rem <= 0:
@@ -489,17 +503,54 @@ class OmnisProjectSynthesisEngine:
                     role="coding",
                     max_tokens=max_tokens,
                     temperature=temperature,
-                    timeout=min(gw_timeout, 75.0),
+                    timeout=min(gw_timeout, 120.0),
                 )
                 gw_text = str(gw_out.get("text") or "").strip()
                 if gw_text:
-                    self.last_actual_model = f"omniroute/{gw_out.get('model') or 'gateway'}"
+                    actual = f"omniroute/{gw_out.get('model') or 'gateway'}"
+                    self.last_actual_model = actual
+                    self.actual_models_used.append(actual)
                     return gw_text
             except (SynthesisCancelledError, SynthesisTimeoutError):
                 raise
             except Exception as exc:  # noqa: BLE001
-                local_fallback_name = self.select_live_model("coder") if model.startswith("omniroute/") else model
+                local_fallback_name = self.select_live_model("coder") if model.startswith(("omniroute/", "hybrid/")) else model
                 self._omniroute_engine.record_gateway_fallback(exc, local_model_name=local_fallback_name)
+
+        # 2. HYBRID MODE: User's Paid BYOK Frontier Provider (PrivacyRouter-redacted + audited + Ollama fallback)
+        if (
+            routing_mode == "hybrid"
+            and self._hybrid_online is not None
+            and self._hybrid_online.is_ready()
+        ):
+            if cancel_event is not None and cancel_event.is_set():
+                raise SynthesisCancelledError(f"Synthesis cancelled during stage '{stage}'.")
+            try:
+                default_hyb = 120.0 if max_tokens >= 4096 else STAGE_TIMEOUT_SECONDS.get(stage, 90.0)
+                hyb_timeout = float(read_timeout) if read_timeout is not None else default_hyb
+                if deadline_monotonic is not None:
+                    rem = deadline_monotonic - time.monotonic()
+                    if rem <= 0:
+                        raise SynthesisTimeoutError(f"Global workflow deadline exceeded before stage '{stage}'.")
+                    hyb_timeout = min(hyb_timeout, max(5.0, rem))
+                hyb_sys = system + ("\nRespond with a valid JSON object only." if json_mode else "")
+                hyb_out = self._hybrid_online.generate_sync(
+                    prompt=prompt,
+                    system=hyb_sys,
+                    max_tokens=max_tokens,
+                    temperature=temperature,
+                    timeout=min(hyb_timeout, 120.0),
+                )
+                hyb_text = str(hyb_out.get("text") or "").strip()
+                if hyb_text:
+                    actual = f"hybrid/{hyb_out.get('model') or self._hybrid_online.model}"
+                    self.last_actual_model = actual
+                    self.actual_models_used.append(actual)
+                    return hyb_text
+            except (SynthesisCancelledError, SynthesisTimeoutError):
+                raise
+            except Exception:  # noqa: BLE001
+                pass
 
         # Compress prompt via Ponytail before local synthesis as well so token savings stay active & accurate
         effective_prompt = prompt
@@ -511,8 +562,8 @@ class OmnisProjectSynthesisEngine:
             except Exception:  # noqa: BLE001
                 pass
 
-        # Never send virtual "omniroute/*" IDs to local Ollama — resolve best local coding model immediately
-        local_primary = self.select_live_model("coder") if model.startswith("omniroute/") else model
+        # Never send virtual "omniroute/*" or "hybrid/*" IDs to local Ollama — resolve best local coding model immediately
+        local_primary = self.select_live_model("coder") if model.startswith(("omniroute/", "hybrid/")) else model
 
         # Build resilient model fallback order: primary local model -> retry once -> next smaller coding model
         installed = [m for m in self.available_models() if not self.is_embedding_model(m)]
@@ -566,6 +617,7 @@ class OmnisProjectSynthesisEngine:
                 if not isinstance(text, str) or not text.strip():
                     raise RuntimeError(f"Empty generation response from {candidate}")
                 self.last_actual_model = candidate
+                self.actual_models_used.append(candidate)
                 return text
             except httpx.TimeoutException as exc:
                 raise SynthesisTimeoutError(

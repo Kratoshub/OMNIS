@@ -179,3 +179,48 @@ class HybridOnlineService:
             data = response.json()
         text = data["choices"][0]["message"]["content"]
         return ModelResponse(text=str(text), model=self.model)
+
+    def is_ready(self) -> bool:
+        """True when Hybrid Paid BYOK is explicitly enabled and a user API key is configured."""
+        return bool(self.online_enabled and self.api_key and self.api_key.strip())
+
+    def generate_sync(
+        self,
+        prompt: str,
+        *,
+        system: str | None = None,
+        max_tokens: int = 4096,
+        temperature: float = 0.2,
+        timeout: float = 120.0,
+    ) -> dict[str, Any]:
+        """Synchronous PrivacyRouter-redacted BYOK call for Workflow Studio Hybrid mode."""
+        if not self.is_ready():
+            raise PermissionError("Hybrid Paid BYOK mode is not configured or disabled.")
+        redaction = self.privacy_router.redact(prompt)
+        now = datetime.now(UTC).isoformat(timespec="seconds")
+        self._audit.append(OutboundAuditEntry(
+            now, self.provider_url, self.model, True, True,
+            redaction.redacted_count, redaction.categories, "workflow hybrid BYOK consented and redacted",
+        ))
+        messages: list[dict[str, str]] = []
+        if system and system.strip():
+            messages.append({"role": "system", "content": self.privacy_router.redact(system).sanitized_text})
+        messages.append({"role": "user", "content": redaction.sanitized_text})
+        with httpx.Client(timeout=httpx.Timeout(connect=10.0, read=timeout, write=20.0, pool=10.0)) as client:
+            response = client.post(
+                f"{self.provider_url}/chat/completions",
+                headers={"Authorization": f"Bearer {self.api_key}"},
+                json={
+                    "model": self.model,
+                    "messages": messages,
+                    "max_tokens": max_tokens,
+                    "temperature": temperature,
+                },
+            )
+            response.raise_for_status()
+            data = response.json()
+        choices = data.get("choices") or []
+        text = str((choices[0].get("message") or {}).get("content") or "").strip() if choices else ""
+        if not text:
+            raise RuntimeError(f"Empty response returned by Hybrid BYOK model '{self.model}'")
+        return {"text": text, "model": str(data.get("model") or self.model), "route": "hybrid_byok"}

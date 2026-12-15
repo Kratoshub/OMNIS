@@ -1752,10 +1752,79 @@ def evaluate_design_quality(
     html: str,
     *,
     is_dashboard: bool = False,
+    bespoke_frontier: bool = False,
 ) -> dict[str, Any]:
-    """Evaluate a generated HTML page across 5 design pillars (0-100) and detect contrast/layout defects."""
+    """Evaluate a generated HTML page across 5 design pillars (0-100) and detect contrast/layout defects.
+
+    When ``bespoke_frontier=True``, grades real web-engineering craft (semantic hierarchy, responsive
+    layout, styling, accessibility, live ``window.AppApi`` interactivity, and contrast hygiene) without
+    penalizing frontier models for writing their own original CSS class names instead of OMNIS's
+    internal ``ds-*`` fallback classes.
+    """
     low = html.lower()
     issues: list[str] = []
+
+    if bespoke_frontier:
+        hierarchy = 0
+        if "<h1" in low:
+            hierarchy += 8
+        if any(tok in low for tok in ("<header", "<nav", "<section", "hero")):
+            hierarchy += 6
+        if any(tok in low for tok in ("<article", "<table", "<main", "card", "grid")):
+            hierarchy += 6
+        if hierarchy < 14:
+            issues.append("Weak visual hierarchy (missing semantic h1/header/section structure)")
+
+        consistency = 0
+        if "<style" in low or "/styles.css" in low or "/design-tokens.css" in low:
+            consistency += 10
+        if ":root" in low or "--" in low or "border-radius" in low:
+            consistency += 5
+        if "<nav" in low or "<header" in low:
+            consistency += 5
+        if re.search(r"background(?:-color)?\s*:\s*#(?:fff|ffffff|f8fafc|f4f4f9)", low) and 'data-theme="dark"' in low:
+            consistency = max(0, consistency - 12)
+            issues.append("Contrast hazard: hardcoded light background inside dark theme")
+
+        spacing = 0
+        if 'name="viewport"' in low:
+            spacing += 7
+        if "<main" in low or "<section" in low:
+            spacing += 7
+        if any(tok in low for tok in ("grid", "flex", "@media", "max-width")):
+            spacing += 6
+
+        readability = 0
+        if "aria-label" in low or "role=" in low or "<label" in low:
+            readability += 10
+        if "lang=" in low and "<title" in low:
+            readability += 5
+        if "font-family" in low or "/styles.css" in low or "/design-tokens.css" in low:
+            readability += 5
+
+        modernity = 0
+        if "window.appapi" in low:
+            modernity += 10
+        if any(tok in low for tok in ("addeventlistener", "onsubmit", "onclick", "async function")):
+            modernity += 6
+        if len(html) >= 1400:
+            modernity += 4
+        else:
+            issues.append("Bespoke page too sparse (< 1400 chars)")
+
+        score = hierarchy + consistency + spacing + readability + modernity
+        return {
+            "score": score,
+            "passed": score >= 75 and "window.appapi" in low and len(html) >= 1400,
+            "pillars": {
+                "visual_hierarchy": hierarchy,
+                "consistency": consistency,
+                "spacing": spacing,
+                "readability": readability,
+                "modernity": modernity,
+            },
+            "issues": issues,
+        }
 
     # 1. Visual Hierarchy (0-20)
     hierarchy = 0

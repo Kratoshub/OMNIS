@@ -1585,10 +1585,19 @@ def _synthesize_bespoke_relational_page_html(
         f"  - window.AppApi.{e['table']}.list() / .create({{{', '.join(f['name'] for f in e['fields'])} {', '.join(fk['column'] for fk in e.get('foreign_keys', []))}}}) / .update(id, payload) / .remove(id)"
         for e in schema["entities"]
     ]
+    is_portfolio_home = (not entity_table) and _is_portfolio_objective(objective)
     focus_spec = (
         f"PRIMARY ENTITY FOR THIS PAGE: `{entity_table}` (must load live rows via `window.AppApi.{entity_table}.list()`, allow creating & deleting via `window.AppApi.{entity_table}.create/remove`, and populate any parent foreign-key `<select>` dropdowns from their parent `window.AppApi.<parent>.list()`!)"
         if entity_table
-        else "PRIMARY PURPOSE: Relational Dashboard showing live counts from `await window.AppApi.stats()` across all entities plus quick links to each entity page."
+        else (
+            "PRIMARY PURPOSE: Editorial Personal Portfolio Landing Website (NOT an admin dashboard!). "
+            "Craft a stunning, award-winning personal portfolio with: sticky glass topbar with smooth anchor links + light/dark toggle, "
+            "cinematic hero section with bold typography and live metrics from `await window.AppApi.stats()`, "
+            "interactive filterable Selected Work / Projects showcase cards loaded live from `window.AppApi`, "
+            "visual Skills & Capabilities section with animated mastery bars, Experience timeline, and a working Contact Form wired to `POST` via `window.AppApi`."
+            if is_portfolio_home
+            else "PRIMARY PURPOSE: Relational Dashboard showing live counts from `await window.AppApi.stats()` across all entities, interactive Chart.js visualization (`/vendor/chart.umd.js`), live search/filtering, and quick links to each entity page."
+        )
     )
 
     prompt = (
@@ -1728,19 +1737,17 @@ def synthesize_fullstack_workspace(
     is_frontier_model = (
         ollama_caller is not None
         and (
-            low_model.startswith("omniroute/")
+            low_model.startswith(("omniroute/", "hybrid/"))
             or any(tok in low_model for tok in ("claude", "gemini", "gpt-4", "gpt-5", "sonnet", "opus", "qwen3"))
         )
     )
     styles_bundle = files.get("frontend/styles.css", "") + "\n" + files.get("frontend/components.css", "")
-    for pg in schema["pages"]:
+
+    def _build_single_page(pg: dict[str, Any]) -> tuple[dict[str, Any], str, dict[str, Any]]:
         entity_table = pg.get("entity")
         is_dash = not entity_table
-        if on_progress:
-            on_progress(
-                f"{'Synthesizing frontier bespoke' if is_frontier_model else 'Building domain-native'} {pg['file']} ({pg['title']})"
-            )
         page_html = ""
+        used_bespoke = False
         if is_frontier_model and ollama_caller is not None:
             try:
                 candidate_html = _synthesize_bespoke_relational_page_html(
@@ -1752,8 +1759,9 @@ def synthesize_fullstack_workspace(
                     ollama_caller=ollama_caller,
                     styles_css=styles_bundle,
                 )
-                if len(candidate_html) >= 600 and "window.AppApi" in candidate_html:
+                if len(candidate_html) >= 1400 and "window.AppApi" in candidate_html:
                     page_html = candidate_html
+                    used_bespoke = True
             except Exception:  # noqa: BLE001
                 page_html = ""
         if not page_html:
@@ -1787,7 +1795,11 @@ def synthesize_fullstack_workspace(
                     lifecycle_stages=lifecycles_map.get(entity_table),
                 )
 
-        review = evaluate_design_quality(page_html, is_dashboard=is_dash)
+        review = evaluate_design_quality(
+            page_html,
+            is_dashboard=is_dash,
+            bespoke_frontier=used_bespoke,
+        )
         if not review["passed"]:
             page_html = (
                 (
@@ -1819,8 +1831,35 @@ def synthesize_fullstack_workspace(
                 )
             )
             review = evaluate_design_quality(page_html, is_dashboard=is_dash)
-        design_reviews[pg["slug"]] = review
-        files[pg["file"]] = page_html
+        return pg, page_html, review
+
+    # Online/Hybrid Frontier mode: parallelize independent HTML pages (3x-4x faster!).
+    # Local Ollama mode: keep sequential (max_workers=1) to respect single-GPU VRAM.
+    pages_list = list(schema["pages"])
+    if is_frontier_model and len(pages_list) > 1:
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+
+        if on_progress:
+            on_progress(
+                f"Synthesizing {len(pages_list)} bespoke frontier pages in parallel ({model_used})..."
+            )
+        with ThreadPoolExecutor(max_workers=min(3, len(pages_list))) as pool:
+            futures = {pool.submit(_build_single_page, pg): pg for pg in pages_list}
+            for fut in as_completed(futures):
+                pg_done, html_done, rev_done = fut.result()
+                design_reviews[pg_done["slug"]] = rev_done
+                files[pg_done["file"]] = html_done
+                if on_progress:
+                    on_progress(
+                        f"Completed frontier bespoke {pg_done['file']} ({pg_done['title']} · Design {rev_done['score']}/100)"
+                    )
+    else:
+        for pg in pages_list:
+            if on_progress:
+                on_progress(f"Building domain-native {pg['file']} ({pg['title']})")
+            pg_done, html_done, rev_done = _build_single_page(pg)
+            design_reviews[pg_done["slug"]] = rev_done
+            files[pg_done["file"]] = html_done
 
     avg_design_score = round(
         sum(r["score"] for r in design_reviews.values()) / max(1, len(design_reviews)),

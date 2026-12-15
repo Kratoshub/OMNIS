@@ -574,6 +574,7 @@ async def lifespan(app: FastAPI):
     )
     app.state.intelligence.set_omniroute_engine(app.state.omniroute_engine)
     app.state.autonomous_engine.set_omniroute_engine(app.state.omniroute_engine)
+    app.state.autonomous_engine.set_hybrid_online(app.state.hybrid_online)
     app.state.voice_engine = SignatureVoiceEngine(
         storage_path=Path(settings.database_path).parent / "voice_prefs.json",
     )

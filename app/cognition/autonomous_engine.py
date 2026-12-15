@@ -232,6 +232,7 @@ class AutonomousExecutionEngine:
             timeout_seconds=settings.synthesis_timeout_seconds,
         )
         self._omniroute_engine: Any = None
+        self._hybrid_online: Any = None
         self.model_orchestrator = StageModelOrchestrator(model_registry, self._synthesis)
         self._control_flags: dict[str, str] = {}  # workflow_id -> "PAUSE" | "CANCEL"
         self._pause_events: dict[str, threading.Event] = {}  # set = running, cleared = paused
@@ -243,6 +244,18 @@ class AutonomousExecutionEngine:
         self._omniroute_engine = engine
         if self._synthesis is not None and hasattr(self._synthesis, "set_omniroute_engine"):
             self._synthesis.set_omniroute_engine(engine)
+
+    def set_hybrid_online(self, service: Any) -> None:
+        self._hybrid_online = service
+        if self._synthesis is not None and hasattr(self._synthesis, "set_hybrid_online"):
+            self._synthesis.set_hybrid_online(service)
+
+    def _active_routing_mode(self) -> str:
+        if self._omniroute_engine is not None:
+            return str(getattr(self._omniroute_engine, "_mode", "local") or "local").lower()
+        if self._hybrid_online is not None and self._hybrid_online.is_ready():
+            return "hybrid"
+        return "local"
 
     def _should_use_live_synthesis(self, synthesis_mode: str | None = None) -> bool:
         mode = (synthesis_mode or get_settings().synthesis_mode or "auto").lower()
@@ -1226,11 +1239,15 @@ class AutonomousExecutionEngine:
                 self._save_and_broadcast(wf)
 
             coder_model = self._synthesis.select_live_model("coder")
-            if self._omniroute_engine is not None and self._omniroute_engine.is_inference_ready():
+            rmode = self._active_routing_mode()
+            if rmode == "online" and self._omniroute_engine is not None and self._omniroute_engine.is_inference_ready():
                 gw_model = self._omniroute_engine.select_gateway_model(preferred_role="coding")
                 if gw_model:
                     coder_model = f"omniroute/{gw_model}"
+            elif rmode == "hybrid" and self._hybrid_online is not None and self._hybrid_online.is_ready():
+                coder_model = f"hybrid/{self._hybrid_online.model}"
             self._synthesis.last_actual_model = ""
+            self._synthesis.actual_models_used = []
             fs_files, _fs_arch = synthesize_fullstack_workspace(
                 proot,
                 wf["objective"],
@@ -1239,7 +1256,13 @@ class AutonomousExecutionEngine:
                 ollama_caller=self._synthesis._call_ollama,
                 on_progress=_on_fs_step,
             )
-            actual_model = self._synthesis.last_actual_model or coder_model
+            used_list = list(getattr(self._synthesis, "actual_models_used", []) or [])
+            frontier_hits = [m for m in used_list if m.startswith(("omniroute/", "hybrid/"))]
+            actual_model = (
+                max(set(frontier_hits), key=frontier_hits.count)
+                if frontier_hits
+                else (self._synthesis.last_actual_model or coder_model)
+            )
             wf["active_model"] = actual_model
             if actual_model != coder_model and (proot / "architecture.json").is_file():
                 try:
@@ -1721,7 +1744,8 @@ class AutonomousExecutionEngine:
         model_stage_key: str | None = None,
     ) -> None:
         decision = self.model_orchestrator.select_for_stage(model_stage_key or stage_name)
-        if self._omniroute_engine is not None and self._omniroute_engine.is_inference_ready():
+        rmode = self._active_routing_mode()
+        if rmode == "online" and self._omniroute_engine is not None and self._omniroute_engine.is_inference_ready():
             gw_model = self._omniroute_engine.select_gateway_model(preferred_role="workflow")
             if gw_model:
                 decision = {
@@ -1730,6 +1754,13 @@ class AutonomousExecutionEngine:
                     "rationale": f"{decision['rationale']} · Routed via OmniRoute Online Free-Tier (auto-fallback to Local Ollama)",
                     "fallback_used": False,
                 }
+        elif rmode == "hybrid" and self._hybrid_online is not None and self._hybrid_online.is_ready():
+            decision = {
+                **decision,
+                "active_model": f"hybrid/{self._hybrid_online.model}",
+                "rationale": f"{decision['rationale']} · Routed via Hybrid Paid BYOK (PrivacyRouter-redacted + Ollama fallback)",
+                "fallback_used": False,
+            }
         wf["model_decisions"].append(decision)
         wf["current_stage"] = stage_name
         wf["progress_percent"] = pct
