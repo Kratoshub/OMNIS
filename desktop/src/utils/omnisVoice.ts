@@ -139,21 +139,14 @@ export interface ListenCallbacks {
   onEnd: () => void;
 }
 
-/** Start bundled microphone Speech-to-Text synchronized with Living Core audio amplitude. */
+/** Start bundled microphone Speech-to-Text synchronized with Living Core audio amplitude.
+ *
+ * Inside Electron (where Chromium blocks Google's cloud webkitSpeechRecognition with a `network` error),
+ * automatically routes through OMNIS's 100% local Windows Speech Recognition backend (`/system/voice/listen`).
+ */
 export async function startOmnisListening(callbacks: ListenCallbacks): Promise<boolean> {
   stopOmnisListening();
   stopOmnisVoiceOutput();
-
-  const win = window as unknown as Record<string, unknown>;
-  const SpeechCtor = (win.SpeechRecognition || win.webkitSpeechRecognition) as
-    | (new () => SpeechRecLike)
-    | undefined;
-
-  if (!SpeechCtor) {
-    callbacks.onError("Bundled Speech-to-Text is unavailable in this browser runtime.");
-    callbacks.onEnd();
-    return false;
-  }
 
   // Start real microphone RMS amplitude meter -> Living Core 60fps loop
   try {
@@ -185,6 +178,48 @@ export async function startOmnisListening(callbacks: ListenCallbacks): Promise<b
     // Continue recognition cleanly even if WebAudio RMS meter is blocked
   }
 
+  const runLocalBackendStt = async (): Promise<boolean> => {
+    useCoreStore.getState().setCoreState("USER_TYPING", "Listening locally via Windows Speech Recognition…");
+    try {
+      const res = await fetch(`${getApiBaseUrl()}/system/voice/listen`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ timeout_seconds: 8 }),
+      });
+      const data = (await res.json()) as { ok?: boolean; transcript?: string; error?: string };
+      stopMicMeter();
+      const spoken = String(data?.transcript ?? "").trim();
+      if (spoken) {
+        callbacks.onTranscript(spoken, true);
+        callbacks.onComplete(spoken);
+        callbacks.onEnd();
+        return true;
+      }
+      if (data?.error) {
+        callbacks.onError(data.error);
+      }
+      callbacks.onEnd();
+      return false;
+    } catch (err) {
+      stopMicMeter();
+      callbacks.onError(err instanceof Error ? err.message : "Local voice recognition failed.");
+      callbacks.onEnd();
+      return false;
+    }
+  };
+
+  // Inside Electron desktop runtime, Chromium's cloud webkitSpeechRecognition always throws `network`;
+  // use OMNIS's 100% local Windows STT directly!
+  const isElectron = typeof window !== "undefined" && Boolean((window as unknown as { omnisDesktop?: unknown }).omnisDesktop);
+  const win = window as unknown as Record<string, unknown>;
+  const SpeechCtor = (win.SpeechRecognition || win.webkitSpeechRecognition) as
+    | (new () => SpeechRecLike)
+    | undefined;
+
+  if (isElectron || !SpeechCtor) {
+    return runLocalBackendStt();
+  }
+
   let latestFinal = "";
   let latestInterim = "";
   const rec = new SpeechCtor();
@@ -213,8 +248,12 @@ export async function startOmnisListening(callbacks: ListenCallbacks): Promise<b
   };
 
   rec.onerror = (ev) => {
-    stopMicMeter();
     activeRecognition = null;
+    if (ev.error === "network" || ev.error === "service-not-allowed") {
+      void runLocalBackendStt();
+      return;
+    }
+    stopMicMeter();
     if (ev.error && ev.error !== "aborted" && ev.error !== "no-speech") {
       callbacks.onError(`Voice capture error: ${ev.error}`);
     }
@@ -234,11 +273,8 @@ export async function startOmnisListening(callbacks: ListenCallbacks): Promise<b
   try {
     rec.start();
     return true;
-  } catch (err) {
-    stopMicMeter();
+  } catch {
     activeRecognition = null;
-    callbacks.onError(err instanceof Error ? err.message : "Could not start microphone.");
-    callbacks.onEnd();
-    return false;
+    return runLocalBackendStt();
   }
 }

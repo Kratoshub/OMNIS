@@ -461,6 +461,26 @@ class RequestPipeline:
                     " For OMNIS identity facts, use the supplied verified identity "
                     "registry as the sole authority and never invent biography details."
                 )
+            # Online/Hybrid Live Web Search Grounding: when user asks about latest/recent releases
+            # or current info beyond an LLM's training cutoff, inject live web snippets automatically.
+            if question_type == QuestionType.GENERAL_KNOWLEDGE and not images:
+                omniroute_eng = getattr(self._intelligence, "_omniroute_engine", None)
+                rmode = str(getattr(omniroute_eng, "_mode", "local") or "local").lower() if omniroute_eng else "local"
+                if rmode in {"online", "hybrid"}:
+                    try:
+                        from app.intelligence.web_search import (
+                            format_web_grounding_block,
+                            needs_live_web_search,
+                            search_web_snippets,
+                        )
+
+                        if needs_live_web_search(request.message):
+                            web_hits = search_web_snippets(request.message, max_results=4, timeout=4.5)
+                            if web_hits:
+                                web_block = format_web_grounding_block(request.message, web_hits)
+                                prompt = f"{web_block}\n\nUSER QUESTION:\n{prompt}"
+                    except Exception:  # noqa: BLE001
+                        pass
             try:
                 if on_token is not None and hasattr(self._intelligence, "infer_stream"):
                     result = self._intelligence.infer_stream(

@@ -6,8 +6,8 @@ import zipfile
 from pathlib import PurePath
 from xml.etree import ElementTree
 
-MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024
-MAX_TOTAL_ATTACHMENT_BYTES = 20 * 1024 * 1024
+MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024
+MAX_TOTAL_ATTACHMENT_BYTES = 40 * 1024 * 1024
 MAX_EXTRACTED_CHARS = 50_000
 
 _TEXT_EXTENSIONS = {
@@ -89,7 +89,7 @@ def _matches_image_type(suffix: str, content: bytes) -> bool:
     return False
 
 
-MAX_PDF_PAGES = 50
+MAX_PDF_PAGES = 150
 
 
 def _extract_pdf(name: str, content: bytes) -> str:
@@ -98,27 +98,35 @@ def _extract_pdf(name: str, content: bytes) -> str:
 
         reader = PdfReader(io.BytesIO(content), strict=False)
         if reader.is_encrypted:
-            raise ValueError(f"{name}: encrypted PDFs are not supported")
-        if len(reader.pages) > MAX_PDF_PAGES:
-            raise ValueError(
-                f"{name}: PDF exceeds the {MAX_PDF_PAGES}-page safety limit ({len(reader.pages)} pages)"
-            )
+            try:
+                reader.decrypt("")
+            except Exception as exc:  # noqa: BLE001
+                raise ValueError(f"{name}: password-protected PDFs are not supported") from exc
+        total_pages = len(reader.pages)
         chunks: list[str] = []
         total_chars = 0
         for page in reader.pages[:MAX_PDF_PAGES]:
-            piece = page.extract_text() or ""
+            try:
+                piece = page.extract_text() or ""
+            except Exception:  # noqa: BLE001
+                piece = ""
             if piece:
                 chunks.append(piece)
                 total_chars += len(piece)
                 if total_chars >= MAX_EXTRACTED_CHARS:
                     break
         text = "\n".join(chunks)
+        if total_pages > MAX_PDF_PAGES and text.strip():
+            text = f"[Showing first {MAX_PDF_PAGES} of {total_pages} pages from {name}]\n" + text
     except ValueError:
         raise
     except Exception as exc:
-        raise ValueError(f"{name}: PDF text could not be extracted") from exc
+        raise ValueError(f"{name}: PDF text could not be extracted ({exc})") from exc
     if not text.strip():
-        raise ValueError(f"{name}: no selectable text found; scanned PDFs need OCR")
+        return (
+            f"[PDF Attached: {name} ({total_pages} page(s)) — no selectable text layer was found "
+            "(likely a scanned or image-based PDF). Ask the user for key text or attach a page screenshot for visual analysis.]"
+        )
     return text[:MAX_EXTRACTED_CHARS]
 
 

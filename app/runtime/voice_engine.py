@@ -172,3 +172,61 @@ class SignatureVoiceEngine:
                 wav_path.unlink(missing_ok=True)
 
         return (_generate_silent_wav_fallback(0.25), "fallback_silence")
+
+    def listen_once(self, *, timeout_seconds: int = 8) -> dict[str, Any]:
+        """Capture one spoken utterance locally via Windows built-in System.Speech.Recognition (0 API keys, Electron-safe)."""
+        if os.name != "nt":
+            return {"ok": False, "transcript": "", "engine": "unavailable", "error": "Local Windows STT requires Windows."}
+        timeout_clamped = max(3, min(20, int(timeout_seconds)))
+        ps_script = (
+            "Add-Type -AssemblyName System.Speech; "
+            "$rec = New-Object System.Speech.Recognition.SpeechRecognitionEngine; "
+            "$rec.LoadGrammar((New-Object System.Speech.Recognition.DictationGrammar)); "
+            "$rec.SetInputToDefaultAudioDevice(); "
+            "$rec.InitialSilenceTimeout = [TimeSpan]::FromSeconds(" + str(timeout_clamped) + "); "
+            "$rec.BabbleTimeout = [TimeSpan]::FromSeconds(" + str(timeout_clamped) + "); "
+            "$rec.EndSilenceTimeout = [TimeSpan]::FromMilliseconds(1200); "
+            "$res = $rec.Recognize([TimeSpan]::FromSeconds(" + str(timeout_clamped) + ")); "
+            "$rec.Dispose(); "
+            "if ($res -and $res.Text) { Write-Output $res.Text }"
+        )
+        try:
+            proc = subprocess.run(
+                ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps_script],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=timeout_clamped + 5,
+                check=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            transcript = (proc.stdout or "").strip()
+            if proc.returncode != 0 and not transcript:
+                err_txt = (proc.stderr or "").strip()
+                return {
+                    "ok": False,
+                    "transcript": "",
+                    "engine": "windows_local_stt",
+                    "error": err_txt[:200] or "No microphone detected or Windows Speech Recognition unavailable.",
+                }
+            return {
+                "ok": True,
+                "transcript": transcript,
+                "engine": "windows_local_stt",
+                "error": "" if transcript else "No speech detected — speak clearly into your microphone and try again.",
+            }
+        except subprocess.TimeoutExpired:
+            return {
+                "ok": False,
+                "transcript": "",
+                "engine": "windows_local_stt",
+                "error": "Listening timed out without detecting speech.",
+            }
+        except Exception as exc:  # noqa: BLE001
+            return {
+                "ok": False,
+                "transcript": "",
+                "engine": "windows_local_stt",
+                "error": f"Local voice capture failed: {exc}",
+            }

@@ -2048,6 +2048,13 @@ def speak_signature_omnis_voice(request: Request, payload: dict) -> Any:
     )
 
 
+@router.post("/voice/listen")
+def listen_local_omnis_voice(request: Request, payload: dict | None = None) -> dict:
+    body = payload or {}
+    timeout_seconds = int(body.get("timeout_seconds") or 8)
+    return request.app.state.voice_engine.listen_once(timeout_seconds=timeout_seconds)
+
+
 # ---------------------------------------------------------------------------
 # OMNIS V2 CP-5 — OMNIS Analytic Intelligence, Branded PDF & Data Analysis Skill
 # ---------------------------------------------------------------------------

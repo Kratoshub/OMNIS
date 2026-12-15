@@ -375,7 +375,7 @@ class BrainIntentRouter:
     _IDENTITY_PATTERNS: tuple[re.Pattern[str], ...] = (
         re.compile(r"\bwho\s+(?:is\s+the\s+|was\s+the\s+)?(?:creator|founder|maker|builder|author|inventor|developer)\s+(?:of\s+)?(?:you|u|omnis)\b", re.IGNORECASE),
         re.compile(r"\bwho\s+(?:created|made|built|founded|developed|designed|invented)\s+(?:you|u|omnis)\b", re.IGNORECASE),
-        re.compile(r"\b(?:who|what)\s+(?:are|r)\s+(?:you|u)\b", re.IGNORECASE),
+        re.compile(r"\b(?:who|what)\s+(?:are|r)\s+(?:you|u)\b(?!\s+(?:doing|working|up\s+to|thinking|running|building|analyzing|watching|planning))", re.IGNORECASE),
         re.compile(r"\b(?:what|who)\s+is\s+omnis\b", re.IGNORECASE),
         re.compile(r"\bwhat\s+(?:is\s+your\s+name|does\s+omnis\s+(?:mean|stand\s+for)|is\s+omnis.?\s*(?:mission|vision|origin|meaning|purpose|version|roadmap|architecture|privacy))\b", re.IGNORECASE),
         re.compile(r"\b(?:tell\s+me\s+about\s+(?:yourself|urself|omnis)|introduce\s+yourself)\b", re.IGNORECASE),
@@ -392,6 +392,7 @@ class BrainIntentRouter:
     })
     _BRIEFING_PATTERNS: tuple[re.Pattern[str], ...] = (
         re.compile(r"\b(?:daily\s+briefing|morning\s+briefing|afternoon\s+briefing|evening\s+briefing|status\s+report|system\s+status|what\s+is\s+happening\s+right\s+now|where\s+did\s+we\s+leave\s+off|what\s+should\s+i\s+focus\s+on\s+today)\b", re.IGNORECASE),
+        re.compile(r"\b(?:what\s+(?:are|r)\s+(?:you|u)\s+(?:doing|working\s+on|up\s+to)|what(?:'s|s|\s+is)\s+(?:going\s+on|happening|new|up)|does\s+anything\s+need\s+my\s+attention|anything\s+(?:need(?:s|ing)?\s+(?:my\s+)?attention|urgent|pending|important|i\s+should\s+know)|need\s+anything\s+from\s+me|how\s+are\s+things\s+looking)\b", re.IGNORECASE),
         re.compile(r"\b(?:pending\s+approvals?|any\s+approvals?|how\s+many\s+(?:approvals|missions|tasks|projects))\b", re.IGNORECASE),
     )
 

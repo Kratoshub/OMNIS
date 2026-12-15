@@ -542,6 +542,7 @@ export interface ApiClient {
   ponytailPreview?(text: string, redactPii?: boolean): Promise<Json>;
   voiceStatus?(): Promise<Json>;
   updateVoicePreferences?(patch: Json): Promise<Json>;
+  voiceListen?(timeoutSeconds?: number): Promise<Json>;
   analyticOverview?(startDate?: string, endDate?: string): Promise<Json>;
   analyzeDataset?(payload: { filename: string; content_base64?: string; content_text?: string; question?: string; sql_query?: string }): Promise<Json>;
   firewallStatus?(): Promise<Json>;
@@ -1277,6 +1278,7 @@ export const api: ApiClient = {
   }),
   voiceStatus: () => get<Json>(`/system/voice/status?user_id=${encodeURIComponent(userId())}`),
   updateVoicePreferences: (patch) => post<Json>("/system/voice/preferences", { user_id: userId(), ...patch }),
+  voiceListen: (timeoutSeconds = 8) => post<Json>("/system/voice/listen", { timeout_seconds: timeoutSeconds }),
   analyticOverview: (startDate, endDate) => {
     const qs = new URLSearchParams({ user_id: userId() });
     if (startDate) qs.set("start_date", startDate);
