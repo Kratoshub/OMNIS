@@ -1214,7 +1214,7 @@ class AutonomousExecutionEngine:
                     dest.parent.mkdir(parents=True, exist_ok=True)
                     dest.write_text(content, encoding="utf-8")
         elif use_live_synthesis and self._synthesis is not None and should_build_fullstack(wf["objective"], _detect_domain_archetype(wf["objective"])):
-            step_pct = [48, 52, 56, 59, 61]
+            step_pct = [46, 49, 52, 55, 58, 60, 62, 64, 66, 68]
             step_idx = 0
 
             def _on_fs_step(status_line: str) -> None:

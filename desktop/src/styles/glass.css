@@ -2248,10 +2248,35 @@ html[data-theme="alabaster"] .omnis-home-mode-line {
 }
 
 .omnis-progress-fill {
+  position: relative;
   height: 100%;
   border-radius: 999px;
   background: linear-gradient(90deg, var(--gold-bright), var(--cyan));
-  transition: width 320ms var(--ease-spatial);
+  transition: width 420ms var(--ease-spatial);
+  overflow: hidden;
+}
+
+.omnis-progress-fill.running::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.42) 50%,
+    transparent 100%
+  );
+  transform: translateX(-100%);
+  animation: omnisProgressSheen 1.8s ease-in-out infinite;
+}
+
+@keyframes omnisProgressSheen {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(200%);
+  }
 }
 
 /* ==========================================================================

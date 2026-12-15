@@ -54,6 +54,7 @@ export function WorkflowStudioPage() {
   const [launching, setLaunching] = useState(false);
   const [actionBusyId, setActionBusyId] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -77,11 +78,19 @@ export function WorkflowStudioPage() {
     }
   };
 
+  const hasRunningWorkflow = workflows.some((w) => String(w.state ?? "") === "RUNNING");
+
   useEffect(() => {
     void loadWorkflows();
-    const timer = window.setInterval(() => void loadWorkflows(), 4500);
+    const timer = window.setInterval(() => void loadWorkflows(), hasRunningWorkflow ? 2200 : 5000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [hasRunningWorkflow]);
+
+  useEffect(() => {
+    if (!hasRunningWorkflow) return;
+    const t = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, [hasRunningWorkflow]);
 
   // Sync active workflow progress directly into the Living Core's outer progress arc!
   const activeWf = workflows.find((w) => ["RUNNING", "PAUSED", "AWAITING_APPROVAL"].includes(String(w.state ?? ""))) ?? workflows[0];
@@ -447,12 +456,45 @@ export function WorkflowStudioPage() {
                         <span className={`badge ${badgeTone}`}>{state}</span>
                         <span className="badge mono">{modelUsed}</span>
                       </div>
-                      <p className="muted" style={{ margin: "6px 0 10px" }}>
+                      <p className="muted" style={{ margin: "6px 0 8px" }}>
                         {String(wf.current_stage ?? "Queued")} · {pct}% · Errors fixed:{" "}
                         {Number(wf.errors_fixed ?? 0)} / {Number(wf.errors_detected ?? 0)}
                       </p>
-                      {Boolean(wf.blocker_reason) && state === "PAUSED" && (
-                        <p className="muted" style={{ margin: "-4px 0 8px", fontSize: 11.5, color: "var(--gold-bright)" }}>
+                      {state === "RUNNING" && (() => {
+                        const createdRaw = String(wf.created_at ?? wf.updated_at ?? "");
+                        const startedTs = createdRaw ? Date.parse(createdRaw) : NaN;
+                        const elapsedSec = Number.isFinite(startedTs)
+                          ? Math.max(0, Math.floor((nowMs - startedTs) / 1000))
+                          : null;
+                        const elapsedLabel = elapsedSec !== null
+                          ? `${Math.floor(elapsedSec / 60)}:${String(elapsedSec % 60).padStart(2, "0")}`
+                          : "";
+                        const liveStep = String(wf.current_subtask ?? "Synthesizing application modules…");
+                        return (
+                          <div
+                            data-testid="workflow-live-activity"
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              gap: 8,
+                              flexWrap: "wrap",
+                              margin: "0 0 10px",
+                              fontSize: 11.8,
+                              color: "var(--cyan)",
+                            }}
+                          >
+                            <span className="live-dot cyan" style={{ width: 7, height: 7 }} />
+                            <span>{liveStep}</span>
+                            {elapsedLabel && (
+                              <span className="mono muted" style={{ fontSize: 11 }}>
+                                · Live {elapsedLabel}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })()}
+                      {Boolean(wf.blocker_reason) && (state === "PAUSED" || state === "AWAITING_APPROVAL") && (
+                        <p className="muted" style={{ margin: "-2px 0 8px", fontSize: 11.5, color: "var(--gold-bright)" }}>
                           {String(wf.blocker_reason)}
                         </p>
                       )}
@@ -540,7 +582,10 @@ export function WorkflowStudioPage() {
                     </div>
                   </div>
                   <div className="omnis-progress-track">
-                    <div className="omnis-progress-fill" style={{ width: `${Math.max(4, pct)}%` }} />
+                    <div
+                      className={`omnis-progress-fill ${state === "RUNNING" ? "running" : ""}`}
+                      style={{ width: `${Math.max(4, pct)}%` }}
+                    />
                   </div>
                 </motion.article>
               );
