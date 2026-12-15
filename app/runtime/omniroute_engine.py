@@ -304,6 +304,8 @@ class OmniRouteEngine:
         }
         self._load_state()
         atexit.register(self.stop_omniroute, refresh_status=False)
+        if self._mode == "online" and self._gateway_port() == 20128 and not os.environ.get("PYTEST_CURRENT_TEST"):
+            self._probe_cli_usage_and_providers(force=True)
 
     def _load_state(self) -> None:
         try:

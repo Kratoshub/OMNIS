@@ -204,15 +204,19 @@ export function OmniRoutePanel() {
     state?.connection_phase
     ?? (setupActive ? "starting" : state?.omniroute_reachable ? "connected" : "disconnected");
 
+  const providersChecking = Boolean(
+    state?.omniroute_reachable && state.usage_limits && state.usage_limits.configured_providers_count === null,
+  );
+
   useEffect(() => {
-    if (!setupActive && phase !== "auth_required" && phase !== "awaiting_provider") return;
-    const intervalMs = setupActive ? 900 : 3000;
+    if (!setupActive && phase !== "auth_required" && phase !== "awaiting_provider" && !providersChecking) return;
+    const intervalMs = setupActive ? 900 : providersChecking ? 1800 : 3000;
     let inFlight = false;
     const timer = window.setInterval(() => {
       if (inFlight) return;
       inFlight = true;
-      // During active setup, the backend worker already probes :20128 — read fast cached state.
-      void api.omnirouteStatus?.(!setupActive)
+      // During active setup or initial provider check, read cached state so background CLI worker completes cleanly.
+      void api.omnirouteStatus?.(!setupActive && !providersChecking)
         .then((res) => {
           if (!res) return;
           const s = res as unknown as OmniRouteState;
@@ -226,7 +230,18 @@ export function OmniRoutePanel() {
         });
     }, intervalMs);
     return () => window.clearInterval(timer);
-  }, [setupActive, phase, applyStatusToCore]);
+  }, [setupActive, phase, providersChecking, applyStatusToCore]);
+
+  // Immediately re-sync when user switches back from OmniRoute Dashboard after connecting a provider
+  useEffect(() => {
+    const onFocus = () => {
+      if (state?.mode === "online" || state?.omniroute_reachable) {
+        void load(true);
+      }
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [load, state?.mode, state?.omniroute_reachable]);
 
   // Keep Canonical Shared Context Envelope synced whenever active project changes
   useEffect(() => {
