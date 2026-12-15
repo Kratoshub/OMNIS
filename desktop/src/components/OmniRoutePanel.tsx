@@ -357,6 +357,10 @@ export function OmniRoutePanel() {
     try {
       const fn = api.quickConnectOmnirouteProvider ?? api.launchOmnirouteOAuth;
       const res = await fn?.(providerId);
+      const openUrl = typeof res?.open_url === "string" ? res.open_url : "";
+      if (openUrl) {
+        window.open(openUrl, "_blank", "noopener,noreferrer");
+      }
       setNotice(String(res?.message ?? `Opened ${label} sign-in. Click Allow in your browser — OMNIS will auto-sync!`));
       void load(false);
     } catch (err) {
@@ -512,7 +516,7 @@ export function OmniRoutePanel() {
                   id: "gemini",
                   label: "Google Gemini (Gmail)",
                   sub: "1-click Google sign-in · Free tier",
-                  match: ["gemini", "google"],
+                  match: ["gemini", "google", "antigravity"],
                 },
                 {
                   id: "codex",
@@ -575,13 +579,17 @@ export function OmniRoutePanel() {
             })}
           </div>
 
-          {state?.active_oauth && (state.active_oauth.status === "awaiting_browser" || state.active_oauth.device_code) && (
+          {state?.active_oauth && (state.active_oauth.status === "awaiting_browser" || state.active_oauth.status === "failed" || state.active_oauth.device_code) && (
             <div
               style={{
                 padding: "9px 12px",
                 borderRadius: 10,
-                border: "1px solid rgba(56, 232, 255, 0.3)",
-                background: "rgba(56, 232, 255, 0.07)",
+                border: state.active_oauth.status === "failed"
+                  ? "1px solid rgba(245, 158, 11, 0.4)"
+                  : "1px solid rgba(56, 232, 255, 0.3)",
+                background: state.active_oauth.status === "failed"
+                  ? "rgba(245, 158, 11, 0.08)"
+                  : "rgba(56, 232, 255, 0.07)",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "space-between",
@@ -605,16 +613,14 @@ export function OmniRoutePanel() {
                     Copy Code: {state.active_oauth.device_code}
                   </button>
                 )}
-                {state.active_oauth.verification_url && (
-                  <button
-                    type="button"
-                    className="btn-glass"
-                    style={{ padding: "3px 9px", fontSize: 11.2 }}
-                    onClick={() => window.open(state.active_oauth?.verification_url, "_blank", "noopener,noreferrer")}
-                  >
-                    Open Sign-In Page ↗
-                  </button>
-                )}
+                <button
+                  type="button"
+                  className="btn-glass"
+                  style={{ padding: "3px 9px", fontSize: 11.2 }}
+                  onClick={() => window.open(state.active_oauth?.verification_url || `${dashboardUrl.replace(/\/dashboard$/, "")}/dashboard/providers`, "_blank", "noopener,noreferrer")}
+                >
+                  Open Sign-In Page ↗
+                </button>
               </div>
             </div>
           )}

@@ -1323,6 +1323,33 @@ class OmniRouteEngine:
             "antigravity": "Antigravity",
         }
         label = labels.get(clean, clean.title())
+        providers_url = f"{self._gateway_root_url()}/dashboard/providers"
+        now_iso = datetime.now(UTC).isoformat(timespec="seconds")
+
+        # OmniRoute v3.8.x CLI returns `500: Unknown provider: gemini` for `oauth start --provider gemini`,
+        # whereas OmniRoute's local Providers page handles Gemini CLI Google OAuth directly in 1 click.
+        if clean == "gemini":
+            with self._lock:
+                self._active_oauth = {
+                    "provider": clean,
+                    "label": label,
+                    "status": "awaiting_browser",
+                    "device_code": "",
+                    "verification_url": providers_url,
+                    "message": "Opened OmniRoute Providers for Google Gemini — search 'Gemini CLI', click Connect with Google, and OMNIS will auto-sync.",
+                    "started_at": now_iso,
+                    "updated_at": now_iso,
+                }
+            self._append_log(f"Opened OmniRoute Providers ({providers_url}) for Google Gemini OAuth sign-in.")
+            return {
+                "ok": True,
+                "provider": clean,
+                "label": label,
+                "open_url": providers_url,
+                "message": "Opening OmniRoute Providers for Google Gemini — click 'Gemini CLI' → Sign in with Google, and OMNIS will auto-sync!",
+                "dashboard_url": f"{self._gateway_root_url()}/dashboard",
+            }
+
         cmd = [bin_path, "oauth", "start", "--provider", clean]
         if clean == "kiro":
             cmd.extend(["--social", "google"])
@@ -1337,7 +1364,6 @@ class OmniRouteEngine:
         if os.name == "nt":
             popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         proc = subprocess.Popen(cmd, **popen_kwargs)
-        now_iso = datetime.now(UTC).isoformat(timespec="seconds")
         with self._lock:
             self._active_oauth = {
                 "provider": clean,
