@@ -602,8 +602,15 @@ export function WorkflowStudioPage() {
                           </div>
                         );
                       })()}
-                      {Boolean(wf.blocker_reason) && (state === "PAUSED" || state === "AWAITING_APPROVAL") && (
-                        <p className="muted" style={{ margin: "-2px 0 8px", fontSize: 11.5, color: "var(--gold-bright)" }}>
+                      {Boolean(wf.blocker_reason) && (state === "PAUSED" || state === "AWAITING_APPROVAL" || state === "FAILED") && (
+                        <p
+                          className="muted"
+                          style={{
+                            margin: "-2px 0 8px",
+                            fontSize: 11.5,
+                            color: state === "FAILED" ? "var(--crimson)" : "var(--gold-bright)",
+                          }}
+                        >
                           {String(wf.blocker_reason)}
                         </p>
                       )}

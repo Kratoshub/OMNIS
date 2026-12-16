@@ -49,9 +49,9 @@ ACCEPTANCE_TEST_PATHS: frozenset[str] = frozenset({
 # Phase 6: Bounded per-stage Ollama read timeouts (seconds) — NEVER unbounded (read=None)
 STAGE_TIMEOUT_SECONDS: dict[str, float] = {
     "planning": 120.0,
-    "architecture": 120.0,
-    "generation": 180.0,
-    "repair": 150.0,
+    "architecture": 150.0,
+    "generation": 240.0,
+    "repair": 180.0,
     "verification": 60.0,
 }
 DEFAULT_WORKFLOW_DEADLINE_SECONDS: float = 1200.0
@@ -582,7 +582,10 @@ class OmnisProjectSynthesisEngine:
         base_read_timeout = max(1.0, float(read_timeout)) if read_timeout is not None else default_stage_timeout
 
         last_exc: Exception | None = None
+        timed_out_models: set[str] = set()
         for idx, candidate in enumerate(candidates):
+            if candidate in timed_out_models:
+                continue
             if cancel_event is not None and cancel_event.is_set():
                 raise SynthesisCancelledError(f"Synthesis cancelled during stage '{stage}'.")
 
@@ -620,6 +623,13 @@ class OmnisProjectSynthesisEngine:
                 self.actual_models_used.append(candidate)
                 return text
             except httpx.TimeoutException as exc:
+                timed_out_models.add(candidate)
+                has_faster_fallback = any(c not in timed_out_models for c in candidates[idx + 1 :])
+                if has_faster_fallback and (deadline_monotonic is None or (deadline_monotonic - time.monotonic()) > 15.0):
+                    last_exc = SynthesisTimeoutError(
+                        f"Ollama stage '{stage}' timed out after {effective_read:.1f}s (model={candidate})."
+                    )
+                    continue
                 raise SynthesisTimeoutError(
                     f"Ollama stage '{stage}' timed out after {effective_read:.1f}s (model={candidate})."
                 ) from exc
