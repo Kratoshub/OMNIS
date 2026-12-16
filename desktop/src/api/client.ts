@@ -544,7 +544,7 @@ export interface ApiClient {
   updateVoicePreferences?(patch: Json): Promise<Json>;
   voiceListen?(timeoutSeconds?: number): Promise<Json>;
   analyticOverview?(startDate?: string, endDate?: string): Promise<Json>;
-  analyzeDataset?(payload: { filename: string; content_base64?: string; content_text?: string; question?: string; sql_query?: string }): Promise<Json>;
+  analyzeDataset?(payload: { filename: string; content_base64?: string; content_text?: string; question?: string; sql_query?: string; row_limit?: number }): Promise<Json>;
   firewallStatus?(): Promise<Json>;
   firewallScan?(payload: { text?: string; url?: string }): Promise<Json>;
   profileOverview?(): Promise<Json>;

@@ -108,3 +108,11 @@ def test_data_analysis_sales_csv_nl_queries_id_date_classification_and_smart_cha
     assert r3["query_result"] is not None
     assert r3["query_result"]["rows"][0]["total_records"] == 3
 
+    # 4. Branded OMNIS Data Analysis PDF export produces valid %PDF binary immediately
+    from app.analytics.analytic_intelligence import export_data_analysis_pdf
+
+    pdf_bytes = export_data_analysis_pdf(r2, owner_name="Siva", question="total sales by region")
+    assert pdf_bytes[:5] == b"%PDF-"
+    assert len(pdf_bytes) > 5000
+
+

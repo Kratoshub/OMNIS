@@ -1,6 +1,6 @@
 import { type ChangeEvent, type DragEvent, type KeyboardEvent, useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { api } from "../api/client";
+import { api, getApiBaseUrl } from "../api/client";
 import { spatialEase } from "../motion";
 import { useCoreStore } from "../state/core-store";
 
@@ -49,6 +49,8 @@ interface DataProfile {
   chart_dimensions?: ChartDimension[];
   suggested_questions?: string[];
   answer_summary?: string;
+  sample_rows?: Record<string, unknown>[];
+  row_limit?: number;
   query_result?: { sql: string; columns: string[]; rows: Record<string, unknown>[]; row_count: number } | null;
 }
 
@@ -93,16 +95,20 @@ function formatMetricBar(val: number): string {
 }
 
 export function DataAnalysisSkillPanel() {
+  const telemetry = useCoreStore((s) => s.telemetry);
   const setCoreState = useCoreStore((s) => s.setCoreState);
   const [fileName, setFileName] = useState("");
   const [fileB64, setFileB64] = useState("");
   const [question, setQuestion] = useState("");
   const [sqlQuery, setSqlQuery] = useState("");
+  const [rowLimit, setRowLimit] = useState<number>(50);
   const [profile, setProfile] = useState<DataProfile | null>(null);
   const [busy, setBusy] = useState(false);
+  const [exportBusy, setExportBusy] = useState(false);
   const [stageIdx, setStageIdx] = useState(0);
   const [dragOver, setDragOver] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [activeDimCol, setActiveDimCol] = useState<string>("__query__");
   const [chartMode, setChartMode] = useState<"metric" | "count">("metric");
   const [renderNonce, setRenderNonce] = useState(0);
@@ -117,10 +123,11 @@ export function DataAnalysisSkillPanel() {
     return () => window.clearInterval(id);
   }, [busy]);
 
-  const runAnalysis = async (name: string, b64: string, q = question, sql = sqlQuery) => {
+  const runAnalysis = async (name: string, b64: string, q = question, sql = sqlQuery, limit = rowLimit) => {
     if (!b64) return;
     setBusy(true);
     setError("");
+    setNotice("");
     setCoreState("AI_THINKING", `Profiling ${name} locally with OMNIS Data Analysis...`);
     const started = performance.now();
     try {
@@ -129,6 +136,7 @@ export function DataAnalysisSkillPanel() {
         content_base64: b64,
         question: q,
         sql_query: sql,
+        row_limit: limit,
       })) as unknown as DataProfile | undefined;
 
       // Ensure at least a brief smooth visual transition so users clearly feel the calculation phase
@@ -181,6 +189,69 @@ export function DataAnalysisSkillPanel() {
     if (!file) return;
     await ingestFile(file);
     e.target.value = "";
+  };
+
+  const handleClearDataset = () => {
+    setFileName("");
+    setFileB64("");
+    setQuestion("");
+    setSqlQuery("");
+    setProfile(null);
+    setError("");
+    setNotice("");
+    setActiveDimCol("__query__");
+    setCoreState("IDLE", "Dataset cleared from Data Analysis workspace.");
+  };
+
+  const handleExportPdf = async () => {
+    if (!profile || exportBusy) return;
+    setExportBusy(true);
+    setError("");
+    setNotice("");
+    setCoreState("WORKFLOW_EXECUTION", `Exporting OMNIS Branded PDF for ${profile.filename}...`);
+    try {
+      const base = getApiBaseUrl().replace(/\/+$/, "");
+      const payloadProfile = {
+        ...profile,
+        chart_title: activeChartTitle,
+        chart_series: activeSeries,
+      };
+      const resp = await fetch(`${base}/system/analytics/data-export-pdf`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          filename: profile.filename,
+          owner_name: telemetry.ownerName || "OMNIS Owner",
+          question,
+          sql_query: sqlQuery,
+          row_limit: rowLimit,
+          profile: payloadProfile,
+        }),
+      });
+      if (!resp.ok) {
+        const errObj = await resp.json().catch(() => ({}));
+        throw new Error(String((errObj as { detail?: string }).detail ?? `PDF export failed (${resp.status})`));
+      }
+      const blob = await resp.blob();
+      const cd = resp.headers.get("Content-Disposition") ?? "";
+      const match = cd.match(/filename="([^"]+)"/i);
+      const dlName = match?.[1] || `OMNIS_Data_Report_${profile.filename.replace(/\.[^.]+$/, "")}.pdf`;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = dlName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+      setNotice(`Exported branded OMNIS PDF report: ${dlName}`);
+      setCoreState("SUCCESS", `Exported ${dlName}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not export dataset PDF.");
+      setCoreState("ERROR", "PDF export failed.");
+    } finally {
+      setExportBusy(false);
+    }
   };
 
   const onDrop = async (e: DragEvent<HTMLElement>) => {
@@ -243,16 +314,42 @@ export function DataAnalysisSkillPanel() {
             Drag &amp; drop or upload any dataset for automatic schema profiling, anomaly checks, verified SQL/NL querying &amp; interactive Obsidian-glass charts — zero hallucinated numbers.
           </p>
         </div>
-        <label className="btn-gold" style={{ cursor: busy ? "wait" : "pointer", opacity: busy ? 0.85 : 1 }}>
-          {busy ? "Analyzing…" : fileName ? "↻ Replace Dataset" : "+ Upload Dataset"}
-          <input
-            type="file"
-            accept=".csv,.tsv,.json,.xlsx,.parquet"
-            style={{ display: "none" }}
-            disabled={busy}
-            onChange={(e) => void onFilePick(e)}
-          />
-        </label>
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          {profile && (
+            <>
+              <button
+                type="button"
+                className="btn-glass"
+                disabled={exportBusy || busy}
+                onClick={() => void handleExportPdf()}
+                style={{ borderColor: "var(--border-gold)", color: "var(--gold-bright)" }}
+                data-testid="data-analysis-export-pdf-btn"
+              >
+                {exportBusy ? "Exporting PDF…" : "↓ Export PDF"}
+              </button>
+              <button
+                type="button"
+                className="btn-glass"
+                disabled={busy}
+                onClick={handleClearDataset}
+                style={{ borderColor: "rgba(239,68,68,0.35)", color: "#fca5a5" }}
+                data-testid="data-analysis-clear-btn"
+              >
+                ✕ Clear Dataset
+              </button>
+            </>
+          )}
+          <label className="btn-gold" style={{ cursor: busy ? "wait" : "pointer", opacity: busy ? 0.85 : 1 }}>
+            {busy ? "Analyzing…" : fileName ? "↻ Replace Dataset" : "+ Upload Dataset"}
+            <input
+              type="file"
+              accept=".csv,.tsv,.json,.xlsx,.parquet"
+              style={{ display: "none" }}
+              disabled={busy}
+              onChange={(e) => void onFilePick(e)}
+            />
+          </label>
+        </div>
       </div>
 
       {/* Animated Upload & Calculation Progress Bar */}
@@ -391,6 +488,16 @@ export function DataAnalysisSkillPanel() {
             </div>
           )}
         </motion.div>
+      )}
+
+      {notice && (
+        <motion.p
+          initial={{ opacity: 0, y: -4 }}
+          animate={{ opacity: 1, y: 0 }}
+          style={{ margin: 0, fontSize: 12, color: "var(--emerald)" }}
+        >
+          ✓ {notice}
+        </motion.p>
       )}
 
       {error && (
@@ -621,86 +728,127 @@ export function DataAnalysisSkillPanel() {
               </motion.div>
             )}
 
-            {/* Verified SQL Query Result — Properly Contained Scrollable Table (Zero Overflow Outside Border!) */}
-            {profile.query_result && (
-              <motion.div
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.32, delay: 0.22, ease: spatialEase }}
-                className="omnis-brain-section"
-                style={{ minWidth: 0, maxWidth: "100%", overflow: "hidden" }}
-              >
-                <header><span>Verified SQL Query Result</span><b>{profile.query_result.row_count} row(s)</b></header>
-                <p
-                  className="muted mono"
-                  style={{
-                    margin: "0 0 10px",
-                    fontSize: 10.5,
-                    overflowX: "auto",
-                    whiteSpace: "nowrap",
-                    paddingBottom: 2,
-                  }}
+            {/* Verified SQL Query Result OR Dataset Records Preview — Configurable Row Limit (25 / 50 / 100 / 250) */}
+            {(() => {
+              const hasSqlRes = Boolean(profile.query_result && profile.query_result.columns.length > 0);
+              const tableCols = hasSqlRes
+                ? profile.query_result!.columns
+                : profile.columns.map((c) => c.name);
+              const tableRows = hasSqlRes
+                ? profile.query_result!.rows
+                : (profile.sample_rows ?? []);
+              if (tableRows.length === 0) return null;
+              return (
+                <motion.div
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.32, delay: 0.22, ease: spatialEase }}
+                  className="omnis-brain-section"
+                  style={{ minWidth: 0, maxWidth: "100%", overflow: "hidden" }}
                 >
-                  {profile.query_result.sql}
-                </p>
-                <div
-                  style={{
-                    width: "100%",
-                    maxWidth: "100%",
-                    overflowX: "auto",
-                    maxHeight: 320,
-                    overflowY: "auto",
-                    borderRadius: 10,
-                    border: "1px solid var(--border)",
-                    background: "rgba(6, 9, 14, 0.55)",
-                  }}
-                >
-                  <table style={{ width: "max-content", minWidth: "100%", borderCollapse: "collapse", fontSize: 11.5 }}>
-                    <thead style={{ position: "sticky", top: 0, background: "rgba(11, 16, 24, 0.96)", zIndex: 1 }}>
-                      <tr>
-                        {profile.query_result.columns.map((col) => (
-                          <th
-                            key={col}
+                  <header style={{ flexWrap: "wrap", gap: 8 }}>
+                    <span>{hasSqlRes ? "Verified SQL Query Result" : "Dataset Records Preview"}</span>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                      <span className="muted" style={{ fontSize: 10.5 }}>
+                        Showing {tableRows.length.toLocaleString()} of {profile.row_count.toLocaleString()} (all rows calculated)
+                      </span>
+                      <div style={{ display: "flex", gap: 4 }}>
+                        {[25, 50, 100, 250].map((lim) => (
+                          <button
+                            key={lim}
+                            type="button"
+                            className="btn-glass"
+                            disabled={busy}
+                            onClick={() => {
+                              setRowLimit(lim);
+                              void runAnalysis(fileName, fileB64, question, sqlQuery, lim);
+                            }}
                             style={{
-                              textAlign: "left",
-                              padding: "7px 10px",
-                              borderBottom: "1px solid var(--border-gold)",
-                              color: "var(--gold-bright)",
-                              whiteSpace: "nowrap",
+                              fontSize: 10,
+                              padding: "2px 7px",
+                              borderColor: rowLimit === lim ? "var(--gold-bright)" : undefined,
+                              color: rowLimit === lim ? "var(--gold-bright)" : undefined,
                             }}
                           >
-                            {col}
-                          </th>
+                            {lim}
+                          </button>
                         ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {profile.query_result.rows.slice(0, 20).map((row, rIdx) => (
-                        <motion.tr
-                          key={rIdx}
-                          initial={{ opacity: 0 }}
-                          animate={{ opacity: 1 }}
-                          transition={{ duration: 0.2, delay: Math.min(rIdx * 0.025, 0.25) }}
-                        >
-                          {profile.query_result!.columns.map((col) => (
-                            <td
+                      </div>
+                    </div>
+                  </header>
+                  {hasSqlRes && (
+                    <p
+                      className="muted mono"
+                      style={{
+                        margin: "0 0 10px",
+                        fontSize: 10.5,
+                        overflowX: "auto",
+                        whiteSpace: "nowrap",
+                        paddingBottom: 2,
+                      }}
+                    >
+                      {profile.query_result!.sql}
+                    </p>
+                  )}
+                  <div
+                    style={{
+                      width: "100%",
+                      maxWidth: "100%",
+                      overflowX: "auto",
+                      maxHeight: 360,
+                      overflowY: "auto",
+                      borderRadius: 10,
+                      border: "1px solid var(--border)",
+                      background: "rgba(6, 9, 14, 0.55)",
+                    }}
+                  >
+                    <table style={{ width: "max-content", minWidth: "100%", borderCollapse: "collapse", fontSize: 11.5 }}>
+                      <thead style={{ position: "sticky", top: 0, background: "rgba(11, 16, 24, 0.96)", zIndex: 1 }}>
+                        <tr>
+                          {tableCols.map((col) => (
+                            <th
                               key={col}
                               style={{
-                                padding: "6px 10px",
-                                borderBottom: "1px solid var(--border)",
+                                textAlign: "left",
+                                padding: "7px 10px",
+                                borderBottom: "1px solid var(--border-gold)",
+                                color: "var(--gold-bright)",
                                 whiteSpace: "nowrap",
                               }}
                             >
-                              {formatCellValue(row[col])}
-                            </td>
+                              {col}
+                            </th>
                           ))}
-                        </motion.tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </motion.div>
-            )}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {tableRows.slice(0, rowLimit).map((row, rIdx) => (
+                          <motion.tr
+                            key={rIdx}
+                            initial={{ opacity: 0 }}
+                            animate={{ opacity: 1 }}
+                            transition={{ duration: 0.18, delay: Math.min(rIdx * 0.012, 0.24) }}
+                          >
+                            {tableCols.map((col) => (
+                              <td
+                                key={col}
+                                style={{
+                                  padding: "6px 10px",
+                                  borderBottom: "1px solid var(--border)",
+                                  whiteSpace: "nowrap",
+                                }}
+                              >
+                                {formatCellValue(row[col])}
+                              </td>
+                            ))}
+                          </motion.tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </motion.div>
+              );
+            })()}
           </motion.div>
         )}
       </AnimatePresence>

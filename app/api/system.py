@@ -2123,11 +2123,54 @@ def analyze_uploaded_dataset(payload: dict) -> dict:
             raw_bytes=raw_bytes,
             question=str(payload.get("question") or ""),
             sql_query=str(payload.get("sql_query") or ""),
+            row_limit=int(payload.get("row_limit") or 50),
         )
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/analytics/data-export-pdf")
+def export_data_analysis_report_pdf(payload: dict) -> Response:
+    import base64
+    from datetime import datetime
+    from pathlib import Path
+    from fastapi import HTTPException
+    from app.analytics.analytic_intelligence import export_data_analysis_pdf, profile_and_query_dataset
+
+    filename = str(payload.get("filename") or "dataset.csv")
+    owner_name = str(payload.get("owner_name") or "OMNIS Owner")
+    question = str(payload.get("question") or "")
+    sql_query = str(payload.get("sql_query") or "")
+    row_limit = int(payload.get("row_limit") or 50)
+
+    profile = payload.get("profile")
+    if not isinstance(profile, dict) or not profile.get("columns"):
+        b64 = str(payload.get("content_base64") or "").strip()
+        if not b64:
+            raise HTTPException(status_code=400, detail="Provide profile or content_base64 to export PDF.")
+        try:
+            raw_bytes = base64.b64decode(b64)
+            profile = profile_and_query_dataset(
+                filename=filename,
+                raw_bytes=raw_bytes,
+                question=question,
+                sql_query=sql_query,
+                row_limit=row_limit,
+            )
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    pdf_bytes = export_data_analysis_pdf(profile, owner_name=owner_name, question=question)
+    safe_stem = re.sub(r"[^A-Za-z0-9_-]+", "_", Path(filename).stem).strip("_") or "dataset"
+    stamp = datetime.now().strftime("%Y%m%d_%H%M")
+    dl_name = f"OMNIS_Data_Report_{safe_stem}_{stamp}.pdf"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{dl_name}"'},
+    )
 
 
 # ---------------------------------------------------------------------------

@@ -255,8 +255,10 @@ def profile_and_query_dataset(
     raw_bytes: bytes,
     question: str = "",
     sql_query: str = "",
+    row_limit: int = 50,
 ) -> dict[str, Any]:
     """Profile any tabular dataset locally and execute optional verified read-only SQL/NL queries."""
+    effective_limit = max(10, min(int(row_limit or 50), 500))
     cols, records, engine = _parse_dataset_bytes(filename, raw_bytes)
     row_count = len(records)
     col_count = len(cols)
@@ -524,7 +526,7 @@ def profile_and_query_dataset(
                 f'FROM dataset{where_sql} GROUP BY "{target_cat}" ORDER BY total_{target_num} DESC LIMIT 15'
             )
         else:
-            sql_to_run = f"SELECT * FROM dataset{where_sql} LIMIT 10"
+            sql_to_run = f"SELECT * FROM dataset{where_sql} LIMIT {effective_limit}"
 
     if sql_to_run:
         # Strict read-only SQL firewall
@@ -556,7 +558,7 @@ def profile_and_query_dataset(
             con.executemany(f"INSERT INTO dataset VALUES ({placeholders})", batch)
             cur = con.execute(sql_to_run)
             q_cols = [d[0] for d in (cur.description or [])]
-            q_rows = [dict(zip(q_cols, r, strict=False)) for r in cur.fetchmany(50)]
+            q_rows = [dict(zip(q_cols, r, strict=False)) for r in cur.fetchmany(effective_limit)]
             query_result = {
                 "sql": sql_to_run,
                 "columns": q_cols,
@@ -596,9 +598,182 @@ def profile_and_query_dataset(
         "chart_dimensions": chart_dimensions,
         "suggested_questions": suggested_questions,
         "answer_summary": answer_summary,
-        "sample_rows": records[:8],
+        "sample_rows": records[:min(effective_limit, 250)],
+        "row_limit": effective_limit,
         "query_result": query_result,
     }
+
+
+def export_data_analysis_pdf(
+    profile: dict[str, Any],
+    *,
+    owner_name: str = "OMNIS Owner",
+    question: str = "",
+) -> bytes:
+    """Render a luxury Obsidian-Black + Brushed-Gold + Cyan A4 PDF report for a verified dataset analysis."""
+    w, h = 1240, 1754
+    bg = (7, 9, 13)
+    card_bg = (14, 19, 28)
+    gold = (212, 175, 55)
+    cyan = (34, 211, 238)
+    emerald = (52, 211, 153)
+    white = (244, 246, 250)
+    muted = (148, 163, 184)
+    border = (42, 52, 68)
+
+    img = Image.new("RGB", (w, h), bg)
+    draw = ImageDraw.Draw(img)
+
+    f_eyebrow = _load_font(18, bold=True)
+    f_title = _load_font(36, bold=True)
+    f_h2 = _load_font(22, bold=True)
+    f_kpi = _load_font(28, bold=True)
+    f_body = _load_font(17, bold=False)
+    f_bold = _load_font(17, bold=True)
+    f_small = _load_font(14, bold=False)
+
+    # Top Obsidian & Gold Header Band
+    draw.rectangle([0, 0, w, 178], fill=(11, 15, 22))
+    draw.line([(0, 178), (w, 178)], fill=gold, width=2)
+
+    # Embed Official OMNIS Emblem (circular mask) if available
+    logo_path = Path(__file__).resolve().parents[2] / "assets" / "brand" / "omnis-logo-official-1024.png"
+    text_x = 56
+    if logo_path.is_file():
+        try:
+            logo = Image.open(logo_path).convert("RGBA").resize((104, 104), Image.Resampling.LANCZOS)
+            cmask = Image.new("L", (104, 104), 0)
+            ImageDraw.Draw(cmask).ellipse([6, 6, 98, 98], fill=255)
+            img.paste(logo.convert("RGB"), (52, 36), cmask)
+            draw.ellipse([57, 41, 151, 135], outline=gold, width=2)
+            text_x = 178
+        except Exception:  # noqa: BLE001
+            pass
+
+    now_local = datetime.now().astimezone()
+    tz_label = now_local.tzname() or "Local"
+    ts_str = now_local.strftime("%b %d, %Y · %I:%M %p").replace(" 0", " ") + f" ({tz_label})"
+    fname = str(profile.get("filename") or "dataset.csv")
+    rows_n = int(profile.get("row_count") or 0)
+    cols_n = int(profile.get("column_count") or 0)
+    eng = str(profile.get("engine") or "local_sql")
+
+    draw.text((text_x, 34), "OMNIS V2  ·  LOCAL DATA ANALYSIS INTELLIGENCE", font=f_eyebrow, fill=gold)
+    draw.text((text_x, 62), f"Dataset Report: {fname[:42]}", font=f_title, fill=white)
+    draw.text(
+        (text_x, 114),
+        f"Generated: {ts_str}  ·  Owner: {owner_name}  ·  {rows_n:,} rows × {cols_n} cols ({eng})",
+        font=f_small,
+        fill=muted,
+    )
+
+    y = 204
+    pad = 52
+
+    # Verified Answer Callout (if present)
+    ans = str(profile.get("answer_summary") or "").strip()
+    if ans or question.strip():
+        box_h = 98 if (ans and question.strip()) else 76
+        draw.rounded_rectangle([pad, y, w - pad, y + box_h], radius=14, fill=(18, 24, 34), outline=gold, width=2)
+        draw.text((pad + 22, y + 14), "VERIFIED NATURAL-LANGUAGE / SQL INSIGHT", font=f_small, fill=gold)
+        cy = y + 36
+        if question.strip():
+            draw.text((pad + 22, cy), f"Question: {question.strip()[:105]}", font=f_small, fill=muted)
+            cy += 24
+        if ans:
+            draw.text((pad + 22, cy), ans[:110], font=f_bold, fill=cyan)
+        y += box_h + 22
+
+    # 4 Branded KPI Cards
+    kpis = list(profile.get("kpis") or [])[:4]
+    if kpis:
+        card_gap = 18
+        card_w = (w - pad * 2 - card_gap * (len(kpis) - 1)) // max(1, len(kpis))
+        for idx, kpi in enumerate(kpis):
+            cx = pad + idx * (card_w + card_gap)
+            draw.rounded_rectangle([cx, y, cx + card_w, y + 112], radius=14, fill=card_bg, outline=border, width=1)
+            accent = str(kpi.get("accent") or "cyan")
+            val_col = gold if accent == "gold" else (emerald if accent == "emerald" else cyan)
+            draw.text((cx + 16, y + 14), str(kpi.get("label") or "")[:24].upper(), font=f_small, fill=muted)
+            draw.text((cx + 16, y + 40), str(kpi.get("value") or "—")[:18], font=f_kpi, fill=val_col)
+            draw.text((cx + 16, y + 82), str(kpi.get("sub") or "")[:30], font=f_small, fill=muted)
+        y += 136
+
+    # Distribution Bar Chart Card
+    chart_series = list(profile.get("chart_series") or [])[:8]
+    chart_title = str(profile.get("chart_title") or "Verified Distribution")
+    if chart_series:
+        ch_h = 68 + len(chart_series) * 38
+        draw.rounded_rectangle([pad, y, w - pad, y + ch_h], radius=14, fill=card_bg, outline=border, width=1)
+        draw.text((pad + 20, y + 16), chart_title[:75], font=f_h2, fill=white)
+        draw.text((w - pad - 110, y + 20), "VERIFIED", font=f_small, fill=cyan)
+        max_v = max((abs(float(b.get("value") or 0)) for b in chart_series), default=1.0) or 1.0
+        by = y + 58
+        bar_max_w = w - pad * 2 - 260
+        for bar in chart_series:
+            lbl = str(bar.get("label") or "")[:22]
+            val = float(bar.get("value") or 0)
+            bw = max(10, int((abs(val) / max_v) * bar_max_w))
+            draw.text((pad + 20, by + 2), lbl, font=f_body, fill=white)
+            draw.rounded_rectangle([pad + 220, by + 5, pad + 220 + bar_max_w, by + 21], radius=7, fill=(24, 31, 44))
+            draw.rounded_rectangle([pad + 220, by + 5, pad + 220 + bw, by + 21], radius=7, fill=cyan)
+            val_txt = _format_num(val)
+            draw.text((w - pad - 130, by + 2), val_txt, font=f_bold, fill=gold)
+            by += 38
+        y += ch_h + 22
+
+    # Schema Profile Summary Table
+    columns = list(profile.get("columns") or [])[:12]
+    if columns and y < h - 320:
+        sh_h = 64 + len(columns) * 30
+        draw.rounded_rectangle([pad, y, w - pad, y + sh_h], radius=14, fill=card_bg, outline=border, width=1)
+        draw.text((pad + 20, y + 16), f"Schema Profile ({len(profile.get('columns') or [])} Columns)", font=f_h2, fill=white)
+        sy = y + 54
+        for col in columns:
+            cname = str(col.get("name") or "")[:28]
+            dtype = str(col.get("dtype") or "")
+            if dtype in {"numeric", "identifier"}:
+                stat = f"mean={_format_num(col.get('mean'))}  ·  range=[{_format_num(col.get('min'))} .. {_format_num(col.get('max'))}]"
+            elif dtype == "date" and col.get("min_date"):
+                stat = f"{col.get('min_date')} -> {col.get('max_date')}  ·  {col.get('unique_count')} uniq"
+            else:
+                stat = f"{col.get('unique_count')} unique  ·  {col.get('null_pct')}% null"
+            draw.text((pad + 22, sy), cname, font=f_bold, fill=white)
+            draw.text((pad + 340, sy), dtype, font=f_small, fill=cyan)
+            draw.text((pad + 470, sy), stat[:64], font=f_small, fill=muted)
+            draw.line([(pad + 20, sy + 24), (w - pad - 20, sy + 24)], fill=(26, 33, 46), width=1)
+            sy += 30
+        y += sh_h + 20
+
+    # Verified SQL Query & Anomaly Notes (if space permits)
+    qres = profile.get("query_result") or {}
+    anoms = list(profile.get("anomalies") or [])
+    if (qres.get("sql") or anoms) and y < h - 140:
+        rem_h = min(170, h - y - 92)
+        draw.rounded_rectangle([pad, y, w - pad, y + rem_h], radius=14, fill=card_bg, outline=border, width=1)
+        ny = y + 14
+        if qres.get("sql"):
+            draw.text((pad + 20, ny), "Verified Read-Only SQL Executed:", font=f_small, fill=gold)
+            ny += 22
+            draw.text((pad + 20, ny), str(qres.get("sql"))[:120], font=f_small, fill=white)
+            ny += 26
+        if anoms:
+            draw.text((pad + 20, ny), f"Data Quality Alerts ({len(anoms)}):", font=f_small, fill=gold)
+            ny += 22
+            for a in anoms[:2]:
+                draw.text((pad + 20, ny), f"• {str(a.get('detail') or '')[:115]}", font=f_small, fill=muted)
+                ny += 20
+        else:
+            draw.text((pad + 20, ny), "Data Quality Check: 0 critical anomalies or high-missingness columns detected.", font=f_small, fill=emerald)
+
+    # Luxury Branded Footer
+    draw.line([(pad, h - 68), (w - pad, h - 68)], fill=(46, 56, 72), width=1)
+    draw.text((pad, h - 50), "OMNIS V2  ·  Local-First Personal Intelligence Operating System  ·  100% Verified Local Compute", font=f_small, fill=gold)
+    draw.text((w - pad - 240, h - 50), f"Timestamp: {now_local.strftime('%Y-%m-%d %H:%M')}", font=f_small, fill=muted)
+
+    buf = io.BytesIO()
+    img.save(buf, format="PDF", resolution=150.0)
+    return buf.getvalue()
 
 
 # ============================================================================
