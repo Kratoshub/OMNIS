@@ -217,6 +217,22 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
     [nowClock],
   );
 
+  // Live OS / Browser internet connectivity indicator
+  const [internetOnline, setInternetOnline] = useState<boolean>(() =>
+    typeof navigator !== "undefined" ? navigator.onLine !== false : true,
+  );
+
+  useEffect(() => {
+    const onOnline = () => setInternetOnline(true);
+    const onOffline = () => setInternetOnline(false);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
+  }, []);
+
   // Trigger signature Gold-Cyan horizon sweep on route change
   useEffect(() => {
     triggerPageTransition();
@@ -526,6 +542,42 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           </div>
 
           <div className="omnis-topbar-right">
+            {/* Live Internet Connectivity Indicator */}
+            <div
+              className="omnis-topbar-status-pill"
+              data-testid="topbar-internet-status"
+              role="status"
+              aria-live="polite"
+              title={
+                internetOnline
+                  ? "Internet connected · Online & Hybrid AI routing available"
+                  : "No internet connection · Running 100% locally via Ollama"
+              }
+              style={{
+                cursor: "default",
+                gap: 6,
+                padding: "3px 10px",
+                borderColor: internetOnline
+                  ? "rgba(52, 211, 153, 0.28)"
+                  : "rgba(239, 68, 68, 0.36)",
+                background: internetOnline
+                  ? "rgba(52, 211, 153, 0.06)"
+                  : "rgba(239, 68, 68, 0.08)",
+              }}
+            >
+              <span className={`live-dot ${internetOnline ? "emerald" : "crimson"}`} />
+              <span
+                className="mono"
+                style={{
+                  fontSize: 10.5,
+                  letterSpacing: "0.02em",
+                  color: internetOnline ? "var(--emerald)" : "#fca5a5",
+                }}
+              >
+                {internetOnline ? "Internet" : "No Internet"}
+              </span>
+            </div>
+
             <div className="omnis-mode-group" role="group" aria-label="Workspace mode">
               {(["focus", "builder", "research"] as WorkspaceMode[]).map((m) => (
                 <button
