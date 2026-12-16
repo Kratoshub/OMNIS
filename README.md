@@ -1,119 +1,197 @@
 <p align="center">
-  <img src="assets/omnis-logo.png" alt="OMNIS Logo" width="128" height="128" />
+  <img src="assets/brand/omnis-logo-official-1024.png" alt="OMNIS Logo" width="132" height="132" />
 </p>
 
-<h1 align="center">OMNIS</h1>
+<h1 align="center">OMNIS V2</h1>
 
 <p align="center">
-  <strong>Offline-First Personal Intelligence &amp; Autonomous Full-Stack Synthesis OS</strong>
+  <strong>A Local-First Personal Intelligence Operating System</strong><br />
+  <sub>Your projects · Your memory · Your workspace · Your AI models — unified in one permanent local environment.</sub>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/License-Apache_2.0-blue.svg" alt="License: Apache-2.0" />
+  <img src="https://img.shields.io/badge/Release-V2_Active_Development-d4af37.svg" alt="OMNIS V2" />
+  <img src="https://img.shields.io/badge/License-Apache_2.0-22d3ee.svg" alt="License: Apache-2.0" />
   <img src="https://img.shields.io/github/downloads/Kratoshub/OMNIS/total?color=22c55e&label=Downloads" alt="GitHub Downloads" />
-  <img src="https://img.shields.io/github/actions/workflow/status/Kratoshub/OMNIS/build.yml?branch=main&label=CI" alt="CI Status" />
   <img src="https://img.shields.io/badge/Python-3.11%2B-3776AB.svg" alt="Python 3.11+" />
   <img src="https://img.shields.io/badge/Electron-React_18_%7C_TypeScript-47848F.svg" alt="Electron + React + TypeScript" />
-  <img src="https://img.shields.io/badge/Local_AI-Ollama_14B%2F7B-10b981.svg" alt="Ollama Local AI" />
-  <img src="https://img.shields.io/badge/Privacy-100%25_Local_First-6366f1.svg" alt="100% Local-First" />
+  <img src="https://img.shields.io/badge/AI_Modes-Local_%7C_Online_Free_%7C_Hybrid-10b981.svg" alt="3-Mode AI Routing" />
+  <img src="https://img.shields.io/badge/Privacy-Local_First_%C2%B7_Zero_Telemetry-d4af37.svg" alt="Local-First Privacy" />
+</p>
+
+<p align="center">
+  <img src="assets/screenshots/v2/01_home_living_core.png" alt="OMNIS V2 Living Core Home Hub" width="960" />
 </p>
 
 ---
 
-## What OMNIS Is
+## Vision — What OMNIS Is
 
-**OMNIS** is a local-first desktop AI engineering operating system (Electron + React + TypeScript + embedded FastAPI + SQLAlchemy 2.0 + SQLite) powered by local [Ollama](https://ollama.com) models.
+**OMNIS V2** is not another stateless AI chatbot, coding wrapper, or cloud SaaS tab.
 
-Unlike cloud coding tools or chat-only LLM wrappers, OMNIS runs privately on your workstation to:
-- **Converse** with your local repositories, documents, and persistent semantic memory.
-- **Synthesize complete, domain-native full-stack web applications** from a Project Name, Project Brief, and optional PRD/PDF/CSV/mockup attachments.
-- **Verify & self-heal** generated backends and frontends automatically, then launch them on localhost with one click.
+It is a **Local-First Personal Intelligence Operating System** that installs permanently on your machine and sits between you, your repositories, your long-term decisions, your workspace data, your workflows, and your AI models.
 
----
+Most AI tools forget your architecture the moment you close a tab. OMNIS stays on your workstation, maps your codebases via real AST analysis, remembers architectural decisions across months, cross-references your optional Google Workspace against your Project Brain to catch contradictions before you ship, and works whether you are **100% offline** or routed across **free online frontier tiers**.
 
-## Key Features
-
-- **Workflow Center V2 Studio:** Dedicated `Project Name` + `Project Brief` inputs + **📎 File & Mockup Attachments** (PDF, DOCX, Markdown, CSV, JSON, SQL, code, and PNG/JPG wireframes with local vision analysis).
-- **Chief Domain Expertise Engine:** Runs an LLM-first Domain Expert Interview (`domain_expert_profile.json`), generates domain-native terminology, live **1-click lifecycle stage transitions** (`PUT /api/<entity>/{id}`), computed SQLAlchemy KPIs, and automated Domain Purity & Contamination auditing.
-- **Real SQLAlchemy 2.0 Multi-Entity Backends:** Synthesizes relational tables with primary keys, foreign keys (`ON DELETE CASCADE`), indexes, constraints, multi-entity FastAPI CRUD, and FastAPI `TestClient` integration tests.
-- **Universal SaaS Design System & Offline Chart.js:** Modular `design-tokens.css`, `layout.css`, and `components.css` (`8px` scale, WCAG AA+ Dark/Light toggle), Cards / Kanban / Timeline / Table views, accessible modal dialogs, skeleton loaders, toasts, and bundled offline Chart.js analytics.
-- **Managed Live App Runner:** Dynamically allocates a free localhost port and launches generated FastAPI apps directly from the frozen Windows `.exe` — zero system Python required.
-- **Guided First-Run Onboarding & Per-Page Product Tours:** Automatic hardware probe, resumable Ollama model installer, and dismissible **`? Guide`** walkthroughs on every major page.
-- **Honesty Over Simulation:** Always distinguishes **AI Synthesis Mode** from **Offline Scaffold Mode** — never faking model output or progress.
-
----
-
-## Showcase — Real Apps Synthesized by OMNIS
-
-Every screenshot below was captured directly from a live, locally running FastAPI + SQLAlchemy + SQLite app generated by OMNIS:
-
-### 1. CampusHub — University Study Platform
-> **Entities (5):** `students`, `subjects`, `materials`, `assignments`, `announcements` · **Lifecycle:** `Assigned → Submitted → Graded → Completed` · **Views:** Course Cards, Assignment Kanban Board, Live Chart.js Analytics.
-
-![CampusHub University Platform](assets/screenshots/university.png)
-
-### 2. FoundryOS — Startup Operating System
-> **Entities (5):** `teams`, `projects`, `investors`, `funding_rounds`, `milestones` · **Lifecycle:** `Planned → In Progress → At Risk → Completed` · **Views:** Founder KPI Meters, Milestone Timeline, Team & Investor Cards.
-
-![FoundryOS Startup Operating System](assets/screenshots/startup-os.png)
-
-### 3. NovaStore — E-Commerce Operations Platform
-> **Entities (4):** `users`, `products`, `orders`, `order_items` · **Lifecycle:** `Pending → Processing → Shipped → Delivered` · **Views:** Product Catalog Cards, Order Fulfillment Ledger, Inventory Health.
-
-![NovaStore E-Commerce Platform](assets/screenshots/ecommerce.png)
-
-### 4. QuestForge — RPG Campaign Studio
-> **Entities (5):** `campaigns`, `factions`, `characters`, `quests`, `world_events` · **Lifecycle:** `Available → Active → Blocked → Completed` · **Views:** Quest Board, Faction Reputation Meter, World Events Chronicle.
-
-![QuestForge RPG Campaign Studio](assets/screenshots/questforge.png)
-
-### 5. MedFlow — Hospital Clinic Operations
-> **Entities (3):** `doctors`, `patients`, `appointments` · **Lifecycle:** `Check-In → Consultation → Treatment → Discharge` · **Views:** Clinician Utilization Meter, Doctor Cards, Daily Appointment Queue.
-
-![MedFlow Hospital Platform](assets/screenshots/hospital.png)
+> **Your Permanent System. Your Rules. Zero Eyes on Your Work.**  
+> Everything lives locally on your machine behind a strict `127.0.0.1` localhost firewall. Nobody — not Big Tech, not cloud telemetry servers, not even the OMNIS author — can see your code, files, emails, or memories.
 
 ---
 
 ## Why OMNIS
 
-| Problem with Typical AI Tools | How OMNIS Solves It |
+| How People Work Today (Why It Breaks) | How OMNIS V2 Changes the Workflow |
 | :--- | :--- |
-| Cloud API bills & private code leaving your machine | **100% local execution** via Ollama + local SQLite + zero telemetry |
-| Chat snippets you have to wire and debug manually | **End-to-end synthesis**: SQLAlchemy models, FastAPI CRUD, SaaS UI, `TestClient`, and live runner |
-| Single-table generic CRUD templates | **Domain Expertise Engine** with multi-entity FKs, `ON DELETE CASCADE`, lifecycles & computed KPIs |
-| Port `8000` conflicts & Python setup headaches | **Dynamic free localhost port discovery** & self-contained packaged Windows `.exe` |
+| Context scattered across IDE, Gmail, Docs, notes, and 4 stateless chatbot tabs | **One persistent local OS** unifying Project Brain, Second Brain Memory, Workspace & Workflows |
+| RAG apps retrieve 200 noisy chunks and models still hallucinate or ignore evidence | **Evidence-First Pipeline:** Relevance Filter → Project Isolation → Conflict Detection → Insight Graph → Calibrated Confidence |
+| Generic chat snippets you have to wire and debug manually | **Workflow Studio + Smart Live App Runner:** Full-stack synthesis, local DuckDB Data Analysis, and 1-click localhost launch for generated *and* imported repos |
+| Blind edits on unfamiliar repositories break hidden dependents | **Deep Repository Intelligence:** Multi-language AST graph, Blast-Radius (*"what breaks if I edit X?"*), and approval-gated surgical diffs with atomic rollback |
+| Locked into expensive monthly cloud AI subscriptions | **3-Mode OmniRoute + Ponytail:** Run 100% offline (Ollama), free online frontier models (OmniRoute), or paid BYOK keys — sharing one unified context window |
+| Cluttered AI dashboards competing for your attention | **Focus Mode by Default:** 70%+ calm conversation surface; diagnostics progressively disclosed inside **Investigation Mode** only when needed |
 
 ---
 
-## Architecture Overview
+## System Architecture
 
-See [ARCHITECTURE_OVERVIEW.md](ARCHITECTURE_OVERVIEW.md) for the full system topology diagram and runtime sequence.
+```mermaid
+flowchart TD
+    User["User (Focus Mode · Voice · Command Palette)"] --> Router["BrainIntentRouter (8 Isolated Domains)"]
 
-```text
-Electron Desktop Shell (desktop/)
-  └─ Dynamic Free Port Allocator -> Embedded FastAPI Backend (app/)
-       ├─ Onboarding & Hardware Probe (app/onboarding/)
-       ├─ Converse Brain & Semantic Memory (app/cognition/, app/memory/)
-       ├─ Autonomous Workflow Engine & Self-Healing Repair
-       ├─ Domain Expertise + SQLAlchemy 2.0 Relational Synthesis + Design System
-       └─ Managed Live App Runner -> Generated FastAPI + SQLite Apps (localhost:<port>)
+    Router --> D1["OMNIS Identity & System Clock (<15ms)"]
+    Router --> D2["Session & Live Briefing (<30ms)"]
+    Router --> D3["Project Brain (AST · Blast Radius · Git Debt)"]
+    Router --> D4["Google Workspace (Encrypted Local Cache)"]
+    Router --> D5["Second Brain Memory (Decisions & User Intel)"]
+    Router --> D6["Workflow Studio (9-Stage Build · DuckDB Data)"]
+    Router --> D7["Document & Live Web Grounding (Cited)"]
+
+    D3 & D4 & D5 & D6 & D7 --> Agg["EvidenceAggregator"]
+    Agg --> Rel["RelevanceEngine (0.0 - 1.0 Scoring) + ProjectIsolationLayer"]
+    Rel --> Conf["ConflictEngine + InsightGraph (2+ Source Corroboration)"]
+    Conf --> Act["ActionEngine + Confidence Calibration"]
+
+    Act --> Routing["3-Mode AI Router + Ponytail (PII Redaction · Compression · Shared Context Envelope)"]
+    Routing --> Local["Local Offline (Ollama 7B/14B)"]
+    Routing --> Online["Online Free Frontier (OmniRoute :20128)"]
+    Routing --> Hybrid["Hybrid Paid BYOK (OpenAI · Claude · Gemini)"]
+
+    D3 & D6 --> Runner["Smart Live App Runner (FastAPI · Vite · React · Next · Flask · Streamlit)"]
+    D6 --> Panic["Core Panic Button & Stabilization (Freeze · Snapshot · Safe Resume)"]
 ```
+
+---
+
+## Key Capabilities
+
+### 1. `BrainIntentRouter` — 8 Isolated Cognitive Domains
+Every prompt is routed *before* heavy subsystems activate — eliminating wasted latency and cross-domain bleed:
+- **Deterministic Fast Paths (`< 15ms`, zero LLM):** OMNIS Identity, Live OS Briefing counters, and exact Local System Clock.
+- **Strict Partition Isolation:** `Project Brain`, `Google Workspace`, `Second Brain Memory`, `Document Context`, `Workflow Studio`, and `General Intelligence` stay isolated unless explicitly bridged.
+- **Multi-Domain Bridge:** Cross-domain prompts wake *only* the 2–3 referenced partitions (never all 8 at once).
+
+### 2. Evidence-First Intelligence Engine
+Instead of `Prompt → LLM → Guess`, OMNIS enforces **Evidence First, Model Second**:
+- **`RelevanceEngine`:** Scores candidate evidence (`0.0–1.0`) so only the top 8–15 project-relevant items enter reasoning.
+- **`ProjectIsolationLayer`:** Prevents memories, chats, or specs from Project A from leaking into Project B.
+- **`ConflictEngine`:** Actively flags contradictions across your repository, Google Docs, Gmail, and Memory (e.g., *SQLite in code vs. PostgreSQL 16 required in spec*).
+- **`InsightGraph` & `ActionEngine`:** Synthesizes insights requiring 2+ independent sources into prioritized actions with *Why*, *Evidence Used*, and *Expected Impact*.
+- **Calibrated Confidence & Anti-Hallucination:** Confidence reflects real coverage, freshness, and conflicts — never hardcoded. Missing evidence is reported honestly.
+- **Online Live Web & Browser Grounding:** In Online/Hybrid modes, OMNIS searches live web sources, reads public pages (with strict SSRF protection), and attaches verifiable source URLs.
+
+### 3. Project Brain — Deep Repository Intelligence
+Import any existing local repository for 100% disk-grounded engineering analysis:
+- **Multi-Language AST & Dependency Mapping:** Python `ast` + TS/JS/JSX/TSX import graphs, forward dependencies, and reverse dependents.
+- **Blast-Radius Impact Analysis:** Instantly see every file affected if you modify a core module.
+- **Extension-Aware Subsystem Localization & Git Debt Scoring:** Maps Auth/Security, Database, API, UI, State, and Testing subsystems alongside uncommitted Git drift, oversized files, and unresolved `TODO`/`FIXME` markers.
+- **Approval-Gated Surgical Edits:** Every edit renders a Unified Diff Preview, waits for explicit user approval, and writes an atomic rollback snapshot before touching disk.
+
+### 4. Workflow Studio, Data Analysis & Core Stabilization
+- **Autonomous Full-Stack Synthesis:** Multi-stage planning, architecture, backend/frontend code generation, verification, live stopwatch, task-aware ETA, and pause/resume.
+- **Smart Live App Runner:** Auto-detects and launches **FastAPI, Flask, Streamlit, Vite, React, Next.js, Express, and Static Web Apps** on dynamically allocated free localhost ports — for both OMNIS-built and imported repos.
+- **Local Data Analysis Skill:** Drop any `.csv`, `.xlsx`, `.parquet`, `.tsv`, or JSON file (or synced Google Sheet) directly into Chat or Workflow Studio for local **DuckDB / Pandas** schema profiling, anomaly detection, verified queries, and Obsidian-glass charts — zero cloud data upload.
+- **Core Panic Button & Stabilization System:** Instantly freezes runaway or stalled workflows, snapshots reasoning/project state, diagnoses the bottleneck, and offers **Safe Resume** without losing work.
+
+### 5. 3-Mode AI Flexibility (`OmniRoute` + `Ponytail`)
+Never get locked into a single AI vendor:
+- **Local Offline Mode:** 100% private inference via local [Ollama](https://ollama.com) (`qwen2.5-coder:14b`, `llama3.1:8b`, `mxbai-embed-large`).
+- **Online Free-Tier Mode:** Auto-connects local `OmniRoute` (`:20128`) on startup across connected free frontier providers with automatic Ollama fallback if quotas exhaust.
+- **Hybrid Paid Mode (BYOK):** Bring your own OpenAI, Anthropic, or Gemini API keys.
+- **Ponytail Engine:** Automatic PII redaction, prompt token compression, and a single **Canonical Shared Context Envelope** so switching models mid-project never breaks continuity.
+
+### 6. Second Brain, Google Workspace, World Awareness, Voice & Analytics
+- **Second Brain & Transparent User Intelligence:** Long-term architectural decision memory plus visible, editable local engineering preferences (never a hidden black box).
+- **Google Workspace Intelligence *(Opt-In)*:** Local OAuth loopback sign-in with Windows DPAPI encryption for Gmail, Calendar (1-hour native Windows meeting alerts), Drive, Docs, Sheets, Tasks, and Forms — every write action requires explicit approval.
+- **World Awareness Layer:** Live, mission-aligned tech & engineering signal radar directly in the left rail and Home HUD.
+- **Voice Interaction:** Local Windows Speech Recognition (`System.Speech`) + unified OMNIS voice output across all modes.
+- **OMNIS Analytic Intelligence:** Tracks real usage, workflows, memory growth, and Ponytail token savings from your install date, with **Branded Obsidian & Gold PDF Export**.
+
+---
+
+## Screenshots Showcase (OMNIS V2 — Captured at 4K)
+
+### Focus Mode Chat & Executive Intelligence Report
+> Calm 70%+ conversation-first workspace with progressive disclosure (`Show Analysis →` reveals routing & evidence).
+
+![OMNIS V2 Focus Mode Chat](assets/screenshots/v2/02_focus_mode_chat.png)
+
+### Cross-Domain Conflict Detection (Project Brain + Google Docs + Gmail + Memory)
+> Catches database and spec contradictions across disconnected domains with calibrated confidence and prioritized actions.
+
+![OMNIS V2 Conflict Detection](assets/screenshots/v2/05_conflict_detection.png)
+
+### Project Brain — AST Dependencies, Subsystems & Blast-Radius Impact
+> 100% real filesystem AST metrics, health grade, subsystem localization, and *"What breaks if I edit X?"* impact mapping.
+
+![OMNIS V2 Project Brain AST](assets/screenshots/v2/07_project_brain_ast.png)
+
+### Investigation Mode — Expanded Diagnostics & Neural Constellation Rail
+> Power-user progressive disclosure revealing `BrainIntentRouter` domains, Project Constellation, active workflow telemetry, and latency.
+
+![OMNIS V2 Investigation Mode](assets/screenshots/v2/04_investigation_mode.png)
+
+### Workflow Studio & Local Data Analysis Skill
+> Multi-stage full-stack synthesis with live progress, 1-click Live App Runner, and built-in DuckDB/Pandas dataset profiling.
+
+![OMNIS V2 Workflow Studio](assets/screenshots/v2/10_workflow_studio.png)
+
+### OMNIS Analytic Intelligence & 3-Mode OmniRoute + Ponytail Privacy
+> Real-time local environment telemetry with branded PDF export alongside zero-lock-in 3-mode routing and PII redaction.
+
+![OMNIS V2 Analytic Intelligence](assets/screenshots/v2/13_analytics_dashboard.png)
+
+![OMNIS V2 OmniRoute & Ponytail](assets/screenshots/v2/14_omniroute_3mode.png)
+
+<details>
+<summary><strong>More V2 Screens & Synthesized Full-Stack Apps</strong> (Google Workspace, World Awareness, Voice & Live Apps)</summary>
+
+- **Google Workspace Intelligence:** ![Google Workspace](assets/screenshots/v2/11_google_workspace.png)
+- **World Awareness Layer:** ![World Awareness](assets/screenshots/v2/12_world_awareness.png)
+- **Synthesized Apps (Live Local FastAPI + SQLAlchemy):** [CampusHub](assets/screenshots/university.png) · [FoundryOS](assets/screenshots/startup-os.png) · [NovaStore](assets/screenshots/ecommerce.png) · [QuestForge](assets/screenshots/questforge.png) · [MedFlow](assets/screenshots/hospital.png)
+
+</details>
+
+---
+
+## Privacy Model & Local-First Philosophy
+
+OMNIS V2 is engineered from the ground up around **permanent local ownership** and **verifiable security boundaries**:
+
+1. **Permanent Ownership:** Your database (`SQLite WAL`), architectural decisions, memories, and project indexes live permanently on your own disk — never locked behind a monthly SaaS subscription.
+2. **Zero Surveillance:** Zero telemetry, zero hidden cloud sync, zero external analytics. Nobody can inspect your work.
+3. **Strict Localhost Firewall:** Embedded FastAPI binds strictly to `127.0.0.1` with `LocalhostOriginFirewallASGIMiddleware`, constant-time per-session API token authentication (`hmac.compare_digest`), and Electron `sandbox: true` + `contextIsolation: true` + `nodeIntegration: false`.
+4. **Outbound Boundary Controls:** Local Offline mode transmits **0 bytes** off-machine. Optional Online/Hybrid modes pass prompts through **Ponytail PII Redaction** first, and Google Workspace OAuth tokens are encrypted via **Windows DPAPI**.
+5. **Mandatory Approval Gates & Atomic Rollbacks:** No file mutation, terminal execution, or external Google write action executes without explicit approval.
+6. **1-Click Full Data Wipe:** Reset all personal OMNIS data cleanly from **Settings → Profile** while preserving your downloaded local AI models.
 
 ---
 
 ## Installation
 
-### Option A: Windows Desktop Release (Recommended)
-1. Download the latest release from **GitHub Releases**:
-   - **Installer:** `OMNIS-1.3.0-x64.exe`
-   - **Checksums:** `SHA256SUMS.txt`
-2. Verify the SHA-256 hash and launch. On fresh Windows laptops, OMNIS automatically installs/starts local Ollama and downloads any missing recommended models for your hardware tier. Uninstalling OMNIS never deletes your local projects or database (`deleteAppDataOnUninstall: false`). *(Note: binaries are currently unsigned; if Windows SmartScreen prompts, click **More info → Run anyway**.)*
-
-### Option B: Developer Setup (From Source)
-**Prerequisites:** Python `3.11+`, Node.js `22.12+`, and [Ollama](https://ollama.com).
+### Developer Setup (From Source — Branch `v2`)
+**Prerequisites:** Python `3.11+`, Node.js `22.12+`, and [Ollama](https://ollama.com) *(optional if using Online Free-Tier Mode)*.
 
 ```powershell
-git clone https://github.com/Kratoshub/OMNIS.git
+git clone -b v2 https://github.com/Kratoshub/OMNIS.git
 cd OMNIS
 
 python -m venv .venv
@@ -123,109 +201,64 @@ Copy-Item .env.example .env
 
 cd desktop
 npm install
+npm run build
 cd ..
 
-# Terminal 1: Backend API
+# Terminal 1: Embedded FastAPI Intelligence Core
 python scripts/start_backend.py
 
-# Terminal 2: Desktop UI
+# Terminal 2: OMNIS V2 Electron Desktop Shell
 cd desktop
 npm run dev
 ```
 
----
+### Recommended Disk & Hardware Footprint
+| Mode | Disk Space | Requirements |
+| :--- | :---: | :--- |
+| **Online-First (OmniRoute Free Tiers)** | **~1 GB** | Any Windows laptop · 0 GB local models needed |
+| **Balanced Local + Online (Recommended)** | **~6 GB** | 16 GB RAM · 1× 7B/8B Ollama model (`qwen2.5-coder:7b` / `llama3.1:8b`) |
+| **Power-User Workstation** | **15–22 GB** | 24–32 GB RAM · 12 GB+ VRAM (`qwen2.5-coder:14b` + embeddings + vision) |
 
-## First Run Experience
-
-1. **Owner Profile:** Set your local display name and workspace preferences.
-2. **Hardware Scan:** Probes real CPU cores, RAM, GPU/VRAM, and free disk space.
-3. **Model Tier Selection:** Recommends `Lite`, `Standard`, `Plus`, `Workstation`, or `Custom`.
-4. **Automatic Ollama Pull:** Downloads recommended models with real byte-level progress, pause/resume, and restart recovery.
-5. **Interactive Page Guides:** Click **`? Guide`** on any page for a dismissible walkthrough.
-
----
-
-## Workflow Center & Project Generation
-
-In **Workflow Center Studio**:
-1. Enter a **Project Name** (used strictly for branding — zero prompt leakage).
-2. Write a **Project Brief** (users, modules, workflows, preferred views).
-3. Optionally attach **PRDs, PDFs, DOCX, CSVs, code files, or PNG/JPG wireframes**.
-4. OMNIS runs its 6-stage pipeline (`Planning → Architecture → Code Generation → Testing → Repair → Verification`), writes `domain_expert_profile.json`, `domain_components.json`, `DATABASE_BLUEPRINT.md`, `project_manifest.json`, and `architecture.json`, and launches your live app on localhost.
+*(Stable V1.3 Windows `.exe` binaries remain available on [GitHub Releases](https://github.com/Kratoshub/OMNIS/releases); signed OMNIS V2.0 Windows installer packaging is in final QA.)*
 
 ---
 
-## Local AI Models
+## Roadmap & Active Development
 
-OMNIS automatically ranks installed Ollama models by capability (`qwen2.5-coder:14b` / `codestral` / `devstral` > `deepseek-r1:14b` > `qwen2.5-coder:7b`) and falls back gracefully on transient errors:
+### OMNIS V2 Core (~90–93% Complete)
+- [x] `BrainIntentRouter` (8 isolated domains + Multi-Domain Bridge + `<15ms` deterministic fast paths)
+- [x] Evidence-First Intelligence (`RelevanceEngine`, `ConflictEngine`, `InsightGraph`, `ActionEngine`, Calibrated Confidence)
+- [x] Project Brain (`AST` dependency graph, Blast Radius, Subsystem Localization, Surgical Diffs + Rollback, Smart Live App Runner)
+- [x] 3-Mode `OmniRoute` (auto-connect on boot) + `Ponytail` compression, PII redaction & Shared Context Envelope
+- [x] Focus Mode vs. Investigation Mode + Seamless Window Lifecycle + Core Panic Button & Stabilization
+- [x] Google Workspace Intelligence (DPAPI-encrypted local cache, Calendar 1-hr OS alerts, approval-gated writes)
+- [x] Local DuckDB/Pandas Data Analysis Skill + OMNIS Analytic Intelligence + Branded PDF Export
+- [x] World Awareness Layer + Online Live Web/Browser Grounding + Local Windows Voice STT/TTS
+- [ ] Production Windows `.exe` installer packaging & clean-machine install certification
+- [ ] Final release QA & public V2.0 drop
 
-| Tier | RAM | GPU / VRAM | Recommended Models |
-| :--- | :--- | :--- | :--- |
-| **Lite** | 8 GB+ | CPU / 4 GB | `qwen2.5-coder:3b`, `llama3.2:3b` |
-| **Standard** | 16 GB+ | 6–8 GB | `qwen2.5-coder:7b`, `llama3.1:8b`, `mxbai-embed-large` |
-| **Plus** | 24 GB+ | 12 GB | `qwen2.5-coder:14b`, `llama3.1:8b`, `mxbai-embed-large` |
-| **Workstation** | 32 GB+ | 16 GB+ | `qwen2.5-coder:14b`, `deepseek-r1:14b`, `llama3.1:8b`, `mxbai-embed-large` |
-
----
-
-## Google Integration (Optional)
-
-Google Suite integration (Gmail, Calendar, Drive, Docs, Maps) is **off by default**. Connect your own OAuth credentials in Settings only if you want optional online workspace workflows — all external actions are protected by explicit approval gates.
-
----
-
-## Trust, Security & Reliability (v1.3)
-
-- **Immutable Acceptance Verification:** Repair loops may only patch application source code — never delete, weaken, or replace acceptance tests (`requirements_manifest.json` + SHA-256 integrity checks). Failing acceptance tests honestly return `AWAITING_APPROVAL`.
-- **Transactional Workspace Rollback:** Pre-repair snapshots (`workspace_manifest.json`) restore modified and deleted files **and** remove any newly created files and directories on regression.
-- **Versioned SQLite Migrations & Mandatory Verified Backups:** `schema_migrations` tracks schema versions with `WAL` + `busy_timeout`, mandatory verified pre-migration backups (including legacy v0 DBs; migration aborts if backup fails), rollback-protected restore, and non-destructive quarantine of corrupt databases (`.corrupt-*.bak`).
-- **Managed Execution Environment & Process Safety:** Generated apps run in a managed local execution environment with a minimal environment allowlist (blocking host secrets, API keys, and OMNIS internals), symlink-safe workspace containment, explicit `STARTING`/`HEALTHY`/`UNHEALTHY`/`STOPPED` health states, and full process-tree cleanup (`taskkill /T /F` on Windows; `killpg` on POSIX) across both `LiveAppRunner` and `TerminalExecutionService`. *(Note: OS-level container/AppContainer isolation is planned for v2.)*
-- **Trusted Terminal Execution, Log Redaction & Prompt-Injection Defense:** Terminal commands validate resolved executable directories (rejecting untrusted paths), redact secrets in both Python and Electron logs, isolate uploaded PRDs/attachments inside `<untrusted_data>` delimiters, and cap PDF parsing to 50 pages.
-- **Hardened Electron Desktop:** Runs with `sandbox: true`, `contextIsolation: true`, `nodeIntegration: false`, strict IPC channel allowlists, main-frame sender-origin verification, per-session tokens, and global crash/rejection guards.
+> [!IMPORTANT]
+> ### Autonomous Computer Use Agent (CUA) — Under Active Development (V2.5)
+> Safe **Autonomous Desktop Control (CUA)** — enabling OMNIS to open Windows applications and complete multi-step cross-app desktop workflows — is currently **under active R&D** for the V2.5 milestone.
+>
+> Because desktop control carries the highest trust blast radius, it is being architected from day one around:
+> - Hybrid **Windows UI Automation (UIA) + Vision Grounding** closed-loop verification
+> - **Granular User Approval Gates** separating read-only navigation from write/send/delete actions
+> - **Hard App Blocklists** (banking, password managers, UAC/system tools) & complete action audit logs
+> - **Instant Global Hardware Kill Switch** to freeze control immediately at any millisecond
 
 ---
 
-## Documentation & Guides
+## Documentation & Security
 
-- [docs/USER_GUIDE.md](docs/USER_GUIDE.md) — Complete end-user handbook
-- [docs/RECOVERY_GUIDE.md](docs/RECOVERY_GUIDE.md) — Backup, rollback, upgrade & corrupt-DB recovery guide
-- [ARCHITECTURE_OVERVIEW.md](ARCHITECTURE_OVERVIEW.md) — System architecture & runtime flows
-- [docs/REPOSITORY_STRUCTURE.md](docs/REPOSITORY_STRUCTURE.md) — Directory map
-- [docs/audits/OMNIS_V1_2_RELEASE_CERTIFICATION.md](docs/audits/OMNIS_V1_2_RELEASE_CERTIFICATION.md) — v1.2 Release & Measured Benchmark Certification
-- [docs/audits/OMNIS_V1_2_DEFECT_REGISTER.md](docs/audits/OMNIS_V1_2_DEFECT_REGISTER.md) — Complete Defect Register
-- [CHANGELOG.md](CHANGELOG.md) — Full version history
-- [SECURITY.md](SECURITY.md) — Privacy model, security boundaries & vulnerability reporting
-
----
-
-## Roadmap
-
-- [ ] Code-signed Windows & macOS desktop installers
-- [ ] Optional Docker Compose one-click export for generated full-stack apps
-- [ ] Multi-user RBAC & JWT auth scaffolding option for generated backends
-- [ ] Modularization of `app/api/routes.py` and `app/infrastructure/sqlite.py` (see [TECHNICAL_DEBT_REPORT.md](docs/audits/TECHNICAL_DEBT_REPORT.md))
-
----
-
-## Contributing
-
-Contributions are welcome! Read [CONTRIBUTING.md](CONTRIBUTING.md) and our [Code of Conduct](CODE_OF_CONDUCT.md) to get started.
-
----
-
-## FAQ
-
-**Does OMNIS send my code or prompts to the cloud?**  
-No. Inference, embeddings, SQLite storage, and generated apps all run 100% locally on `127.0.0.1`.
-
-**Do I need Python installed to run the Windows `.exe`?**  
-No. Both the Installer and Portable EXE bundle an embedded Python + FastAPI + SQLAlchemy 2.0 runtime.
-
-**What if I don't have Ollama or a coding model installed yet?**  
-OMNIS still launches cleanly in **Offline Scaffold Mode** (explicitly labeled) and offers one-click model installation in Setup and Workflow Center.
+- [ARCHITECTURE_OVERVIEW.md](ARCHITECTURE_OVERVIEW.md) — Detailed system topology & runtime flows
+- [docs/USER_GUIDE.md](docs/USER_GUIDE.md) — End-user handbook
+- [docs/RECOVERY_GUIDE.md](docs/RECOVERY_GUIDE.md) — Backup, rollback & recovery procedures
+- [SECURITY.md](SECURITY.md) — Threat model, firewall boundaries & vulnerability reporting
+- [CONTRIBUTING.md](CONTRIBUTING.md) — Contribution guidelines
 
 ---
 
 ## License
 
-Copyright 2026 **sivabalajipilla**. Licensed under the [Apache License 2.0](LICENSE).
+Copyright 2026 **Siva Balaji Pilla (`sivabalajipilla`)**. Licensed under the [Apache License 2.0](LICENSE).
