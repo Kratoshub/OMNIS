@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import { api, getApiBaseUrl, type ChatAttachment, type Json } from "../api/client";
 import { glassCardVariants } from "../motion";
 import { useAppStore } from "../state/app-store";
@@ -55,13 +55,17 @@ export function WorkflowStudioPage() {
   const [actionBusyId, setActionBusyId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [activeSkill, setActiveSkill] = useState<"builder" | "data">("builder");
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     const n = params.get("name");
     const b = params.get("brief");
+    const sk = params.get("skill");
     const st = location.state as { googleContext?: string } | null;
+    if (sk === "data" || sk === "analysis") setActiveSkill("data");
+    else if (sk === "builder") setActiveSkill("builder");
     if (n) setProjectName(n);
     if (b) setBrief(b);
     else if (st?.googleContext) {
@@ -272,6 +276,90 @@ export function WorkflowStudioPage() {
         </div>
       </header>
 
+      {/* Top-Level Studio Skills Switcher */}
+      <section
+        className="glass-panel"
+        aria-label="Workflow Studio Skills"
+        data-testid="studio-skills-section"
+        style={{
+          padding: "12px 16px",
+          marginBottom: 16,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 14,
+          flexWrap: "wrap",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+          <span
+            className="eyebrow"
+            style={{
+              margin: 0,
+              letterSpacing: "0.14em",
+              color: "var(--gold-bright)",
+              paddingRight: 12,
+              borderRight: "1px solid var(--border)",
+            }}
+          >
+            SKILLS
+          </span>
+          <div role="tablist" aria-label="Studio Skills" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeSkill === "builder"}
+              data-testid="studio-skill-builder"
+              className={activeSkill === "builder" ? "btn-gold" : "btn-glass"}
+              style={{
+                padding: "7px 14px",
+                fontSize: 12.5,
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 7,
+              }}
+              onClick={() => setActiveSkill("builder")}
+            >
+              <span>✦</span>
+              <span>Application Builder</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeSkill === "data"}
+              data-testid="studio-skill-data"
+              className={activeSkill === "data" ? "btn-gold" : "btn-glass"}
+              style={{
+                padding: "7px 14px",
+                fontSize: 12.5,
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 7,
+              }}
+              onClick={() => setActiveSkill("data")}
+            >
+              <span>◫</span>
+              <span>Data Analysis</span>
+            </button>
+          </div>
+        </div>
+        <span className="muted" style={{ fontSize: 11.5 }}>
+          {activeSkill === "builder"
+            ? "9-stage full-stack synthesis · Live verification · Local launch"
+            : "Local schema profiling · Verified read-only SQL · Branded PDF export"}
+        </span>
+      </section>
+
+      <AnimatePresence mode="wait">
+        {activeSkill === "builder" ? (
+          <motion.div
+            key="skill-builder"
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+            style={{ display: "grid", gap: 16 }}
+          >
       {/* Luminous Gold 9-Stage Timeline Beam ("From idea to application.") */}
       <section className="glass-panel glass-panel-gold omnis-gold-beam-card" aria-label="9-stage build journey">
         <div className="omnis-gold-beam-header">
@@ -610,8 +698,19 @@ export function WorkflowStudioPage() {
           )}
         </section>
       </div>
-
-      <DataAnalysisSkillPanel />
+          </motion.div>
+        ) : (
+          <motion.div
+            key="skill-data"
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+          >
+            <DataAnalysisSkillPanel />
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { type ChangeEvent, type DragEvent, type KeyboardEvent, useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { api, getApiBaseUrl } from "../api/client";
+import { api } from "../api/client";
 import { spatialEase } from "../motion";
 import { useCoreStore } from "../state/core-store";
 
@@ -210,32 +210,30 @@ export function DataAnalysisSkillPanel() {
     setNotice("");
     setCoreState("WORKFLOW_EXECUTION", `Exporting OMNIS Branded PDF for ${profile.filename}...`);
     try {
-      const base = getApiBaseUrl().replace(/\/+$/, "");
       const payloadProfile = {
         ...profile,
         chart_title: activeChartTitle,
         chart_series: activeSeries,
       };
-      const resp = await fetch(`${base}/system/analytics/data-export-pdf`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          filename: profile.filename,
-          owner_name: telemetry.ownerName || "OMNIS Owner",
-          question,
-          sql_query: sqlQuery,
-          row_limit: rowLimit,
-          profile: payloadProfile,
-        }),
+      const res = await api.exportDataAnalysisPdf?.({
+        filename: profile.filename,
+        owner_name: telemetry.ownerName || "OMNIS Owner",
+        question,
+        sql_query: sqlQuery,
+        row_limit: rowLimit,
+        profile: payloadProfile,
       });
-      if (!resp.ok) {
-        const errObj = await resp.json().catch(() => ({}));
-        throw new Error(String((errObj as { detail?: string }).detail ?? `PDF export failed (${resp.status})`));
+      const b64 = String(res?.content_base64 ?? "");
+      if (!b64) {
+        throw new Error("PDF export returned empty content.");
       }
-      const blob = await resp.blob();
-      const cd = resp.headers.get("Content-Disposition") ?? "";
-      const match = cd.match(/filename="([^"]+)"/i);
-      const dlName = match?.[1] || `OMNIS_Data_Report_${profile.filename.replace(/\.[^.]+$/, "")}.pdf`;
+      const dlName = String(res?.filename ?? `OMNIS_Data_Report_${profile.filename.replace(/\.[^.]+$/, "")}.pdf`);
+      const binStr = window.atob(b64);
+      const bytes = new Uint8Array(binStr.length);
+      for (let i = 0; i < binStr.length; i += 1) {
+        bytes[i] = binStr.charCodeAt(i);
+      }
+      const blob = new Blob([bytes], { type: "application/pdf" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
@@ -297,7 +295,6 @@ export function DataAnalysisSkillPanel() {
         padding: 20,
         display: "grid",
         gap: 14,
-        marginTop: 18,
         minWidth: 0,
         maxWidth: "100%",
         overflow: "hidden",

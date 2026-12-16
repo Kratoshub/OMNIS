@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import asdict
 
 import httpx
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, Response
 
 from app.config import get_settings
 from app.hardware import (
@@ -2131,9 +2131,10 @@ def analyze_uploaded_dataset(payload: dict) -> dict:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.post("/analytics/data-export-pdf")
-def export_data_analysis_report_pdf(payload: dict) -> Response:
+@router.post("/analytics/data-export-pdf", response_model=None)
+def export_data_analysis_report_pdf(payload: dict) -> Response | dict:
     import base64
+    import re
     from datetime import datetime
     from pathlib import Path
     from fastapi import HTTPException
@@ -2166,6 +2167,12 @@ def export_data_analysis_report_pdf(payload: dict) -> Response:
     safe_stem = re.sub(r"[^A-Za-z0-9_-]+", "_", Path(filename).stem).strip("_") or "dataset"
     stamp = datetime.now().strftime("%Y%m%d_%H%M")
     dl_name = f"OMNIS_Data_Report_{safe_stem}_{stamp}.pdf"
+    if str(payload.get("encoding") or "").lower() == "base64":
+        return {
+            "filename": dl_name,
+            "content_base64": base64.b64encode(pdf_bytes).decode("ascii"),
+            "size_bytes": len(pdf_bytes),
+        }
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
