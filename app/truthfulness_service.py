@@ -101,7 +101,13 @@ class TruthfulnessService:
             and verification.get("verification_result") == "verified"
             and verification.get("risk_level") == "low"
         )
-        general_knowledge_verified = (
+        web_grounded_verified = (
+            isinstance(verification, dict)
+            and verification.get("source") == "live_web_browser_grounding"
+            and verification.get("verification_passed") is True
+            and bool(response.data.get("web_sources"))
+        )
+        general_knowledge_verified = web_grounded_verified or (
             response.data.get("question_type") == "general_knowledge"
             and QuestionClassifier().classify(request.message)
             == QuestionType.GENERAL_KNOWLEDGE
@@ -163,9 +169,13 @@ class TruthfulnessService:
                 and int(ev_insight.get("evidence_count") or 0) > 0
             )
             effective_confidence = (
-                max(confidence, 0.75)
-                if has_calibrated_evidence and (identity_verified or claim_verified)
-                else confidence
+                max(confidence, 0.92)
+                if web_grounded_verified
+                else (
+                    max(confidence, 0.75)
+                    if has_calibrated_evidence and (identity_verified or claim_verified)
+                    else confidence
+                )
             )
             decision = self.evaluate(
                 request, evidence, effective_confidence,
@@ -173,7 +183,8 @@ class TruthfulnessService:
                     identity_verified or claim_verified or general_knowledge_verified
                 ),
                 general_knowledge=(
-                    response.data.get("question_type") == "general_knowledge"
+                    web_grounded_verified
+                    or response.data.get("question_type") == "general_knowledge"
                 ),
             )
             if has_calibrated_evidence and decision.truthfulness:

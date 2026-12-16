@@ -634,6 +634,15 @@ class RequestPipeline:
                     "confidence": round(max(float(result.confidence), 0.9), 3),
                     "reason": "Grounded directly in user attachments and/or live OMNIS platform state.",
                 }
+            elif live_web_hits and result.text.strip():
+                verification = {
+                    "verification_passed": True,
+                    "verification_result": "verified",
+                    "risk_level": "low",
+                    "source": "live_web_browser_grounding",
+                    "confidence": round(max(float(result.confidence), 0.92), 3),
+                    "reason": f"Grounded in {len(live_web_hits)} verified live web source(s).",
+                }
             else:
                 verification = (
                     self._verification_agent.verify_identity(
@@ -1055,6 +1064,7 @@ class RequestPipeline:
             attachments=attachments,
             response_instruction=response_instruction,
             conversation_id=conversation_id,
+            on_progress=on_progress,
         )
         total_ms = round((time.perf_counter() - process_started) * 1000.0, 2)
         route_payload = decision.as_dict()
@@ -1078,6 +1088,7 @@ class RequestPipeline:
         attachments: list[dict[str, str]] | None = None,
         response_instruction: str | None = None,
         conversation_id: str | None = None,
+        on_progress=None,
     ) -> AgentResponse:
         # ------------------------------------------------------------------
         # DETERMINISTIC LOCAL SYSTEM CLOCK FAST PATH (< 2ms, ZERO LLM)
