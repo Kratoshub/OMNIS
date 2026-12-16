@@ -217,21 +217,55 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
     [nowClock],
   );
 
-  // Live OS / Browser internet connectivity indicator
+  // Live OS / Browser internet connectivity + 1-click Air-Gap Web Search toggle
   const [internetOnline, setInternetOnline] = useState<boolean>(() =>
     typeof navigator !== "undefined" ? navigator.onLine !== false : true,
   );
+  const [webAccessEnabled, setWebAccessEnabled] = useState<boolean>(true);
+  const [webToggleBusy, setWebToggleBusy] = useState<boolean>(false);
 
   useEffect(() => {
     const onOnline = () => setInternetOnline(true);
     const onOffline = () => setInternetOnline(false);
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
+    void api.webAccessStatus?.()
+      .then((res) => {
+        if (res && typeof res.web_access_enabled === "boolean") {
+          setWebAccessEnabled(res.web_access_enabled);
+        }
+      })
+      .catch(() => {
+        // Keep default silently
+      });
     return () => {
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
     };
   }, []);
+
+  const handleToggleWebAccess = async () => {
+    if (!internetOnline || webToggleBusy) return;
+    const next = !webAccessEnabled;
+    setWebAccessEnabled(next);
+    setWebToggleBusy(true);
+    try {
+      const res = await api.setWebAccess?.(next);
+      if (res && typeof res.web_access_enabled === "boolean") {
+        setWebAccessEnabled(res.web_access_enabled);
+      }
+      setCoreState(
+        "IDLE",
+        next
+          ? "Live Web Search enabled (works in Local, Online & Hybrid modes)."
+          : "Strict Air-Gapped Local mode enabled — zero outbound web searches.",
+      );
+    } catch {
+      setWebAccessEnabled(!next);
+    } finally {
+      setWebToggleBusy(false);
+    }
+  };
 
   // Trigger signature Gold-Cyan horizon sweep on route change
   useEffect(() => {
@@ -542,41 +576,62 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           </div>
 
           <div className="omnis-topbar-right">
-            {/* Live Internet Connectivity Indicator */}
-            <div
+            {/* Live Internet Connectivity & 1-Click Air-Gap Web Search Toggle */}
+            <button
+              type="button"
               className="omnis-topbar-status-pill"
               data-testid="topbar-internet-status"
               role="status"
               aria-live="polite"
+              disabled={!internetOnline || webToggleBusy}
+              onClick={() => void handleToggleWebAccess()}
               title={
-                internetOnline
-                  ? "Internet connected · Online & Hybrid AI routing available"
-                  : "No internet connection · Running 100% locally via Ollama"
+                !internetOnline
+                  ? "No internet connection · Running 100% locally via Ollama"
+                  : webAccessEnabled
+                    ? "Internet connected · Live Web Search ON (works even in Local mode). Click to lock Air-Gapped Local."
+                    : "Internet connected · Strict Air-Gapped Local (Web Search OFF). Click to re-enable Live Web Search."
               }
               style={{
-                cursor: "default",
+                cursor: internetOnline ? "pointer" : "default",
                 gap: 6,
                 padding: "3px 10px",
-                borderColor: internetOnline
-                  ? "rgba(52, 211, 153, 0.28)"
-                  : "rgba(239, 68, 68, 0.36)",
-                background: internetOnline
-                  ? "rgba(52, 211, 153, 0.06)"
-                  : "rgba(239, 68, 68, 0.08)",
+                borderColor: !internetOnline
+                  ? "rgba(239, 68, 68, 0.36)"
+                  : webAccessEnabled
+                    ? "rgba(52, 211, 153, 0.3)"
+                    : "rgba(216, 184, 99, 0.36)",
+                background: !internetOnline
+                  ? "rgba(239, 68, 68, 0.08)"
+                  : webAccessEnabled
+                    ? "rgba(52, 211, 153, 0.06)"
+                    : "rgba(216, 184, 99, 0.08)",
               }}
             >
-              <span className={`live-dot ${internetOnline ? "emerald" : "crimson"}`} />
+              <span
+                className={`live-dot ${
+                  !internetOnline ? "crimson" : webAccessEnabled ? "emerald" : "amber"
+                }`}
+              />
               <span
                 className="mono"
                 style={{
                   fontSize: 10.5,
                   letterSpacing: "0.02em",
-                  color: internetOnline ? "var(--emerald)" : "#fca5a5",
+                  color: !internetOnline
+                    ? "#fca5a5"
+                    : webAccessEnabled
+                      ? "var(--emerald)"
+                      : "var(--gold-bright)",
                 }}
               >
-                {internetOnline ? "Internet" : "No Internet"}
+                {!internetOnline
+                  ? "No Internet"
+                  : webAccessEnabled
+                    ? "Internet · Web ON"
+                    : "Air-Gapped"}
               </span>
-            </div>
+            </button>
 
             <div className="omnis-mode-group" role="group" aria-label="Workspace mode">
               {(["focus", "builder", "research"] as WorkspaceMode[]).map((m) => (

@@ -548,6 +548,27 @@ export const useAppStore = create<AppState>((set, get) => ({
       const onEvent = (event: ExperienceStreamEvent) => {
         if (event.event_type === "token") {
           streamedContent += event.message;
+        } else if (event.event_type === "web_search") {
+          const wdata = (event.data ?? {}) as Json;
+          set((state) => ({
+            messages: state.messages.map((item) =>
+              item.id === assistantId
+                ? {
+                  ...item,
+                  trace: {
+                    ...(item.trace ?? {}),
+                    webSearch: {
+                      phase: String(wdata.phase ?? "searching"),
+                      query: String(wdata.query ?? ""),
+                      message: event.message,
+                      mode: String(wdata.mode ?? "local"),
+                      sources: Array.isArray(wdata.sources) ? wdata.sources : [],
+                    },
+                  },
+                }
+                : item,
+            ),
+          }));
         } else if (event.event_type === "response") {
           receivedResponse = true;
           const data = event.data;
@@ -596,6 +617,8 @@ export const useAppStore = create<AppState>((set, get) => ({
                   omnis_state: data.omnis_state,
                   brain_route: data.brain_route,
                   evidence_insight: data.evidence_insight,
+                  web_sources: data.web_sources,
+                  web_search_mode: data.web_search_mode,
                 },
               }
               : item);

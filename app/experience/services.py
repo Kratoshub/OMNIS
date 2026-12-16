@@ -319,6 +319,11 @@ class AgentExperienceService:
                 raise InterruptedError("stream was cancelled")
             events.put(StreamEvent("token", token, {"delta": token}))
 
+        def publish_progress(event_type: str, msg: str, payload: dict | None = None) -> None:
+            if cancelled.is_set():
+                return
+            events.put(StreamEvent(event_type, msg, payload or {}))
+
         def run() -> None:
             try:
                 effective_attachments = list(attachments) if attachments else []
@@ -342,6 +347,7 @@ class AgentExperienceService:
                     on_token=publish_token,
                     conversation_history=conversation_history,
                     conversation_id=conversation_id,
+                    on_progress=publish_progress,
                     **options,
                 )
                 self._conversations.append(

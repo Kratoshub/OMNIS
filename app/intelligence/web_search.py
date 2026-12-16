@@ -1,26 +1,26 @@
-"""OMNIS Online/Hybrid Live Web & Browser Research Grounding (Zero API Keys, Privacy-Safe).
+"""OMNIS Live Web & Browser Research Grounding (Zero API Keys, Privacy-Safe).
 
-Activated ONLY when the user is explicitly in Online or Hybrid mode and asks about
-current/recent events, product releases, explicit URLs, or facts beyond an LLM's
-training cutoff (e.g. "do u know about openai skydive?", "latest news on ...",
-"check https://...", "who is the current CEO of ...").
+Activated in ANY mode (Local Ollama, Online, or Hybrid) whenever:
+  1. The user has Internet connectivity AND has NOT enabled Strict Air-Gap mode
+  2. The query asks about current/recent events, product releases, explicit URLs,
+     explicit web search requests, or facts beyond an LLM's training cutoff.
 
-Pipeline:
-  1. Multi-source live search (Bing Live Web RSS + Google News RSS + Wikipedia Summary)
-  2. Live webpage reader with SSRF protection (blocks localhost/private/link-local IPs)
-  3. Optional headless Playwright browser fallback for JS-rendered URLs
-  4. Strict source citations (Title + URL + Date + Excerpt) for 100% verifiable answers
-
-Never runs in Local Offline mode and never runs during unit tests unless explicitly enabled.
+In Local mode, web snippets are fetched from public sources while 100% of reasoning
+and synthesis still executes locally on your Ollama model (zero cloud LLM lock-in).
+When offline (No Internet) or Air-Gapped, OMNIS responds instantaneously from local models.
 """
 from __future__ import annotations
 
 import html
 import ipaddress
+import json
 import os
 import re
 import socket
+import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 from xml.etree import ElementTree
@@ -29,17 +29,83 @@ import httpx
 
 _URL_RE = re.compile(r"https?://[^\s<>'\"()]+", re.IGNORECASE)
 
+_EXPLICIT_WEB_PREFIX_RE = re.compile(r"^(?:web|search|google)\s*:\s*", re.IGNORECASE)
+
 _LIVE_SEARCH_TRIGGER_RE = re.compile(
     r"\b(?:do\s+(?:you|u)\s+know\s+about|have\s+(?:you|u)\s+heard\s+(?:of|about)|"
     r"latest|recent(?:ly)?|today(?:'s)?|yesterday|this\s+week|this\s+month|2025|2026|2027|"
     r"just\s+released|newly\s+released|new\s+release|released|launched|announced|release\s+date|"
-    r"current\s+(?:price|ceo|president|prime\s+minister|leader|version|status|score|weather)|"
-    r"who\s+is\s+the\s+(?:current|new)\b|stock\s+price|weather\s+in|who\s+won|"
+    r"current\s+(?:price|ceo|president|prime\s+minister|leader|version|status|score|weather|rank|ranking)|"
+    r"who\s+is\s+the\s+(?:current|new)\b|stock\s+price|weather\s+(?:in|today|forecast)|who\s+won|"
     r"news\s+(?:about|on|today)|what\s+is\s+happening\s+with|what\s+happened\s+(?:to|with|in)|"
-    r"search\s+(?:the\s+)?web|browse\s+(?:the\s+)?web|check\s+online|verify\s+online|look\s+up|"
-    r"update\s+on|price\s+of)\b",
+    r"search\s+(?:the\s+)?(?:web|google|online|internet)|search\s+for\b|google\s+(?:for\s+)?|"
+    r"browse\s+(?:the\s+)?web|check\s+online|verify\s+online|find\s+online|look\s+up|"
+    r"update\s+on|price\s+of|latest\s+version|live\s+score|match\s+score)\b",
     re.IGNORECASE,
 )
+
+_WEB_ACCESS_LOCK = threading.RLock()
+_WEB_ACCESS_CONFIG_PATH = Path(__file__).resolve().parents[2] / "data" / "web_access_config.json"
+_WEB_ACCESS_ENABLED_CACHE: bool | None = None
+_INTERNET_CACHE: tuple[float, bool] = (0.0, True)
+
+
+def is_web_access_enabled() -> bool:
+    """Return True unless the user has explicitly locked OMNIS into Strict Air-Gapped Local mode."""
+    global _WEB_ACCESS_ENABLED_CACHE
+    with _WEB_ACCESS_LOCK:
+        if _WEB_ACCESS_ENABLED_CACHE is not None:
+            return _WEB_ACCESS_ENABLED_CACHE
+        try:
+            if _WEB_ACCESS_CONFIG_PATH.is_file():
+                raw = json.loads(_WEB_ACCESS_CONFIG_PATH.read_text(encoding="utf-8"))
+                if isinstance(raw, dict) and "web_access_enabled" in raw:
+                    _WEB_ACCESS_ENABLED_CACHE = bool(raw["web_access_enabled"])
+                    return _WEB_ACCESS_ENABLED_CACHE
+        except Exception:  # noqa: BLE001
+            pass
+        _WEB_ACCESS_ENABLED_CACHE = True
+        return True
+
+
+def set_web_access_enabled(enabled: bool) -> dict[str, Any]:
+    """Persist the user's Web Access vs Strict Air-Gap preference."""
+    global _WEB_ACCESS_ENABLED_CACHE
+    with _WEB_ACCESS_LOCK:
+        _WEB_ACCESS_ENABLED_CACHE = bool(enabled)
+        try:
+            _WEB_ACCESS_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+            _WEB_ACCESS_CONFIG_PATH.write_text(
+                json.dumps({"web_access_enabled": _WEB_ACCESS_ENABLED_CACHE}, indent=2),
+                encoding="utf-8",
+            )
+        except OSError:
+            pass
+    return {
+        "web_access_enabled": _WEB_ACCESS_ENABLED_CACHE,
+        "internet_reachable": is_internet_reachable(force=True),
+    }
+
+
+def is_internet_reachable(*, timeout: float = 1.2, force: bool = False) -> bool:
+    """Fast cached TCP connectivity check so true offline mode has zero search latency."""
+    global _INTERNET_CACHE
+    if os.environ.get("PYTEST_CURRENT_TEST") and os.environ.get("OMNIS_ALLOW_LIVE_WEB_IN_TEST") != "1":
+        return False
+    now = time.monotonic()
+    cached_ts, cached_val = _INTERNET_CACHE
+    if not force and (now - cached_ts) < 12.0:
+        return cached_val
+    reachable = False
+    for host, port in (("1.1.1.1", 443), ("8.8.8.8", 443)):
+        try:
+            with socket.create_connection((host, port), timeout=timeout):
+                reachable = True
+                break
+        except OSError:
+            continue
+    _INTERNET_CACHE = (now, reachable)
+    return reachable
 
 _SKIP_CODING_RE = re.compile(
     r"\b(?:write\s+(?:a|an|me)?\s*(?:python|js|javascript|typescript|sql|html|css|react|code|function|script)|"
@@ -56,8 +122,10 @@ _USER_AGENT = (
 def needs_live_web_search(message: str) -> bool:
     """Return True when a General Intelligence query likely needs fresh real-time web/browser info."""
     text = (message or "").strip()
-    if len(text) < 6 or len(text) > 500:
+    if len(text) < 4 or len(text) > 500:
         return False
+    if _EXPLICIT_WEB_PREFIX_RE.match(text):
+        return True
     if _URL_RE.search(text):
         return True
     if _SKIP_CODING_RE.search(text):
@@ -274,11 +342,12 @@ def search_web_snippets(query: str, *, max_results: int = 5, timeout: float = 4.
         if page_doc:
             results.append(page_doc)
 
-    clean_q = _URL_RE.sub("", raw_text)
+    clean_q = _EXPLICIT_WEB_PREFIX_RE.sub("", _URL_RE.sub("", raw_text).strip())
     clean_q = re.sub(
         r"^(?:hey\s+omnis[, ]*|do\s+(?:you|u)\s+know\s+about\s+|have\s+(?:you|u)\s+heard\s+(?:of|about)\s+|"
-        r"tell\s+me\s+about\s+|search\s+(?:the\s+)?web\s+(?:for\s+)?|browse\s+(?:the\s+)?web\s+(?:for\s+)?|"
-        r"check\s+online\s+(?:for\s+)?|verify\s+online\s+(?:for\s+)?|look\s+up\s+)",
+        r"tell\s+me\s+about\s+|search\s+(?:the\s+)?(?:web|google|online|internet)\s+(?:for\s+)?|"
+        r"search\s+for\s+|google\s+(?:for\s+)?|browse\s+(?:the\s+)?web\s+(?:for\s+)?|"
+        r"check\s+online\s+(?:for\s+)?|verify\s+online\s+(?:for\s+)?|find\s+online\s+(?:for\s+)?|look\s+up\s+)",
         "",
         clean_q.strip(),
         flags=re.IGNORECASE,

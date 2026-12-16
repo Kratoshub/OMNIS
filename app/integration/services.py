@@ -338,6 +338,7 @@ class RequestPipeline:
         conversation_history: str = "",
         attachments: list[dict[str, str]] | None = None,
         response_instruction: str | None = None,
+        on_progress=None,
     ) -> AgentResponse:
         if question_type is None:
             question_type = self._question_classifier.classify(request.message)
@@ -469,27 +470,65 @@ class RequestPipeline:
                     " For OMNIS identity facts, use the supplied verified identity "
                     "registry as the sole authority and never invent biography details."
                 )
-            # Online/Hybrid Live Web & Browser Grounding: when user asks about latest/recent releases,
-            # explicit URLs, or current info beyond an LLM's training cutoff, inject live web excerpts + citations.
+            # Universal Live Web & Browser Grounding (works in Local, Online, AND Hybrid modes
+            # whenever Internet is reachable and Air-Gap mode is OFF — keeping Local Ollama synthesis 100% private).
             live_web_hits: list[dict[str, str]] = []
-            if question_type == QuestionType.GENERAL_KNOWLEDGE and not images:
+            web_search_mode = ""
+            if not images and (
+                question_type == QuestionType.GENERAL_KNOWLEDGE
+                or re.match(r"^(?:web|search|google)\s*:", request.message.strip(), re.IGNORECASE)
+            ):
                 omniroute_eng = getattr(self._intelligence, "_omniroute_engine", None)
                 rmode = str(getattr(omniroute_eng, "_mode", "local") or "local").lower() if omniroute_eng else "local"
-                if rmode in {"online", "hybrid"}:
-                    try:
-                        from app.intelligence.web_search import (
-                            format_web_grounding_block,
-                            needs_live_web_search,
-                            search_web_snippets,
-                        )
+                try:
+                    from app.intelligence.web_search import (
+                        format_web_grounding_block,
+                        is_internet_reachable,
+                        is_web_access_enabled,
+                        needs_live_web_search,
+                        search_web_snippets,
+                    )
 
-                        if needs_live_web_search(request.message):
-                            live_web_hits = search_web_snippets(request.message, max_results=5, timeout=4.5)
-                            if live_web_hits:
-                                web_block = format_web_grounding_block(request.message, live_web_hits)
-                                prompt = f"{web_block}\n\nUSER QUESTION:\n{prompt}"
-                    except Exception:  # noqa: BLE001
-                        pass
+                    if is_web_access_enabled() and needs_live_web_search(request.message) and is_internet_reachable():
+                        clean_label = re.sub(r"^(?:web|search|google)\s*:\s*", "", request.message.strip(), flags=re.IGNORECASE)[:90]
+                        if on_progress is not None:
+                            on_progress(
+                                "web_search",
+                                f"Searching live web for \"{clean_label}\"…",
+                                {"phase": "searching", "query": clean_label, "mode": rmode},
+                            )
+                        live_web_hits = search_web_snippets(request.message, max_results=5, timeout=4.5)
+                        if live_web_hits:
+                            web_search_mode = f"{rmode}_with_web"
+                            if on_progress is not None:
+                                on_progress(
+                                    "web_search",
+                                    f"Verified {len(live_web_hits)} live web source(s)",
+                                    {
+                                        "phase": "found",
+                                        "query": clean_label,
+                                        "mode": rmode,
+                                        "sources": [
+                                            {
+                                                "title": h.get("title", ""),
+                                                "url": h.get("url", ""),
+                                                "source": h.get("source", ""),
+                                                "published": h.get("published", ""),
+                                            }
+                                            for h in live_web_hits
+                                        ],
+                                    },
+                                )
+                            web_block = format_web_grounding_block(request.message, live_web_hits)
+                            prompt = f"{web_block}\n\nUSER QUESTION:\n{prompt}"
+                        elif on_progress is not None:
+                            on_progress(
+                                "web_search",
+                                "No live web hits found — answering with local intelligence.",
+                                {"phase": "empty", "query": clean_label, "mode": rmode},
+                            )
+                except Exception:  # noqa: BLE001
+                    pass
             try:
                 if on_token is not None and hasattr(self._intelligence, "infer_stream"):
                     result = self._intelligence.infer_stream(
@@ -652,7 +691,7 @@ class RequestPipeline:
                  ),
                  "memories": context.memories, "project": context.project,
                  "context_sources": merged_context_sources,
-                 **({"web_sources": live_web_hits} if live_web_hits else {}),
+                 **({"web_sources": live_web_hits, "web_search_mode": web_search_mode} if live_web_hits else {}),
                  **({"retrieval": context.retrieval} if context.retrieval else {})},
             )
         model_provider = self._model_provider
@@ -981,7 +1020,8 @@ class RequestPipeline:
                 on_token=None, conversation_history: str = "",
                 attachments: list[dict[str, str]] | None = None,
                 response_instruction: str | None = None,
-                conversation_id: str | None = None) -> AgentResponse:
+                conversation_id: str | None = None,
+                on_progress=None) -> AgentResponse:
         process_started = time.perf_counter()
         brain_router = getattr(self, "_brain_router", None)
         if brain_router is None:
@@ -1937,7 +1977,7 @@ class RequestPipeline:
                 return capability_answer
             ans = self._answer_question(
                 request, context, question_type, on_token, conversation_history,
-                attachments, response_instruction,
+                attachments, response_instruction, on_progress=on_progress,
             )
             if unified_evidence is not None:
                 guarded_msg, guardrail_triggered = enforce_evidence_guardrail(
@@ -2093,7 +2133,8 @@ class AgentCoordinator:
                on_token=None, conversation_history: str = "",
                attachments: list[dict[str, str]] | None = None,
                response_instruction: str | None = None,
-               conversation_id: str | None = None) -> AgentResponse:
+               conversation_id: str | None = None,
+               on_progress=None) -> AgentResponse:
         action = self._action_router.route(
             user_id, message, project_id,
         ) if self._action_router and not response_instruction else None
@@ -2119,6 +2160,7 @@ class AgentCoordinator:
                 request, tool_input, on_token, conversation_history,
                 attachments, response_instruction,
                 conversation_id=conversation_id,
+                on_progress=on_progress,
             )
         except WorkflowReadinessError as exc:
             result = AgentResponse(
@@ -2282,7 +2324,8 @@ class OmnisAgent:
                on_token=None, conversation_history: str = "",
                attachments: list[dict[str, str]] | None = None,
                response_instruction: str | None = None,
-               conversation_id: str | None = None) -> AgentResponse:
+               conversation_id: str | None = None,
+               on_progress=None) -> AgentResponse:
         decision = self._authorization.authorize("conversation.write", user_id)
         if not decision.allowed:
             raise PermissionError(decision.reason)
@@ -2290,6 +2333,7 @@ class OmnisAgent:
             user_id, message, project_id, tool_input, runtime_id, on_token,
             conversation_history, attachments, response_instruction,
             conversation_id=conversation_id,
+            on_progress=on_progress,
         )
 
     def get_request(self, request_id: str, user_id: str) -> AgentRequest:

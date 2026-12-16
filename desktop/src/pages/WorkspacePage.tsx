@@ -47,6 +47,7 @@ const COMMAND_MODES: { id: string; label: string; icon: string; prefix: string; 
   { id: "plan", label: "Plan", icon: "▤", prefix: "Create a step-by-step engineering plan for ", hint: "Draft an architecture & implementation plan" },
   { id: "research", label: "Research", icon: "◎", prefix: "Research and compare approaches for ", hint: "Deep grounded synthesis using Second Brain" },
   { id: "data", label: "Data", icon: "◫", prefix: "Analyze the attached dataset or Google Sheet for patterns and anomalies: ", hint: "Local verified Data Analysis (CSV, Excel, Parquet, Sheets)" },
+  { id: "web", label: "Web", icon: "🌐", prefix: "web: ", hint: "Search live web sources (works even in Local Ollama mode when online)" },
   { id: "google", label: "Google", icon: "◉", prefix: "Check my Google Workspace for ", hint: "Query synced Gmail, Docs, Calendar & Tasks" },
 ];
 
@@ -737,27 +738,155 @@ export function WorkspacePage() {
                       <span>{msg.streaming ? "Streaming…" : ""}</span>
                     </div>
                     {isAssistant ? (
-                      <IntelligenceReport
-                        content={msg.content}
-                        streaming={Boolean(msg.streaming)}
-                        userPrompt={prevUserMsg?.content ?? ""}
-                        userAttachments={prevUserMsg?.attachments ?? []}
-                        trace={trace}
-                        activeProjectName={activeProject?.name}
-                        activeWorkflowLabel={
-                          latestWorkflow
-                            ? `${String(latestWorkflow.project_name ?? "Build")} · ${String(latestWorkflow.current_stage ?? latestWorkflow.state ?? "")}`
-                            : undefined
-                        }
-                        memoryCount={memories.length}
-                        googleConnected={gwsSignedIn}
-                        modelName={usedModel}
-                        confidenceLabel={conf}
-                        investigationMode={isInvestigationMode}
-                        onRunFollowUp={(prompt) => {
-                          if (!busy) void sendMessage(prompt);
-                        }}
-                      />
+                      <>
+                        {/* Animated Live Web Search Radar (while searching or right after verifying sources) */}
+                        {(() => {
+                          const ws = (trace.webSearch ?? null) as {
+                            phase?: string;
+                            query?: string;
+                            message?: string;
+                            mode?: string;
+                            sources?: Array<{ title?: string; url?: string; source?: string; published?: string }>;
+                          } | null;
+                          const finalWebSources = Array.isArray(trace.web_sources)
+                            ? (trace.web_sources as Array<{ title?: string; url?: string; source?: string; published?: string }>)
+                            : [];
+                          const activeSources = finalWebSources.length > 0 ? finalWebSources : (ws?.sources ?? []);
+                          const isSearchingWeb = Boolean(msg.streaming && ws?.phase === "searching");
+                          const showWebStrip = isSearchingWeb || activeSources.length > 0;
+                          if (!showWebStrip) return null;
+                          const modeStr = String(trace.web_search_mode ?? ws?.mode ?? "local");
+                          const isLocalSynthesis = modeStr.startsWith("local");
+                          return (
+                            <motion.div
+                              initial={{ opacity: 0, y: 6 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              transition={{ duration: 0.25, ease: spatialEase }}
+                              data-testid="chat-web-search-radar"
+                              style={{
+                                marginBottom: 10,
+                                padding: "10px 13px",
+                                borderRadius: 12,
+                                background: isSearchingWeb
+                                  ? "linear-gradient(135deg, rgba(56,232,255,0.10), rgba(216,184,99,0.08))"
+                                  : "rgba(14, 20, 30, 0.72)",
+                                border: `1px solid ${isSearchingWeb ? "rgba(56,232,255,0.45)" : "rgba(56,232,255,0.22)"}`,
+                                display: "grid",
+                                gap: 8,
+                              }}
+                            >
+                              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                                  {isSearchingWeb ? (
+                                    <motion.span
+                                      animate={{ scale: [1, 1.45, 1], opacity: [0.55, 1, 0.55] }}
+                                      transition={{ duration: 1.05, repeat: Infinity, ease: "easeInOut" }}
+                                      style={{
+                                        width: 8,
+                                        height: 8,
+                                        borderRadius: "50%",
+                                        background: "var(--cyan)",
+                                        boxShadow: "0 0 12px var(--cyan)",
+                                        display: "inline-block",
+                                      }}
+                                    />
+                                  ) : (
+                                    <span style={{ color: "var(--cyan)", fontSize: 12 }}>🌐</span>
+                                  )}
+                                  <span style={{ fontSize: 12, fontWeight: 600, color: "var(--text-primary)" }}>
+                                    {isSearchingWeb
+                                      ? (ws?.message || "Searching live web sources…")
+                                      : `Verified ${activeSources.length} live web source${activeSources.length === 1 ? "" : "s"}`}
+                                  </span>
+                                </div>
+                                <span
+                                  className="badge mono"
+                                  style={{
+                                    fontSize: 10,
+                                    borderColor: isLocalSynthesis ? "rgba(52,211,153,0.35)" : "rgba(56,232,255,0.35)",
+                                    color: isLocalSynthesis ? "var(--emerald)" : "var(--cyan)",
+                                  }}
+                                >
+                                  {isLocalSynthesis ? "Local Ollama + Live Web" : "Frontier + Live Web"}
+                                </span>
+                              </div>
+
+                              {isSearchingWeb && (
+                                <div style={{ position: "relative", height: 3, borderRadius: 999, background: "rgba(255,255,255,0.08)", overflow: "hidden" }}>
+                                  <motion.div
+                                    animate={{ x: ["-100%", "220%"] }}
+                                    transition={{ duration: 1.35, repeat: Infinity, ease: "easeInOut" }}
+                                    style={{
+                                      width: "45%",
+                                      height: "100%",
+                                      borderRadius: 999,
+                                      background: "linear-gradient(90deg, transparent, var(--cyan), var(--gold-bright), transparent)",
+                                    }}
+                                  />
+                                </div>
+                              )}
+
+                              {activeSources.length > 0 && (
+                                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                                  {activeSources.slice(0, 5).map((src, sIdx) => {
+                                    const href = String(src.url ?? "").trim();
+                                    const label = String(src.source || src.title || `Source ${sIdx + 1}`).slice(0, 34);
+                                    const titleTip = String(src.title || label);
+                                    return href ? (
+                                      <motion.a
+                                        key={`${href}-${sIdx}`}
+                                        href={href}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        title={titleTip}
+                                        initial={{ opacity: 0, scale: 0.94 }}
+                                        animate={{ opacity: 1, scale: 1 }}
+                                        transition={{ duration: 0.18, delay: sIdx * 0.04, ease: spatialEase }}
+                                        className="omnis-ctx-chip"
+                                        style={{
+                                          fontSize: 11,
+                                          padding: "3px 9px",
+                                          textDecoration: "none",
+                                          borderColor: "rgba(56,232,255,0.28)",
+                                          color: "var(--text-primary)",
+                                        }}
+                                      >
+                                        <span style={{ color: "var(--cyan)" }}>↗</span>
+                                        <span>{label}</span>
+                                      </motion.a>
+                                    ) : (
+                                      <span key={`src-${sIdx}`} className="omnis-ctx-chip" style={{ fontSize: 11, padding: "3px 9px" }}>
+                                        {label}
+                                      </span>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </motion.div>
+                          );
+                        })()}
+                        <IntelligenceReport
+                          content={msg.content}
+                          streaming={Boolean(msg.streaming)}
+                          userPrompt={prevUserMsg?.content ?? ""}
+                          userAttachments={prevUserMsg?.attachments ?? []}
+                          trace={trace}
+                          activeProjectName={activeProject?.name}
+                          activeWorkflowLabel={
+                            latestWorkflow
+                              ? `${String(latestWorkflow.project_name ?? "Build")} · ${String(latestWorkflow.current_stage ?? latestWorkflow.state ?? "")}`
+                              : undefined
+                          }
+                          memoryCount={memories.length}
+                          googleConnected={gwsSignedIn}
+                          modelName={usedModel}
+                          confidenceLabel={conf}
+                          investigationMode={isInvestigationMode}
+                          onRunFollowUp={(prompt) => {
+                            if (!busy) void sendMessage(prompt);
+                          }}
+                        />
+                      </>
                     ) : (
                       <>
                         {msg.attachments && msg.attachments.length > 0 && (

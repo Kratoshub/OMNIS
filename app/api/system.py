@@ -2196,6 +2196,27 @@ def export_data_analysis_report_pdf(request: Request, payload: dict) -> Response
 
 
 # ---------------------------------------------------------------------------
+# OMNIS V2 — Local-Mode Live Web Search / Air-Gap Privacy Toggle
+# ---------------------------------------------------------------------------
+@router.get("/web-access")
+def get_web_access_status() -> dict:
+    from app.intelligence.web_search import is_internet_reachable, is_web_access_enabled
+
+    return {
+        "web_access_enabled": is_web_access_enabled(),
+        "internet_reachable": is_internet_reachable(),
+    }
+
+
+@router.post("/web-access")
+def update_web_access_status(payload: dict) -> dict:
+    from app.intelligence.web_search import set_web_access_enabled
+
+    enabled = bool(payload.get("enabled", True))
+    return set_web_access_enabled(enabled)
+
+
+# ---------------------------------------------------------------------------
 # OMNIS V2 CP-6 — Maximum Security Firewall & Profile / Factory Reset
 # ---------------------------------------------------------------------------
 @router.get("/security/firewall-status")

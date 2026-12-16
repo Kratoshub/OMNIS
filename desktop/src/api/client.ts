@@ -549,6 +549,8 @@ export interface ApiClient {
   exportDataAnalysisPdf?(payload: { filename: string; owner_name?: string; question?: string; sql_query?: string; row_limit?: number; profile?: unknown; content_base64?: string }): Promise<Json>;
   firewallStatus?(): Promise<Json>;
   firewallScan?(payload: { text?: string; url?: string }): Promise<Json>;
+  webAccessStatus?(): Promise<Json>;
+  setWebAccess?(enabled: boolean): Promise<Json>;
   profileOverview?(): Promise<Json>;
   factoryResetOmnisData?(confirmPhrase: string): Promise<Json>;
   growth(): Promise<GrowthReport>;
@@ -1297,6 +1299,8 @@ export const api: ApiClient = {
   exportDataAnalysisPdf: (payload) => post<Json>("/system/analytics/data-export-pdf", { ...payload, encoding: "base64" }),
   firewallStatus: () => get<Json>("/system/security/firewall-status"),
   firewallScan: (payload) => post<Json>("/system/security/firewall-scan", payload),
+  webAccessStatus: () => get<Json>("/system/web-access"),
+  setWebAccess: (enabled) => post<Json>("/system/web-access", { enabled }),
   profileOverview: () => get<Json>(`/system/profile/overview?user_id=${encodeURIComponent(userId())}`),
   factoryResetOmnisData: (confirmPhrase) => post<Json>("/system/profile/factory-reset", {
     user_id: userId(),
