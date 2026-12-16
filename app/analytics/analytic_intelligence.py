@@ -1144,7 +1144,11 @@ def export_data_analysis_pdf(
         max_v = max((abs(float(b.get("value") or 0)) for b in chart_series), default=1.0) or 1.0
         by = y + 78
         bar_x0 = pad + 290
-        bar_x1 = W - pad - 210
+        max_val_px = max(
+            (d1.textbbox((0, 0), _format_num(float(b.get("value") or 0)), font=f_bold)[2] for b in chart_series),
+            default=140,
+        )
+        bar_x1 = W - pad - 28 - max_val_px - 36
         bar_max_w = max(200, bar_x1 - bar_x0)
         for bar in chart_series:
             lbl = str(bar.get("label") or "")[:24]
