@@ -69,3 +69,42 @@ def test_analytic_intelligence_7_day_gate_and_branded_pdf_export(tmp_path: Path)
     pdf_bytes = svc2.export_branded_pdf("siva", owner_name="Siva")
     assert pdf_bytes[:5] == b"%PDF-"
     assert len(pdf_bytes) > 5000
+
+
+def test_data_analysis_sales_csv_nl_queries_id_date_classification_and_smart_charts() -> None:
+    sample_csv = (
+        "Product_ID,Sale_Date,Sales_Rep,Region,Sales_Amount,Quantity_Sold,Product_Category,"
+        "Unit_Cost,Unit_Price,Customer_Type,Discount,Payment_Method,Sales_Channel,Region_and_Sales_Rep\n"
+        "1052,2023-02-03,Bob,North,5053.97,18,Furniture,152.75,267.22,Returning,0.09,Cash,Online,North-Bob\n"
+        "1093,2023-04-21,Bob,West,4384.02,17,Furniture,3816.39,4209.44,Returning,0.11,Cash,Retail,West-Bob\n"
+        "1015,2023-09-21,David,South,4631.23,30,Food,261.56,371.4,Returning,0.2,Bank Transfer,Retail,South-David\n"
+        "1072,2023-08-24,Bob,South,2167.94,39,Clothing,4330.03,4467.75,New,0.02,Credit Card,Retail,South-Bob\n"
+        "1061,2023-03-24,Charlie,East,3750.2,13,Electronics,637.37,692.71,New,0.08,Credit Card,Online,East-Charlie\n"
+        "1087,2023-01-06,Eve,South,7698.92,46,Furniture,3702.51,3964.65,New,0.12,Bank Transfer,Online,South-Eve\n"
+    ).encode("utf-8")
+
+    # 1. Plain-English "how many sales are recorded" returns verified aggregate count + sales totals (never SELECT * LIMIT 10)
+    r1 = profile_and_query_dataset(filename="sales_data.csv", raw_bytes=sample_csv, question="how many sales are recorded")
+    col_types = {c["name"]: c["dtype"] for c in r1["columns"]}
+    assert col_types["Product_ID"] == "identifier"
+    assert col_types["Sale_Date"] == "date"
+    assert col_types["Sales_Amount"] == "numeric"
+    assert "Sale_Date" not in r1["chart_title"]
+    assert len(r1["chart_dimensions"]) >= 3
+    assert r1["query_result"] is not None
+    assert r1["query_result"]["rows"][0]["total_records"] == 6
+    assert round(float(r1["query_result"]["rows"][0]["total_Sales_Amount"]), 2) == 27686.28
+    assert "6" in r1["answer_summary"]
+
+    # 2. Column-aware grouping ("total sales by region") uses Sales_Amount (never Product_ID) grouped by Region
+    r2 = profile_and_query_dataset(filename="sales_data.csv", raw_bytes=sample_csv, question="total sales by region")
+    assert r2["query_result"] is not None
+    assert 'GROUP BY "Region"' in r2["query_result"]["sql"]
+    assert '"Sales_Amount"' in r2["query_result"]["sql"]
+    assert r2["query_result"]["rows"][0]["Region"] == "South"
+
+    # 3. Value-aware filtering ("how many sales in South") applies WHERE "Region" = 'South'
+    r3 = profile_and_query_dataset(filename="sales_data.csv", raw_bytes=sample_csv, question="how many sales in South")
+    assert r3["query_result"] is not None
+    assert r3["query_result"]["rows"][0]["total_records"] == 3
+

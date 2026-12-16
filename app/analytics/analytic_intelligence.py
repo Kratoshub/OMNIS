@@ -167,6 +167,88 @@ def _safe_col_name(col: str, idx: int) -> str:
     return cleaned
 
 
+_ISO_DATE_RE = re.compile(r"^\d{4}[-/]\d{1,2}[-/]\d{1,2}(?:[T\s]\d{1,2}:\d{2})?$")
+_ID_COL_RE = re.compile(r"(?:^|_)(?:id|code|sku|zip|postal|phone|uuid|key)$", re.IGNORECASE)
+_DATE_COL_RE = re.compile(r"(?:^|_)(?:date|time|timestamp|day|month|year|created|updated)(?:_|$)", re.IGNORECASE)
+
+
+def _is_date_column(col: str, sample_vals: list[Any]) -> bool:
+    if not sample_vals:
+        return False
+    hits = sum(1 for v in sample_vals[:40] if _ISO_DATE_RE.match(str(v).strip()))
+    if hits / min(len(sample_vals), 40) >= 0.75:
+        return True
+    return bool(_DATE_COL_RE.search(col) and hits >= 3)
+
+
+def _match_column_in_question(
+    q_low: str,
+    candidates: list[tuple[str, str]],
+) -> str | None:
+    """Match a user's natural-language phrase to the best safe column name."""
+    best: tuple[int, str] | None = None
+    q_tokens = set(re.findall(r"[a-z0-9]+", q_low))
+    for orig, safe in candidates:
+        orig_low = orig.lower()
+        spaced = re.sub(r"[_\-]+", " ", orig_low).strip()
+        col_tokens = [t for t in re.findall(r"[a-z0-9]+", orig_low) if len(t) >= 2]
+        score = 0
+        if spaced and spaced in q_low:
+            score += 20 + len(spaced)
+        elif orig_low in q_low:
+            score += 18 + len(orig_low)
+        else:
+            overlap = sum(1 for t in col_tokens if t in q_tokens or (t.endswith("s") and t[:-1] in q_tokens) or f"{t}s" in q_tokens)
+            if overlap > 0:
+                score += overlap * 8
+                if overlap == len(col_tokens):
+                    score += 6
+        if score > 0 and (best is None or score > best[0]):
+            best = (score, safe)
+    return best[1] if best else None
+
+
+def _pick_primary_metric(
+    column_profiles: list[dict[str, Any]],
+    safe_cols: list[str],
+) -> tuple[str | None, int | None]:
+    """Select the primary business numeric metric (e.g. Sales_Amount / Revenue / Price — never Product_ID)."""
+    priority_words = ("amount", "revenue", "sales", "total", "profit", "price", "value", "income", "score", "quantity", "qty", "cost")
+    ranked: list[tuple[int, int, str]] = []
+    for i, p in enumerate(column_profiles):
+        if p["dtype"] != "numeric":
+            continue
+        low = p["name"].lower()
+        if _ID_COL_RE.search(low):
+            continue
+        score = 10
+        for idx, kw in enumerate(priority_words):
+            if kw in low:
+                score += (len(priority_words) - idx) * 5
+        ranked.append((score, -i, safe_cols[i]))
+    if not ranked:
+        for i, p in enumerate(column_profiles):
+            if p["dtype"] == "numeric":
+                return (safe_cols[i], i)
+        return (None, None)
+    ranked.sort(reverse=True)
+    chosen_safe = ranked[0][2]
+    chosen_idx = -ranked[0][1]
+    return (chosen_safe, chosen_idx)
+
+
+def _format_num(val: Any) -> str:
+    if val is None:
+        return "0"
+    try:
+        f = float(val)
+        if abs(f - round(f)) < 1e-6:
+            return f"{int(round(f)):,}"
+        return f"{f:,.2f}"
+    except (TypeError, ValueError):
+        return str(val)
+
+
 def profile_and_query_dataset(
     *,
     filename: str,
@@ -183,7 +265,6 @@ def profile_and_query_dataset(
 
     column_profiles: list[dict[str, Any]] = []
     anomalies: list[dict[str, Any]] = []
-    chart_series: list[dict[str, Any]] = []
 
     for col in cols[:40]:
         raw_vals = [r.get(col) for r in records]
@@ -193,17 +274,20 @@ def profile_and_query_dataset(
 
         nums = [n for n in (_try_float(v) for v in non_null) if n is not None]
         is_numeric = len(non_null) > 0 and (len(nums) / len(non_null)) >= 0.8
+        is_id = is_numeric and bool(_ID_COL_RE.search(col))
+        is_date = (not is_numeric) and _is_date_column(col, non_null)
 
+        dtype = "identifier" if is_id else ("numeric" if is_numeric else ("date" if is_date else "categorical"))
         prof: dict[str, Any] = {
             "name": col,
-            "dtype": "numeric" if is_numeric else "categorical",
+            "dtype": dtype,
             "non_null": len(non_null),
             "null_count": null_count,
             "null_pct": null_pct,
             "unique_count": len({str(v) for v in non_null}),
         }
 
-        if is_numeric and nums:
+        if (is_numeric or is_id) and nums:
             mean_v = statistics.fmean(nums)
             med_v = statistics.median(nums)
             std_v = statistics.pstdev(nums) if len(nums) > 1 else 0.0
@@ -215,8 +299,8 @@ def profile_and_query_dataset(
                 "stdev": round(std_v, 4),
                 "sum": round(sum(nums), 4),
             })
-            # Z-score anomaly detection (|z| >= 2.8)
-            if std_v > 0:
+            # Z-score anomaly detection (|z| >= 2.8) for real numeric metrics (not IDs)
+            if not is_id and std_v > 0:
                 outliers = [n for n in nums if abs((n - mean_v) / std_v) >= 2.8]
                 if outliers:
                     anomalies.append({
@@ -226,10 +310,12 @@ def profile_and_query_dataset(
                         "detail": f"{len(outliers)} outlier value(s) in '{col}' beyond 2.8σ (max={max(outliers):.2f}, mean={mean_v:.2f}).",
                     })
         else:
-            top_cats = Counter(str(v) for v in non_null).most_common(6)
+            top_cats = Counter(str(v) for v in non_null).most_common(12)
             prof["top_values"] = [{"label": k, "count": c} for k, c in top_cats]
-            if not chart_series and len(top_cats) >= 2:
-                chart_series = [{"label": k[:22], "value": c} for k, c in top_cats]
+            if is_date and non_null:
+                sorted_dates = sorted(str(v).strip() for v in non_null)
+                prof["min_date"] = sorted_dates[0]
+                prof["max_date"] = sorted_dates[-1]
 
         if null_pct >= 20.0:
             anomalies.append({
@@ -241,36 +327,204 @@ def profile_and_query_dataset(
 
         column_profiles.append(prof)
 
-    # If no categorical distribution chart was built, build a numeric column-mean chart
-    if not chart_series:
+    safe_cols = [_safe_col_name(c, i) for i, c in enumerate(cols)]
+    primary_metric_safe, primary_metric_idx = _pick_primary_metric(column_profiles, safe_cols)
+    primary_metric_orig = cols[primary_metric_idx] if primary_metric_idx is not None else None
+
+    # Build rich multi-dimension interactive charts (prefer clean 2..15 cardinality business dimensions over raw dates!)
+    chart_dimensions: list[dict[str, Any]] = []
+    cat_indices = [
+        i for i, p in enumerate(column_profiles)
+        if p["dtype"] == "categorical" and 2 <= p["unique_count"] <= 20
+    ]
+    # Sort preferred dimensions: 3..10 unique values first, avoid compound joined columns like Region_and_Sales_Rep unless needed
+    cat_indices.sort(
+        key=lambda i: (
+            1 if "_and_" in column_profiles[i]["name"].lower() else 0,
+            abs(column_profiles[i]["unique_count"] - 5),
+            i,
+        )
+    )
+    for i in cat_indices[:6]:
+        col_orig = cols[i]
+        counts: Counter[str] = Counter()
+        metric_sums: dict[str, float] = {}
+        for rec in records:
+            key = str(rec.get(col_orig) or "").strip()
+            if not key:
+                continue
+            counts[key] += 1
+            if primary_metric_orig is not None:
+                mv = _try_float(rec.get(primary_metric_orig))
+                if mv is not None:
+                    metric_sums[key] = metric_sums.get(key, 0.0) + mv
+        top_count_series = [{"label": k[:24], "value": c} for k, c in counts.most_common(8)]
+        top_metric_series = (
+            [
+                {"label": k[:24], "value": round(v, 2)}
+                for k, v in sorted(metric_sums.items(), key=lambda kv: kv[1], reverse=True)[:8]
+            ]
+            if metric_sums
+            else []
+        )
+        chart_dimensions.append({
+            "column": col_orig,
+            "unique_count": column_profiles[i]["unique_count"],
+            "metric_column": primary_metric_orig,
+            "count_series": top_count_series,
+            "metric_series": top_metric_series,
+        })
+
+    # Default chart_series: top meaningful categorical dimension (by primary metric if available, else count)
+    chart_series: list[dict[str, Any]] = []
+    chart_title = "Distribution"
+    if chart_dimensions:
+        best_dim = chart_dimensions[0]
+        if best_dim["metric_series"]:
+            chart_series = best_dim["metric_series"]
+            chart_title = f"Total {best_dim['metric_column']} by {best_dim['column']}"
+        else:
+            chart_series = best_dim["count_series"]
+            chart_title = f"Records by {best_dim['column']}"
+    else:
         num_profs = [p for p in column_profiles if p["dtype"] == "numeric"][:6]
         chart_series = [{"label": p["name"][:22], "value": round(float(p.get("mean", 0)), 2)} for p in num_profs]
+        chart_title = "Numeric Column Means"
+
+    # Build automatic executive KPI highlights & 1-click suggested questions from real schema
+    total_nulls = sum(int(p.get("null_count", 0)) for p in column_profiles)
+    completeness_pct = round((1.0 - (total_nulls / max(1, row_count * col_count))) * 100.0, 1)
+    kpis: list[dict[str, Any]] = [
+        {"label": "Records", "value": f"{row_count:,}", "sub": f"{col_count} columns · {engine}", "accent": "cyan"},
+    ]
+    if primary_metric_idx is not None:
+        mp = column_profiles[primary_metric_idx]
+        kpis.append({
+            "label": f"Total {mp['name']}",
+            "value": _format_num(mp.get("sum", 0)),
+            "sub": f"Mean {_format_num(mp.get('mean', 0))} · Max {_format_num(mp.get('max', 0))}",
+            "accent": "gold",
+        })
+    # Pick a secondary numeric metric (e.g. Quantity_Sold) if available
+    sec_num = next(
+        (p for i, p in enumerate(column_profiles) if p["dtype"] == "numeric" and i != primary_metric_idx),
+        None,
+    )
+    if sec_num is not None:
+        kpis.append({
+            "label": f"Total {sec_num['name']}",
+            "value": _format_num(sec_num.get("sum", 0)),
+            "sub": f"Range [{_format_num(sec_num.get('min'))} .. {_format_num(sec_num.get('max'))}]",
+            "accent": "emerald",
+        })
+    kpis.append({
+        "label": "Data Quality",
+        "value": f"{completeness_pct}%",
+        "sub": f"{len(anomalies)} anomaly alert(s) · {total_nulls} nulls",
+        "accent": "emerald" if not anomalies else "gold",
+    })
+
+    suggested_questions: list[str] = ["How many records are there in total?"]
+    if primary_metric_orig and chart_dimensions:
+        d0 = chart_dimensions[0]["column"]
+        suggested_questions.append(f"Total {primary_metric_orig} by {d0}")
+        suggested_questions.append(f"Average {primary_metric_orig} by {d0}")
+    if len(chart_dimensions) >= 2 and primary_metric_orig:
+        d1 = chart_dimensions[1]["column"]
+        suggested_questions.append(f"Top {d1} by {primary_metric_orig}")
+    elif primary_metric_orig:
+        suggested_questions.append(f"Top 10 highest {primary_metric_orig}")
 
     # Load into ephemeral read-only in-memory SQLite table `dataset` for 100% verified SQL analytics
     query_result: dict[str, Any] | None = None
+    answer_summary = ""
     sql_to_run = sql_query.strip()
 
-    safe_cols = [_safe_col_name(c, i) for i, c in enumerate(cols)]
+    num_pairs = [(cols[i], safe_cols[i]) for i, p in enumerate(column_profiles) if p["dtype"] == "numeric"]
+    all_cat_pairs = [(cols[i], safe_cols[i]) for i, p in enumerate(column_profiles) if p["dtype"] in {"categorical", "date"}]
+    clean_cat_pairs = [(cols[i], safe_cols[i]) for i in cat_indices] or all_cat_pairs
+
     if not sql_to_run and question.strip():
         q = question.strip().lower()
-        num_cols = [safe_cols[i] for i, p in enumerate(column_profiles) if p["dtype"] == "numeric"]
-        cat_cols = [safe_cols[i] for i, p in enumerate(column_profiles) if p["dtype"] != "numeric"]
-        if "count" in q and cat_cols:
-            sql_to_run = f'SELECT "{cat_cols[0]}" AS category, COUNT(*) AS row_count FROM dataset GROUP BY "{cat_cols[0]}" ORDER BY row_count DESC LIMIT 10'
-        elif ("average" in q or "mean" in q or "avg" in q) and num_cols:
-            if cat_cols:
-                sql_to_run = f'SELECT "{cat_cols[0]}" AS group_key, ROUND(AVG("{num_cols[0]}"), 2) AS avg_value, COUNT(*) AS rows FROM dataset GROUP BY "{cat_cols[0]}" ORDER BY avg_value DESC LIMIT 10'
+        target_num = _match_column_in_question(q, num_pairs) or primary_metric_safe
+        target_cat = _match_column_in_question(q, all_cat_pairs)
+        wants_group = bool(re.search(r"\b(?:by|per|each|across|breakdown|grouped|compare|compare\s+by|which|best|top|most|least|lowest)\b", q))
+
+        # Detect optional exact filter match on categorical values (e.g. "in North", "for Bob", "Furniture")
+        where_clauses: list[str] = []
+        for idx in cat_indices:
+            col_s = safe_cols[idx]
+            for item in column_profiles[idx].get("top_values", []):
+                val_str = str(item["label"])
+                if len(val_str) >= 3 and re.search(rf"\b{re.escape(val_str.lower())}\b", q):
+                    escaped = val_str.replace("'", "''")
+                    where_clauses.append(f'"{col_s}" = \'{escaped}\'')
+                    break
+        where_sql = f" WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
+
+        is_count_q = bool(re.search(r"\b(?:how\s+many|count|number\s+of|total\s+(?:rows?|records?|entries|orders?|sales\s+are\s+recorded))\b", q))
+        is_avg_q = bool(re.search(r"\b(?:average|mean|avg)\b", q))
+        is_sum_q = bool(re.search(r"\b(?:sum|total|revenue|combined|overall)\b", q)) and not is_count_q
+        is_min_q = bool(re.search(r"\b(?:lowest|minimum|min|smallest|worst|bottom)\b", q))
+        is_max_q = bool(re.search(r"\b(?:top|highest|maximum|max|largest|best|most)\b", q))
+
+        if is_count_q:
+            if target_cat and wants_group:
+                extra_sum = f', ROUND(SUM("{target_num}"), 2) AS total_{target_num}' if target_num else ""
+                sql_to_run = (
+                    f'SELECT "{target_cat}", COUNT(*) AS record_count{extra_sum} '
+                    f'FROM dataset{where_sql} GROUP BY "{target_cat}" ORDER BY record_count DESC LIMIT 15'
+                )
             else:
-                sql_to_run = f'SELECT ROUND(AVG("{num_cols[0]}"), 2) AS avg_value, MIN("{num_cols[0]}") AS min_val, MAX("{num_cols[0]}") AS max_val FROM dataset'
-        elif ("sum" in q or "total" in q) and num_cols:
-            if cat_cols:
-                sql_to_run = f'SELECT "{cat_cols[0]}" AS group_key, ROUND(SUM("{num_cols[0]}"), 2) AS total_value FROM dataset GROUP BY "{cat_cols[0]}" ORDER BY total_value DESC LIMIT 10'
+                parts = ["COUNT(*) AS total_records"]
+                if target_num:
+                    parts.append(f'ROUND(SUM("{target_num}"), 2) AS total_{target_num}')
+                    parts.append(f'ROUND(AVG("{target_num}"), 2) AS avg_{target_num}')
+                if sec_num is not None:
+                    sec_safe = _safe_col_name(sec_num["name"], cols.index(sec_num["name"]))
+                    if sec_safe != target_num:
+                        parts.append(f'ROUND(SUM("{sec_safe}"), 2) AS total_{sec_safe}')
+                sql_to_run = f"SELECT {', '.join(parts)} FROM dataset{where_sql}"
+        elif is_avg_q and target_num:
+            grp = target_cat or (clean_cat_pairs[0][1] if (wants_group and clean_cat_pairs) else None)
+            if grp:
+                sql_to_run = (
+                    f'SELECT "{grp}", ROUND(AVG("{target_num}"), 2) AS avg_{target_num}, '
+                    f'COUNT(*) AS records FROM dataset{where_sql} GROUP BY "{grp}" ORDER BY avg_{target_num} DESC LIMIT 15'
+                )
             else:
-                sql_to_run = f'SELECT ROUND(SUM("{num_cols[0]}"), 2) AS total_value FROM dataset'
-        elif ("top" in q or "highest" in q or "max" in q) and num_cols:
-            sql_to_run = f'SELECT * FROM dataset ORDER BY "{num_cols[0]}" DESC LIMIT 10'
+                sql_to_run = (
+                    f'SELECT ROUND(AVG("{target_num}"), 2) AS avg_{target_num}, '
+                    f'ROUND(MIN("{target_num}"), 2) AS min_{target_num}, '
+                    f'ROUND(MAX("{target_num}"), 2) AS max_{target_num}, COUNT(*) AS records FROM dataset{where_sql}'
+                )
+        elif is_sum_q and target_num:
+            grp = target_cat or (clean_cat_pairs[0][1] if (wants_group and clean_cat_pairs) else None)
+            if grp:
+                sql_to_run = (
+                    f'SELECT "{grp}", ROUND(SUM("{target_num}"), 2) AS total_{target_num}, '
+                    f'COUNT(*) AS records FROM dataset{where_sql} GROUP BY "{grp}" ORDER BY total_{target_num} DESC LIMIT 15'
+                )
+            else:
+                sql_to_run = f'SELECT ROUND(SUM("{target_num}"), 2) AS total_{target_num}, COUNT(*) AS records FROM dataset{where_sql}'
+        elif (is_max_q or is_min_q) and target_num:
+            direction = "ASC" if is_min_q else "DESC"
+            if target_cat:
+                sql_to_run = (
+                    f'SELECT "{target_cat}", ROUND(SUM("{target_num}"), 2) AS total_{target_num}, '
+                    f'ROUND(AVG("{target_num}"), 2) AS avg_{target_num}, COUNT(*) AS records '
+                    f'FROM dataset{where_sql} GROUP BY "{target_cat}" ORDER BY total_{target_num} {direction} LIMIT 10'
+                )
+            else:
+                sql_to_run = f'SELECT * FROM dataset{where_sql} ORDER BY "{target_num}" {direction} LIMIT 10'
+        elif target_cat and target_num:
+            sql_to_run = (
+                f'SELECT "{target_cat}", COUNT(*) AS records, ROUND(SUM("{target_num}"), 2) AS total_{target_num}, '
+                f'ROUND(AVG("{target_num}"), 2) AS avg_{target_num} '
+                f'FROM dataset{where_sql} GROUP BY "{target_cat}" ORDER BY total_{target_num} DESC LIMIT 15'
+            )
         else:
-            sql_to_run = "SELECT * FROM dataset LIMIT 10"
+            sql_to_run = f"SELECT * FROM dataset{where_sql} LIMIT 10"
 
     if sql_to_run:
         # Strict read-only SQL firewall
@@ -285,7 +539,7 @@ def profile_and_query_dataset(
         try:
             col_defs = []
             for i, sc in enumerate(safe_cols):
-                ctype = "REAL" if column_profiles[i]["dtype"] == "numeric" else "TEXT"
+                ctype = "REAL" if column_profiles[i]["dtype"] in {"numeric", "identifier"} else "TEXT"
                 col_defs.append(f'"{sc}" {ctype}')
             con.execute(f"CREATE TABLE dataset ({', '.join(col_defs)})")
             placeholders = ", ".join("?" for _ in safe_cols)
@@ -294,7 +548,7 @@ def profile_and_query_dataset(
                 row_vals = []
                 for i, orig_c in enumerate(cols):
                     v = rec.get(orig_c)
-                    if column_profiles[i]["dtype"] == "numeric":
+                    if column_profiles[i]["dtype"] in {"numeric", "identifier"}:
                         row_vals.append(_try_float(v))
                     else:
                         row_vals.append(None if v is None or str(v).strip() == "" else str(v))
@@ -309,6 +563,22 @@ def profile_and_query_dataset(
                 "rows": q_rows,
                 "row_count": len(q_rows),
             }
+            # Synthesize 100% verified plain-English summary directly from SQL result rows
+            if len(q_rows) == 1:
+                parts = [f"{c.replace('_', ' ')}: {_format_num(q_rows[0][c])}" for c in q_cols]
+                answer_summary = " · ".join(parts)
+            elif len(q_rows) > 1 and len(q_cols) >= 2 and isinstance(q_rows[0].get(q_cols[1]), (int, float)):
+                top_row = q_rows[0]
+                answer_summary = (
+                    f"Top {q_cols[0].replace('_', ' ')}: {top_row[q_cols[0]]} "
+                    f"({_format_num(top_row[q_cols[1]])} {q_cols[1].replace('_', ' ')}) across {len(q_rows)} verified group(s)."
+                )
+                # Update live chart to reflect the exact verified grouped query!
+                chart_series = [
+                    {"label": str(r[q_cols[0]])[:24], "value": round(float(r[q_cols[1]] or 0), 2)}
+                    for r in q_rows[:8]
+                ]
+                chart_title = f"Query Result: {q_cols[1].replace('_', ' ')} by {q_cols[0].replace('_', ' ')}"
         finally:
             con.close()
 
@@ -320,7 +590,12 @@ def profile_and_query_dataset(
         "column_count": col_count,
         "columns": column_profiles,
         "anomalies": anomalies,
+        "kpis": kpis,
+        "chart_title": chart_title,
         "chart_series": chart_series,
+        "chart_dimensions": chart_dimensions,
+        "suggested_questions": suggested_questions,
+        "answer_summary": answer_summary,
         "sample_rows": records[:8],
         "query_result": query_result,
     }
