@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, getApiBaseUrl } from "../api/client";
+import { api } from "../api/client";
 import { useCoreStore } from "../state/core-store";
 
 interface AnalyticSnapshot {
@@ -75,30 +75,27 @@ export function AnalyticIntelligenceView() {
     setNotice("");
     setCoreState("WORKFLOW_EXECUTION", "Rendering OMNIS Branded Analytic Intelligence PDF...");
     try {
-      const base = getApiBaseUrl().replace(/\/+$/, "");
-      const userId = localStorage.getItem("omnis.user_id") ?? "desktop-user";
-      const resp = await fetch(`${base}/system/analytics/export-pdf`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          user_id: userId,
-          owner_name: telemetry.ownerName || "OMNIS Owner",
-          start_date: startDate || undefined,
-          end_date: endDate || undefined,
-        }),
+      const res = await api.exportAnalyticsPdf?.({
+        owner_name: telemetry.ownerName || "OMNIS Owner",
+        start_date: startDate || undefined,
+        end_date: endDate || undefined,
       });
-      if (!resp.ok) {
-        const errObj = await resp.json().catch(() => ({ detail: `HTTP ${resp.status}` }));
-        throw new Error(String(errObj.detail ?? `Export failed (${resp.status})`));
-      }
-      const blob = await resp.blob();
+      const b64 = String(res?.content_base64 ?? "");
+      if (!b64) throw new Error("Empty PDF payload returned by backend.");
+      const bin = window.atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+      const blob = new Blob([bytes], { type: "application/pdf" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `OMNIS_Analytic_Intelligence_${startDate || "report"}_to_${endDate || "now"}.pdf`;
+      const dlName = String(res?.filename ?? `OMNIS_V2_Analytic_Intelligence_${startDate || "report"}.pdf`);
+      a.download = dlName;
+      document.body.appendChild(a);
       a.click();
-      URL.revokeObjectURL(url);
-      setNotice("Downloaded OMNIS Branded Analytic Intelligence PDF.");
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+      setNotice(`Downloaded Obsidian & Gold OMNIS V2 PDF: ${dlName} (open in Edge/Chrome/PDF viewer for full dark theme).`);
       setCoreState("SUCCESS", "Branded PDF report exported.");
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "PDF export failed.");

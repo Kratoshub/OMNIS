@@ -2072,10 +2072,11 @@ def get_omnis_analytic_intelligence(
     )
 
 
-@router.post("/analytics/export-pdf")
-def export_omnis_analytics_pdf(request: Request, payload: dict | None = None) -> Any:
+@router.post("/analytics/export-pdf", response_model=None)
+def export_omnis_analytics_pdf(request: Request, payload: dict | None = None) -> Response | dict:
+    import base64
+    from datetime import datetime
     from fastapi import HTTPException
-    from fastapi.responses import Response
 
     body = payload or {}
     user_id = str(body.get("user_id", "desktop-user"))
@@ -2091,15 +2092,23 @@ def export_omnis_analytics_pdf(request: Request, payload: dict | None = None) ->
         )
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
+    stamp = datetime.now().strftime("%Y%m%d_%H%M")
+    dl_name = f"OMNIS_V2_Analytic_Intelligence_{stamp}.pdf"
+    if str(body.get("encoding") or "").lower() == "base64":
+        return {
+            "filename": dl_name,
+            "content_base64": base64.b64encode(pdf_bytes).decode("ascii"),
+            "size_bytes": len(pdf_bytes),
+        }
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
-        headers={"Content-Disposition": 'attachment; filename="OMNIS_Analytic_Intelligence_Report.pdf"'},
+        headers={"Content-Disposition": f'attachment; filename="{dl_name}"'},
     )
 
 
 @router.post("/analytics/data-analyze")
-def analyze_uploaded_dataset(payload: dict) -> dict:
+def analyze_uploaded_dataset(request: Request, payload: dict) -> dict:
     import base64
     from fastapi import HTTPException
     from app.analytics.analytic_intelligence import profile_and_query_dataset
@@ -2117,6 +2126,9 @@ def analyze_uploaded_dataset(payload: dict) -> dict:
     else:
         raise HTTPException(status_code=400, detail="Provide content_base64 or content_text.")
 
+    use_ai = payload.get("use_ai", True) is not False
+    inference_mgr = getattr(request.app.state, "intelligence", None) if use_ai else None
+
     try:
         return profile_and_query_dataset(
             filename=filename,
@@ -2124,6 +2136,7 @@ def analyze_uploaded_dataset(payload: dict) -> dict:
             question=str(payload.get("question") or ""),
             sql_query=str(payload.get("sql_query") or ""),
             row_limit=int(payload.get("row_limit") or 50),
+            inference_manager=inference_mgr,
         )
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
@@ -2132,7 +2145,7 @@ def analyze_uploaded_dataset(payload: dict) -> dict:
 
 
 @router.post("/analytics/data-export-pdf", response_model=None)
-def export_data_analysis_report_pdf(payload: dict) -> Response | dict:
+def export_data_analysis_report_pdf(request: Request, payload: dict) -> Response | dict:
     import base64
     import re
     from datetime import datetime
@@ -2153,12 +2166,14 @@ def export_data_analysis_report_pdf(payload: dict) -> Response | dict:
             raise HTTPException(status_code=400, detail="Provide profile or content_base64 to export PDF.")
         try:
             raw_bytes = base64.b64decode(b64)
+            inference_mgr = getattr(request.app.state, "intelligence", None)
             profile = profile_and_query_dataset(
                 filename=filename,
                 raw_bytes=raw_bytes,
                 question=question,
                 sql_query=sql_query,
                 row_limit=row_limit,
+                inference_manager=inference_mgr,
             )
         except Exception as exc:  # noqa: BLE001
             raise HTTPException(status_code=400, detail=str(exc)) from exc

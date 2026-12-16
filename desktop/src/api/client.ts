@@ -544,6 +544,7 @@ export interface ApiClient {
   updateVoicePreferences?(patch: Json): Promise<Json>;
   voiceListen?(timeoutSeconds?: number): Promise<Json>;
   analyticOverview?(startDate?: string, endDate?: string): Promise<Json>;
+  exportAnalyticsPdf?(payload: { owner_name?: string; start_date?: string; end_date?: string }): Promise<Json>;
   analyzeDataset?(payload: { filename: string; content_base64?: string; content_text?: string; question?: string; sql_query?: string; row_limit?: number }): Promise<Json>;
   exportDataAnalysisPdf?(payload: { filename: string; owner_name?: string; question?: string; sql_query?: string; row_limit?: number; profile?: unknown; content_base64?: string }): Promise<Json>;
   firewallStatus?(): Promise<Json>;
@@ -1287,6 +1288,12 @@ export const api: ApiClient = {
     return get<Json>(`/system/analytics/overview?${qs.toString()}`);
   },
   analyzeDataset: (payload) => post<Json>("/system/analytics/data-analyze", payload),
+  exportAnalyticsPdf: (payload) =>
+    post<Json>("/system/analytics/export-pdf", {
+      user_id: userId(),
+      ...payload,
+      encoding: "base64",
+    }),
   exportDataAnalysisPdf: (payload) => post<Json>("/system/analytics/data-export-pdf", { ...payload, encoding: "base64" }),
   firewallStatus: () => get<Json>("/system/security/firewall-status"),
   firewallScan: (payload) => post<Json>("/system/security/firewall-scan", payload),

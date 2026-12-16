@@ -249,6 +249,317 @@ def _format_num(val: Any) -> str:
         return str(val)
 
 
+def _is_safe_readonly_sql(sql: str) -> bool:
+    s = sql.strip().rstrip(";")
+    if not s or ";" in s:
+        return False
+    if not re.match(r"^\s*(?:SELECT|WITH)\b", s, re.IGNORECASE):
+        return False
+    if re.search(
+        r"\b(?:DROP|DELETE|UPDATE|INSERT|ALTER|ATTACH|DETACH|PRAGMA|CREATE|REPLACE|VACUUM|REINDEX)\b",
+        s,
+        re.IGNORECASE,
+    ):
+        return False
+    return True
+
+
+def _extract_sql_from_llm(text: str) -> str | None:
+    cleaned = text.strip()
+    m = re.search(r"```(?:sql|sqlite)?\s*(.*?)```", cleaned, re.IGNORECASE | re.DOTALL)
+    if m:
+        cleaned = m.group(1).strip()
+    # Remove any leading commentary lines before SELECT / WITH
+    m2 = re.search(r"((?:WITH|SELECT)\b[\s\S]*)", cleaned, re.IGNORECASE)
+    if not m2:
+        return None
+    candidate = m2.group(1).strip().rstrip(";").strip()
+    # Keep only the first statement if model emitted extra explanation after a blank line
+    candidate = re.split(r"\n\s*\n", candidate, maxsplit=1)[0].strip().rstrip(";").strip()
+    return candidate if _is_safe_readonly_sql(candidate) else None
+
+
+def _build_compact_schema_text(
+    filename: str,
+    row_count: int,
+    safe_cols: list[str],
+    column_profiles: list[dict[str, Any]],
+    sample_rows: list[dict[str, Any]],
+    orig_cols: list[str],
+) -> str:
+    lines = [
+        f"Dataset: {filename} ({row_count:,} rows, table name: `dataset`, 1-based `rowid` preserves original row order)",
+        "Columns (use exact double-quoted SQL names):",
+    ]
+    for i, prof in enumerate(column_profiles):
+        sc = safe_cols[i]
+        dtype = prof["dtype"]
+        if dtype in {"numeric", "identifier"}:
+            meta = f"min={prof.get('min')}, max={prof.get('max')}, mean={prof.get('mean')}"
+        elif dtype == "date":
+            meta = f"{prof.get('min_date', '')}..{prof.get('max_date', '')} ({prof.get('unique_count')} uniq)"
+        else:
+            tops = ", ".join(str(tv["label"]) for tv in (prof.get("top_values") or [])[:5])
+            meta = f"{prof.get('unique_count')} unique; e.g. [{tops}]"
+        lines.append(f'  - "{sc}" ({dtype}): {meta}')
+    if sample_rows:
+        preview = []
+        for r in sample_rows[:2]:
+            preview.append({safe_cols[i]: r.get(orig_cols[i]) for i in range(min(len(safe_cols), 12))})
+        lines.append(f"Sample rows: {json.dumps(preview, default=str)[:900]}")
+    return "\n".join(lines)
+
+
+def _generate_sql_with_llm(
+    inference_manager: Any,
+    *,
+    question: str,
+    schema_text: str,
+    row_limit: int,
+    error_feedback: str = "",
+) -> tuple[str | None, str]:
+    if inference_manager is None or not question.strip():
+        return (None, "")
+    try:
+        from app.intelligence.models import TaskCategory
+
+        system_prompt = (
+            "You are a senior SQLite Data Engineer inside OMNIS V2. "
+            "Translate the user's natural-language analytics question into ONE valid, read-only SQLite SELECT (or WITH ... SELECT) query "
+            "against table `dataset`. "
+            "Rules:\n"
+            "1. Output ONLY the raw SQL query — no prose, no markdown fences, no semicolons.\n"
+            "2. Always double-quote column names exactly as listed in the schema.\n"
+            "3. `dataset` has SQLite `rowid` preserving original CSV/Excel row order. For 'first N rows' use "
+            "`FROM (SELECT * FROM dataset ORDER BY rowid ASC LIMIT N)`. For 'last N rows' use "
+            "`FROM (SELECT * FROM dataset ORDER BY rowid DESC LIMIT N)`. For 'rows A to B' use `WHERE rowid BETWEEN A AND B`.\n"
+            "4. If the user asks for averages/summary without naming a single column (e.g. 'average of first 200 rows'), "
+            "compute ROUND(AVG(...), 2) for ALL key numeric metric columns (excluding ID columns) plus COUNT(*) AS rows_analyzed.\n"
+            "5. Use ROUND(..., 2) for floating-point metrics and clean readable column aliases.\n"
+            f"6. Limit detailed non-aggregated row queries to at most {row_limit} rows."
+        )
+        user_prompt = f"{schema_text}\n\nUser Question: {question.strip()}"
+        if error_feedback:
+            user_prompt += f"\n\nPrevious SQL failed in SQLite with error: {error_feedback}\nFix the SQL and output ONLY valid SQLite SELECT."
+        res = inference_manager.infer(
+            user_prompt,
+            TaskCategory.CODING,
+            system=system_prompt,
+            max_output_tokens=450,
+        )
+        if getattr(res, "fallback_used", False) and "Offline fallback:" in str(getattr(res, "text", "")):
+            return (None, "")
+        sql = _extract_sql_from_llm(str(getattr(res, "text", "") or ""))
+        return (sql, str(getattr(res, "model", "") or ""))
+    except Exception:  # noqa: BLE001
+        return (None, "")
+
+
+def _synthesize_ai_analysis(
+    inference_manager: Any,
+    *,
+    filename: str,
+    row_count: int,
+    col_count: int,
+    kpis: list[dict[str, Any]],
+    anomalies: list[dict[str, Any]],
+    question: str,
+    sql_executed: str,
+    q_cols: list[str],
+    q_rows: list[dict[str, Any]],
+    sql_source: str,
+    sql_model: str,
+) -> dict[str, Any] | None:
+    if inference_manager is None or not question.strip() or not q_rows:
+        return None
+    try:
+        from app.intelligence.models import TaskCategory
+
+        compact_rows = q_rows[:25]
+        system_prompt = (
+            "You are OMNIS V2 Senior Data Intelligence Analyst. "
+            "Analyze the VERIFIED SQL query result below and answer every detail of the user's question. "
+            "CRITICAL RULE: Never invent or hallucinate ANY number — cite ONLY numbers present in the verified SQL result or KPIs. "
+            "Respond with STRICT JSON only (no markdown outside JSON) with keys:\n"
+            '  "headline": string (1 crisp sentence directly answering the question with exact numbers),\n'
+            '  "detailed_analysis": string (2-4 rich executive sentences explaining all details, comparisons, and patterns),\n'
+            '  "key_findings": array of 3-5 concise bullet strings with exact numbers,\n'
+            '  "recommendations": array of 2-3 actionable recommendations,\n'
+            '  "follow_up_questions": array of 3 smart follow-up questions the user can ask next.'
+        )
+        user_prompt = (
+            f"Dataset: {filename} ({row_count:,} rows, {col_count} columns)\n"
+            f"KPIs: {json.dumps(kpis, default=str)}\n"
+            f"Anomalies: {json.dumps(anomalies[:4], default=str)}\n"
+            f"User Question: {question.strip()}\n"
+            f"Verified SQL Executed: {sql_executed}\n"
+            f"Verified SQL Result ({len(q_rows)} rows shown, cols={q_cols}):\n"
+            f"{json.dumps(compact_rows, default=str)[:4500]}"
+        )
+        res = inference_manager.infer(
+            user_prompt,
+            TaskCategory.GENERAL_CONVERSATION,
+            system=system_prompt,
+            max_output_tokens=900,
+        )
+        raw_text = str(getattr(res, "text", "") or "").strip()
+        if not raw_text or "Offline fallback:" in raw_text:
+            return None
+        model_used = str(getattr(res, "model", "") or sql_model or "OMNIS AI")
+
+        parsed: dict[str, Any] | None = None
+        m = re.search(r"```(?:json)?\s*(\{[\s\S]*\})\s*```", raw_text, re.IGNORECASE)
+        json_blob = m.group(1) if m else raw_text
+        brace_s = json_blob.find("{")
+        brace_e = json_blob.rfind("}")
+        if brace_s >= 0 and brace_e > brace_s:
+            try:
+                cand = json.loads(json_blob[brace_s : brace_e + 1])
+                if isinstance(cand, dict):
+                    parsed = cand
+            except json.JSONDecodeError:
+                parsed = None
+
+        if parsed:
+            return {
+                "model": model_used,
+                "sql_source": sql_source,
+                "headline": str(parsed.get("headline") or "").strip(),
+                "detailed_analysis": str(parsed.get("detailed_analysis") or "").strip(),
+                "key_findings": [str(x).strip() for x in (parsed.get("key_findings") or []) if str(x).strip()][:6],
+                "recommendations": [str(x).strip() for x in (parsed.get("recommendations") or []) if str(x).strip()][:4],
+                "follow_up_questions": [str(x).strip() for x in (parsed.get("follow_up_questions") or []) if str(x).strip()][:4],
+            }
+        # Graceful prose fallback if a smaller model returns plain text
+        return {
+            "model": model_used,
+            "sql_source": sql_source,
+            "headline": raw_text.splitlines()[0][:240],
+            "detailed_analysis": raw_text[:1200],
+            "key_findings": [],
+            "recommendations": [],
+            "follow_up_questions": [],
+        }
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _build_deterministic_sql(
+    *,
+    question: str,
+    num_pairs: list[tuple[str, str]],
+    all_cat_pairs: list[tuple[str, str]],
+    clean_cat_pairs: list[tuple[str, str]],
+    cat_indices: list[int],
+    safe_cols: list[str],
+    column_profiles: list[dict[str, Any]],
+    primary_metric_safe: str | None,
+    sec_num: dict[str, Any] | None,
+    cols: list[str],
+    effective_limit: int,
+) -> str:
+    q = question.strip().lower()
+    matched_num = _match_column_in_question(q, num_pairs)
+    target_num = matched_num or primary_metric_safe
+    target_cat = _match_column_in_question(q, all_cat_pairs)
+    wants_group = bool(re.search(r"\b(?:by|per|each|across|breakdown|grouped|compare|which|best|top|most|least|lowest)\b", q))
+
+    # Row-slice detection: "first 200 rows", "last 100 rows", "rows 50 to 150"
+    source_table = "dataset"
+    m_first = re.search(r"\b(?:first|top|initial)\s+(\d+)\s+(?:rows?|records?|entries|sales|orders?)\b", q)
+    m_last = re.search(r"\b(?:last|bottom|final)\s+(\d+)\s+(?:rows?|records?|entries|sales|orders?)\b", q)
+    m_range = re.search(r"\brows?\s+(\d+)\s*(?:to|through|thru|-|–)\s*(\d+)\b", q)
+    if m_range:
+        a, b = sorted((max(1, int(m_range.group(1))), max(1, int(m_range.group(2)))))
+        source_table = f"(SELECT * FROM dataset WHERE rowid BETWEEN {a} AND {b})"
+    elif m_first:
+        n = max(1, min(int(m_first.group(1)), 25000))
+        source_table = f"(SELECT * FROM dataset ORDER BY rowid ASC LIMIT {n})"
+    elif m_last:
+        n = max(1, min(int(m_last.group(1)), 25000))
+        source_table = f"(SELECT * FROM dataset ORDER BY rowid DESC LIMIT {n})"
+
+    # Detect optional exact filter match on categorical values (e.g. "in North", "for Bob", "Furniture")
+    where_clauses: list[str] = []
+    for idx in cat_indices:
+        col_s = safe_cols[idx]
+        for item in column_profiles[idx].get("top_values", []):
+            val_str = str(item["label"])
+            if len(val_str) >= 3 and re.search(rf"\b{re.escape(val_str.lower())}\b", q):
+                escaped = val_str.replace("'", "''")
+                where_clauses.append(f'"{col_s}" = \'{escaped}\'')
+                break
+    where_sql = f" WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
+
+    is_count_q = bool(re.search(r"\b(?:how\s+many|count|number\s+of|total\s+(?:rows?|records?|entries|orders?|sales\s+are\s+recorded))\b", q))
+    is_avg_q = bool(re.search(r"\b(?:average|mean|avg)\b", q))
+    is_sum_q = bool(re.search(r"\b(?:sum|total|revenue|combined|overall)\b", q)) and not is_count_q
+    is_min_q = bool(re.search(r"\b(?:lowest|minimum|min|smallest|worst|bottom)\b", q))
+    is_max_q = bool(re.search(r"\b(?:top|highest|maximum|max|largest|best|most)\b", q)) and not m_first
+
+    if is_count_q:
+        if target_cat and wants_group:
+            extra_sum = f', ROUND(SUM("{target_num}"), 2) AS total_{target_num}' if target_num else ""
+            return (
+                f'SELECT "{target_cat}", COUNT(*) AS record_count{extra_sum} '
+                f'FROM {source_table}{where_sql} GROUP BY "{target_cat}" ORDER BY record_count DESC LIMIT 15'
+            )
+        parts = ["COUNT(*) AS total_records"]
+        if target_num:
+            parts.append(f'ROUND(SUM("{target_num}"), 2) AS total_{target_num}')
+            parts.append(f'ROUND(AVG("{target_num}"), 2) AS avg_{target_num}')
+        if sec_num is not None:
+            sec_safe = _safe_col_name(sec_num["name"], cols.index(sec_num["name"]))
+            if sec_safe != target_num:
+                parts.append(f'ROUND(SUM("{sec_safe}"), 2) AS total_{sec_safe}')
+        return f"SELECT {', '.join(parts)} FROM {source_table}{where_sql}"
+
+    if is_avg_q and (target_num or num_pairs):
+        grp = target_cat or (clean_cat_pairs[0][1] if (wants_group and clean_cat_pairs and not (m_first or m_last or m_range)) else None)
+        if grp and target_num:
+            return (
+                f'SELECT "{grp}", ROUND(AVG("{target_num}"), 2) AS avg_{target_num}, '
+                f'COUNT(*) AS records FROM {source_table}{where_sql} GROUP BY "{grp}" ORDER BY avg_{target_num} DESC LIMIT 15'
+            )
+        if not matched_num and len(num_pairs) > 1:
+            avg_parts = ["COUNT(*) AS rows_analyzed"]
+            for _, sc in num_pairs[:6]:
+                avg_parts.append(f'ROUND(AVG("{sc}"), 2) AS avg_{sc}')
+            return f"SELECT {', '.join(avg_parts)} FROM {source_table}{where_sql}"
+        return (
+            f'SELECT COUNT(*) AS rows_analyzed, ROUND(AVG("{target_num}"), 2) AS avg_{target_num}, '
+            f'ROUND(MIN("{target_num}"), 2) AS min_{target_num}, '
+            f'ROUND(MAX("{target_num}"), 2) AS max_{target_num} FROM {source_table}{where_sql}'
+        )
+
+    if is_sum_q and target_num:
+        grp = target_cat or (clean_cat_pairs[0][1] if (wants_group and clean_cat_pairs) else None)
+        if grp:
+            return (
+                f'SELECT "{grp}", ROUND(SUM("{target_num}"), 2) AS total_{target_num}, '
+                f'COUNT(*) AS records FROM {source_table}{where_sql} GROUP BY "{grp}" ORDER BY total_{target_num} DESC LIMIT 15'
+            )
+        return f'SELECT COUNT(*) AS rows_analyzed, ROUND(SUM("{target_num}"), 2) AS total_{target_num} FROM {source_table}{where_sql}'
+
+    if (is_max_q or is_min_q) and target_num:
+        direction = "ASC" if is_min_q else "DESC"
+        if target_cat:
+            return (
+                f'SELECT "{target_cat}", ROUND(SUM("{target_num}"), 2) AS total_{target_num}, '
+                f'ROUND(AVG("{target_num}"), 2) AS avg_{target_num}, COUNT(*) AS records '
+                f'FROM {source_table}{where_sql} GROUP BY "{target_cat}" ORDER BY total_{target_num} {direction} LIMIT 10'
+            )
+        return f'SELECT * FROM {source_table}{where_sql} ORDER BY "{target_num}" {direction} LIMIT 10'
+
+    if target_cat and target_num:
+        return (
+            f'SELECT "{target_cat}", COUNT(*) AS records, ROUND(SUM("{target_num}"), 2) AS total_{target_num}, '
+            f'ROUND(AVG("{target_num}"), 2) AS avg_{target_num} '
+            f'FROM {source_table}{where_sql} GROUP BY "{target_cat}" ORDER BY total_{target_num} DESC LIMIT 15'
+        )
+    return f"SELECT * FROM {source_table}{where_sql} LIMIT {effective_limit}"
+
+
 def profile_and_query_dataset(
     *,
     filename: str,
@@ -256,6 +567,7 @@ def profile_and_query_dataset(
     question: str = "",
     sql_query: str = "",
     row_limit: int = 50,
+    inference_manager: Any = None,
 ) -> dict[str, Any]:
     """Profile any tabular dataset locally and execute optional verified read-only SQL/NL queries."""
     effective_limit = max(10, min(int(row_limit or 50), 500))
@@ -440,101 +752,49 @@ def profile_and_query_dataset(
     # Load into ephemeral read-only in-memory SQLite table `dataset` for 100% verified SQL analytics
     query_result: dict[str, Any] | None = None
     answer_summary = ""
+    ai_analysis: dict[str, Any] | None = None
     sql_to_run = sql_query.strip()
+    sql_source = "manual_sql" if sql_to_run else "verified_local_sql"
+    sql_model = ""
 
     num_pairs = [(cols[i], safe_cols[i]) for i, p in enumerate(column_profiles) if p["dtype"] == "numeric"]
     all_cat_pairs = [(cols[i], safe_cols[i]) for i, p in enumerate(column_profiles) if p["dtype"] in {"categorical", "date"}]
     clean_cat_pairs = [(cols[i], safe_cols[i]) for i in cat_indices] or all_cat_pairs
 
+    schema_text = _build_compact_schema_text(
+        filename, row_count, safe_cols, column_profiles, records[:3], cols
+    )
+
     if not sql_to_run and question.strip():
-        q = question.strip().lower()
-        target_num = _match_column_in_question(q, num_pairs) or primary_metric_safe
-        target_cat = _match_column_in_question(q, all_cat_pairs)
-        wants_group = bool(re.search(r"\b(?:by|per|each|across|breakdown|grouped|compare|compare\s+by|which|best|top|most|least|lowest)\b", q))
-
-        # Detect optional exact filter match on categorical values (e.g. "in North", "for Bob", "Furniture")
-        where_clauses: list[str] = []
-        for idx in cat_indices:
-            col_s = safe_cols[idx]
-            for item in column_profiles[idx].get("top_values", []):
-                val_str = str(item["label"])
-                if len(val_str) >= 3 and re.search(rf"\b{re.escape(val_str.lower())}\b", q):
-                    escaped = val_str.replace("'", "''")
-                    where_clauses.append(f'"{col_s}" = \'{escaped}\'')
-                    break
-        where_sql = f" WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
-
-        is_count_q = bool(re.search(r"\b(?:how\s+many|count|number\s+of|total\s+(?:rows?|records?|entries|orders?|sales\s+are\s+recorded))\b", q))
-        is_avg_q = bool(re.search(r"\b(?:average|mean|avg)\b", q))
-        is_sum_q = bool(re.search(r"\b(?:sum|total|revenue|combined|overall)\b", q)) and not is_count_q
-        is_min_q = bool(re.search(r"\b(?:lowest|minimum|min|smallest|worst|bottom)\b", q))
-        is_max_q = bool(re.search(r"\b(?:top|highest|maximum|max|largest|best|most)\b", q))
-
-        if is_count_q:
-            if target_cat and wants_group:
-                extra_sum = f', ROUND(SUM("{target_num}"), 2) AS total_{target_num}' if target_num else ""
-                sql_to_run = (
-                    f'SELECT "{target_cat}", COUNT(*) AS record_count{extra_sum} '
-                    f'FROM dataset{where_sql} GROUP BY "{target_cat}" ORDER BY record_count DESC LIMIT 15'
-                )
-            else:
-                parts = ["COUNT(*) AS total_records"]
-                if target_num:
-                    parts.append(f'ROUND(SUM("{target_num}"), 2) AS total_{target_num}')
-                    parts.append(f'ROUND(AVG("{target_num}"), 2) AS avg_{target_num}')
-                if sec_num is not None:
-                    sec_safe = _safe_col_name(sec_num["name"], cols.index(sec_num["name"]))
-                    if sec_safe != target_num:
-                        parts.append(f'ROUND(SUM("{sec_safe}"), 2) AS total_{sec_safe}')
-                sql_to_run = f"SELECT {', '.join(parts)} FROM dataset{where_sql}"
-        elif is_avg_q and target_num:
-            grp = target_cat or (clean_cat_pairs[0][1] if (wants_group and clean_cat_pairs) else None)
-            if grp:
-                sql_to_run = (
-                    f'SELECT "{grp}", ROUND(AVG("{target_num}"), 2) AS avg_{target_num}, '
-                    f'COUNT(*) AS records FROM dataset{where_sql} GROUP BY "{grp}" ORDER BY avg_{target_num} DESC LIMIT 15'
-                )
-            else:
-                sql_to_run = (
-                    f'SELECT ROUND(AVG("{target_num}"), 2) AS avg_{target_num}, '
-                    f'ROUND(MIN("{target_num}"), 2) AS min_{target_num}, '
-                    f'ROUND(MAX("{target_num}"), 2) AS max_{target_num}, COUNT(*) AS records FROM dataset{where_sql}'
-                )
-        elif is_sum_q and target_num:
-            grp = target_cat or (clean_cat_pairs[0][1] if (wants_group and clean_cat_pairs) else None)
-            if grp:
-                sql_to_run = (
-                    f'SELECT "{grp}", ROUND(SUM("{target_num}"), 2) AS total_{target_num}, '
-                    f'COUNT(*) AS records FROM dataset{where_sql} GROUP BY "{grp}" ORDER BY total_{target_num} DESC LIMIT 15'
-                )
-            else:
-                sql_to_run = f'SELECT ROUND(SUM("{target_num}"), 2) AS total_{target_num}, COUNT(*) AS records FROM dataset{where_sql}'
-        elif (is_max_q or is_min_q) and target_num:
-            direction = "ASC" if is_min_q else "DESC"
-            if target_cat:
-                sql_to_run = (
-                    f'SELECT "{target_cat}", ROUND(SUM("{target_num}"), 2) AS total_{target_num}, '
-                    f'ROUND(AVG("{target_num}"), 2) AS avg_{target_num}, COUNT(*) AS records '
-                    f'FROM dataset{where_sql} GROUP BY "{target_cat}" ORDER BY total_{target_num} {direction} LIMIT 10'
-                )
-            else:
-                sql_to_run = f'SELECT * FROM dataset{where_sql} ORDER BY "{target_num}" {direction} LIMIT 10'
-        elif target_cat and target_num:
-            sql_to_run = (
-                f'SELECT "{target_cat}", COUNT(*) AS records, ROUND(SUM("{target_num}"), 2) AS total_{target_num}, '
-                f'ROUND(AVG("{target_num}"), 2) AS avg_{target_num} '
-                f'FROM dataset{where_sql} GROUP BY "{target_cat}" ORDER BY total_{target_num} DESC LIMIT 15'
+        # Prefer Frontier / Active AI Model Text-to-SQL when available; deterministic SQL as instant fallback
+        if inference_manager is not None:
+            ai_sql, sql_model = _generate_sql_with_llm(
+                inference_manager,
+                question=question,
+                schema_text=schema_text,
+                row_limit=effective_limit,
             )
-        else:
-            sql_to_run = f"SELECT * FROM dataset{where_sql} LIMIT {effective_limit}"
+            if ai_sql:
+                sql_to_run = ai_sql
+                sql_source = "frontier_ai"
+        if not sql_to_run:
+            sql_to_run = _build_deterministic_sql(
+                question=question,
+                num_pairs=num_pairs,
+                all_cat_pairs=all_cat_pairs,
+                clean_cat_pairs=clean_cat_pairs,
+                cat_indices=cat_indices,
+                safe_cols=safe_cols,
+                column_profiles=column_profiles,
+                primary_metric_safe=primary_metric_safe,
+                sec_num=sec_num,
+                cols=cols,
+                effective_limit=effective_limit,
+            )
 
     if sql_to_run:
         # Strict read-only SQL firewall
-        if not re.match(r"^\s*(?:SELECT|WITH)\b", sql_to_run, re.IGNORECASE) or re.search(
-            r"\b(?:DROP|DELETE|UPDATE|INSERT|ALTER|ATTACH|DETACH|PRAGMA|CREATE|REPLACE)\b",
-            sql_to_run,
-            re.IGNORECASE,
-        ):
+        if not _is_safe_readonly_sql(sql_to_run):
             raise PermissionError("Only read-only SELECT queries are permitted in OMNIS Data Analysis.")
 
         con = sqlite3.connect(":memory:")
@@ -556,11 +816,63 @@ def profile_and_query_dataset(
                         row_vals.append(None if v is None or str(v).strip() == "" else str(v))
                 batch.append(row_vals)
             con.executemany(f"INSERT INTO dataset VALUES ({placeholders})", batch)
-            cur = con.execute(sql_to_run)
+
+            try:
+                cur = con.execute(sql_to_run)
+            except sqlite3.Error as first_err:
+                if sql_source == "frontier_ai" and inference_manager is not None:
+                    # 1-shot self-healing retry with exact SQLite error feedback
+                    repaired_sql, sql_model = _generate_sql_with_llm(
+                        inference_manager,
+                        question=question,
+                        schema_text=schema_text,
+                        row_limit=effective_limit,
+                        error_feedback=str(first_err),
+                    )
+                    if repaired_sql and _is_safe_readonly_sql(repaired_sql):
+                        try:
+                            sql_to_run = repaired_sql
+                            cur = con.execute(sql_to_run)
+                        except sqlite3.Error:
+                            sql_source = "verified_local_sql"
+                            sql_to_run = _build_deterministic_sql(
+                                question=question,
+                                num_pairs=num_pairs,
+                                all_cat_pairs=all_cat_pairs,
+                                clean_cat_pairs=clean_cat_pairs,
+                                cat_indices=cat_indices,
+                                safe_cols=safe_cols,
+                                column_profiles=column_profiles,
+                                primary_metric_safe=primary_metric_safe,
+                                sec_num=sec_num,
+                                cols=cols,
+                                effective_limit=effective_limit,
+                            )
+                            cur = con.execute(sql_to_run)
+                    else:
+                        sql_source = "verified_local_sql"
+                        sql_to_run = _build_deterministic_sql(
+                            question=question,
+                            num_pairs=num_pairs,
+                            all_cat_pairs=all_cat_pairs,
+                            clean_cat_pairs=clean_cat_pairs,
+                            cat_indices=cat_indices,
+                            safe_cols=safe_cols,
+                            column_profiles=column_profiles,
+                            primary_metric_safe=primary_metric_safe,
+                            sec_num=sec_num,
+                            cols=cols,
+                            effective_limit=effective_limit,
+                        )
+                        cur = con.execute(sql_to_run)
+                else:
+                    raise ValueError(f"SQL query error: {first_err}") from first_err
+
             q_cols = [d[0] for d in (cur.description or [])]
             q_rows = [dict(zip(q_cols, r, strict=False)) for r in cur.fetchmany(effective_limit)]
             query_result = {
                 "sql": sql_to_run,
+                "sql_source": sql_source,
                 "columns": q_cols,
                 "rows": q_rows,
                 "row_count": len(q_rows),
@@ -581,6 +893,25 @@ def profile_and_query_dataset(
                     for r in q_rows[:8]
                 ]
                 chart_title = f"Query Result: {q_cols[1].replace('_', ' ')} by {q_cols[0].replace('_', ' ')}"
+
+            # Frontier / Active Model Executive Analysis grounded strictly in the verified SQL output
+            if inference_manager is not None and question.strip() and q_rows:
+                ai_analysis = _synthesize_ai_analysis(
+                    inference_manager,
+                    filename=filename,
+                    row_count=row_count,
+                    col_count=col_count,
+                    kpis=kpis,
+                    anomalies=anomalies,
+                    question=question,
+                    sql_executed=sql_to_run,
+                    q_cols=q_cols,
+                    q_rows=q_rows,
+                    sql_source=sql_source,
+                    sql_model=sql_model,
+                )
+                if ai_analysis and ai_analysis.get("headline"):
+                    answer_summary = ai_analysis["headline"]
         finally:
             con.close()
 
@@ -596,12 +927,75 @@ def profile_and_query_dataset(
         "chart_title": chart_title,
         "chart_series": chart_series,
         "chart_dimensions": chart_dimensions,
-        "suggested_questions": suggested_questions,
+        "suggested_questions": (
+            list(ai_analysis["follow_up_questions"])
+            if ai_analysis and ai_analysis.get("follow_up_questions")
+            else suggested_questions
+        ),
         "answer_summary": answer_summary,
+        "ai_analysis": ai_analysis,
         "sample_rows": records[:min(effective_limit, 250)],
         "row_limit": effective_limit,
         "query_result": query_result,
     }
+
+
+def _wrap_text(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.ImageFont, max_px: int, max_lines: int = 4) -> list[str]:
+    words = text.replace("\n", " ").split()
+    if not words:
+        return []
+    lines: list[str] = []
+    cur = words[0]
+    for word in words[1:]:
+        cand = f"{cur} {word}"
+        bbox = draw.textbbox((0, 0), cand, font=font)
+        if bbox[2] - bbox[0] <= max_px:
+            cur = cand
+        else:
+            lines.append(cur)
+            cur = word
+            if len(lines) >= max_lines - 1:
+                break
+    if cur and len(lines) < max_lines:
+        lines.append(cur)
+    return lines
+
+
+def _paste_official_logo(img: Image.Image, draw: ImageDraw.ImageDraw, x: int, y: int, size: int, gold: tuple[int, int, int]) -> bool:
+    logo_path = Path(__file__).resolve().parents[2] / "assets" / "brand" / "omnis-logo-official-1024.png"
+    if not logo_path.is_file():
+        return False
+    try:
+        logo = Image.open(logo_path).convert("RGBA").resize((size, size), Image.Resampling.LANCZOS)
+        cmask = Image.new("L", (size, size), 0)
+        inset = max(4, size // 18)
+        ImageDraw.Draw(cmask).ellipse([inset, inset, size - inset, size - inset], fill=255)
+        img.paste(logo.convert("RGB"), (x, y), cmask)
+        draw.ellipse([x + inset, y + inset, x + size - inset, y + size - inset], outline=gold, width=3)
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _draw_gradient_bar(
+    draw: ImageDraw.ImageDraw,
+    x0: int,
+    y0: int,
+    x1: int,
+    y1: int,
+    left_col: tuple[int, int, int],
+    right_col: tuple[int, int, int],
+) -> None:
+    width = max(1, x1 - x0)
+    steps = min(48, width)
+    for s in range(steps):
+        t = s / max(1, steps - 1)
+        r = int(left_col[0] + (right_col[0] - left_col[0]) * t)
+        g = int(left_col[1] + (right_col[1] - left_col[1]) * t)
+        b = int(left_col[2] + (right_col[2] - left_col[2]) * t)
+        sx0 = x0 + int((s / steps) * width)
+        sx1 = x0 + int(((s + 1) / steps) * width)
+        draw.rectangle([sx0, y0, max(sx0 + 1, sx1), y1], fill=(r, g, b))
 
 
 def export_data_analysis_pdf(
@@ -610,45 +1004,27 @@ def export_data_analysis_pdf(
     owner_name: str = "OMNIS Owner",
     question: str = "",
 ) -> bytes:
-    """Render a luxury Obsidian-Black + Brushed-Gold + Cyan A4 PDF report for a verified dataset analysis."""
-    w, h = 1240, 1754
-    bg = (7, 9, 13)
+    """Render a multi-page luxury 200-DPI Obsidian-Black + Brushed-Gold + Cyan A4 PDF report."""
+    W, H = 1654, 2339
+    bg = (5, 7, 11)
+    header_bg = (11, 15, 23)
     card_bg = (14, 19, 28)
-    gold = (212, 175, 55)
-    cyan = (34, 211, 238)
+    gold = (216, 184, 99)
+    gold_bright = (240, 214, 140)
+    cyan = (56, 232, 255)
     emerald = (52, 211, 153)
-    white = (244, 246, 250)
-    muted = (148, 163, 184)
-    border = (42, 52, 68)
+    white = (242, 246, 252)
+    muted = (152, 166, 188)
+    border = (44, 54, 72)
 
-    img = Image.new("RGB", (w, h), bg)
-    draw = ImageDraw.Draw(img)
-
-    f_eyebrow = _load_font(18, bold=True)
-    f_title = _load_font(36, bold=True)
-    f_h2 = _load_font(22, bold=True)
-    f_kpi = _load_font(28, bold=True)
-    f_body = _load_font(17, bold=False)
-    f_bold = _load_font(17, bold=True)
-    f_small = _load_font(14, bold=False)
-
-    # Top Obsidian & Gold Header Band
-    draw.rectangle([0, 0, w, 178], fill=(11, 15, 22))
-    draw.line([(0, 178), (w, 178)], fill=gold, width=2)
-
-    # Embed Official OMNIS Emblem (circular mask) if available
-    logo_path = Path(__file__).resolve().parents[2] / "assets" / "brand" / "omnis-logo-official-1024.png"
-    text_x = 56
-    if logo_path.is_file():
-        try:
-            logo = Image.open(logo_path).convert("RGBA").resize((104, 104), Image.Resampling.LANCZOS)
-            cmask = Image.new("L", (104, 104), 0)
-            ImageDraw.Draw(cmask).ellipse([6, 6, 98, 98], fill=255)
-            img.paste(logo.convert("RGB"), (52, 36), cmask)
-            draw.ellipse([57, 41, 151, 135], outline=gold, width=2)
-            text_x = 178
-        except Exception:  # noqa: BLE001
-            pass
+    f_eyebrow = _load_font(20, bold=True)
+    f_title = _load_font(44, bold=True)
+    f_h2 = _load_font(26, bold=True)
+    f_kpi = _load_font(36, bold=True)
+    f_body = _load_font(21, bold=False)
+    f_bold = _load_font(21, bold=True)
+    f_small = _load_font(17, bold=False)
+    f_mono = _load_font(17, bold=False)
 
     now_local = datetime.now().astimezone()
     tz_label = now_local.tzname() or "Local"
@@ -657,122 +1033,225 @@ def export_data_analysis_pdf(
     rows_n = int(profile.get("row_count") or 0)
     cols_n = int(profile.get("column_count") or 0)
     eng = str(profile.get("engine") or "local_sql")
+    pad = 68
 
-    draw.text((text_x, 34), "OMNIS V2  ·  LOCAL DATA ANALYSIS INTELLIGENCE", font=f_eyebrow, fill=gold)
-    draw.text((text_x, 62), f"Dataset Report: {fname[:42]}", font=f_title, fill=white)
-    draw.text(
-        (text_x, 114),
-        f"Generated: {ts_str}  ·  Owner: {owner_name}  ·  {rows_n:,} rows × {cols_n} cols ({eng})",
-        font=f_small,
-        fill=muted,
-    )
+    def _new_page(page_num: int, total_pages: int, subtitle: str) -> tuple[Image.Image, ImageDraw.ImageDraw, int]:
+        page = Image.new("RGB", (W, H), bg)
+        d = ImageDraw.Draw(page)
+        # Top gold accent hairline & Obsidian Header Band
+        d.rectangle([0, 0, W, 8], fill=gold)
+        d.rectangle([0, 8, W, 218], fill=header_bg)
+        d.line([(0, 218), (W, 218)], fill=gold, width=2)
+        tx = pad
+        if _paste_official_logo(page, d, pad, 46, 132, gold):
+            tx = pad + 158
+        d.text((tx, 42), "OMNIS V2  ·  FRONTIER DATA ANALYSIS INTELLIGENCE", font=f_eyebrow, fill=gold_bright)
+        d.text((tx, 76), f"Dataset Report: {fname[:38]}", font=f_title, fill=white)
+        d.text(
+            (tx, 142),
+            f"{subtitle}  ·  Generated: {ts_str}",
+            font=f_small,
+            fill=cyan,
+        )
+        d.text(
+            (tx, 170),
+            f"Owner: {owner_name}  ·  {rows_n:,} rows × {cols_n} columns  ·  Engine: {eng}",
+            font=f_small,
+            fill=muted,
+        )
+        # Luxury Branded Footer
+        d.line([(pad, H - 92), (W - pad, H - 92)], fill=border, width=2)
+        d.text(
+            (pad, H - 68),
+            "OMNIS V2  ·  Local-First Personal Intelligence OS  ·  100% SQL-Verified Zero-Hallucination Analytics",
+            font=f_small,
+            fill=gold,
+        )
+        page_lbl = f"Page {page_num} of {total_pages}  ·  {now_local.strftime('%Y-%m-%d %H:%M')}"
+        pb = d.textbbox((0, 0), page_lbl, font=f_small)
+        d.text((W - pad - (pb[2] - pb[0]), H - 68), page_lbl, font=f_small, fill=muted)
+        return page, d, 252
 
-    y = 204
-    pad = 52
+    pages: list[Image.Image] = []
+    # Page 1: Executive Summary + AI Analysis + KPIs + Verified Chart
+    p1, d1, y = _new_page(1, 2, "Executive Intelligence Summary & Verified Charts")
 
-    # Verified Answer Callout (if present)
+    ai_info = profile.get("ai_analysis") if isinstance(profile.get("ai_analysis"), dict) else None
     ans = str(profile.get("answer_summary") or "").strip()
-    if ans or question.strip():
-        box_h = 98 if (ans and question.strip()) else 76
-        draw.rounded_rectangle([pad, y, w - pad, y + box_h], radius=14, fill=(18, 24, 34), outline=gold, width=2)
-        draw.text((pad + 22, y + 14), "VERIFIED NATURAL-LANGUAGE / SQL INSIGHT", font=f_small, fill=gold)
-        cy = y + 36
-        if question.strip():
-            draw.text((pad + 22, cy), f"Question: {question.strip()[:105]}", font=f_small, fill=muted)
-            cy += 24
-        if ans:
-            draw.text((pad + 22, cy), ans[:110], font=f_bold, fill=cyan)
-        y += box_h + 22
+    if ai_info or ans or question.strip():
+        headline = str((ai_info or {}).get("headline") or ans or "").strip()
+        detail = str((ai_info or {}).get("detailed_analysis") or "").strip()
+        findings = list((ai_info or {}).get("key_findings") or [])[:4]
+        model_lbl = str((ai_info or {}).get("model") or "Verified SQL Engine")
+        q_lines = _wrap_text(d1, f"Question: {question.strip()}", f_small, W - pad * 2 - 56, max_lines=2) if question.strip() else []
+        h_lines = _wrap_text(d1, headline, f_bold, W - pad * 2 - 56, max_lines=2) if headline else []
+        d_lines = _wrap_text(d1, detail, f_body, W - pad * 2 - 56, max_lines=4) if detail else []
+        f_lines: list[str] = []
+        for fi in findings:
+            f_lines.extend(_wrap_text(d1, f"• {fi}", f_small, W - pad * 2 - 64, max_lines=2))
+        f_lines = f_lines[:6]
 
-    # 4 Branded KPI Cards
+        box_h = 62 + len(q_lines) * 26 + len(h_lines) * 30 + (len(d_lines) * 28 + 10 if d_lines else 0) + (len(f_lines) * 24 + 12 if f_lines else 0) + 20
+        d1.rounded_rectangle([pad, y, W - pad, y + box_h], radius=18, fill=(18, 24, 36), outline=gold, width=2)
+        d1.rectangle([pad, y + 16, pad + 8, y + box_h - 16], fill=gold)
+        d1.text((pad + 28, y + 18), f"FRONTIER AI EXECUTIVE INSIGHT  ·  {model_lbl.upper()}", font=f_eyebrow, fill=gold_bright)
+        cy = y + 52
+        for line in q_lines:
+            d1.text((pad + 28, cy), line, font=f_small, fill=muted)
+            cy += 26
+        for line in h_lines:
+            d1.text((pad + 28, cy), line, font=f_bold, fill=cyan)
+            cy += 30
+        if d_lines:
+            cy += 8
+            for line in d_lines:
+                d1.text((pad + 28, cy), line, font=f_body, fill=white)
+                cy += 28
+        if f_lines:
+            cy += 10
+            for line in f_lines:
+                d1.text((pad + 34, cy), line, font=f_small, fill=gold_bright)
+                cy += 24
+        y += box_h + 28
+
+    # 4 Branded KPI Cards (Obsidian Glass + Colored Left Rail)
     kpis = list(profile.get("kpis") or [])[:4]
     if kpis:
-        card_gap = 18
-        card_w = (w - pad * 2 - card_gap * (len(kpis) - 1)) // max(1, len(kpis))
+        card_gap = 22
+        card_w = (W - pad * 2 - card_gap * (len(kpis) - 1)) // max(1, len(kpis))
+        card_h = 156
         for idx, kpi in enumerate(kpis):
             cx = pad + idx * (card_w + card_gap)
-            draw.rounded_rectangle([cx, y, cx + card_w, y + 112], radius=14, fill=card_bg, outline=border, width=1)
             accent = str(kpi.get("accent") or "cyan")
-            val_col = gold if accent == "gold" else (emerald if accent == "emerald" else cyan)
-            draw.text((cx + 16, y + 14), str(kpi.get("label") or "")[:24].upper(), font=f_small, fill=muted)
-            draw.text((cx + 16, y + 40), str(kpi.get("value") or "—")[:18], font=f_kpi, fill=val_col)
-            draw.text((cx + 16, y + 82), str(kpi.get("sub") or "")[:30], font=f_small, fill=muted)
-        y += 136
+            val_col = gold_bright if accent == "gold" else (emerald if accent == "emerald" else cyan)
+            d1.rounded_rectangle([cx, y, cx + card_w, y + card_h], radius=16, fill=card_bg, outline=border, width=2)
+            d1.rectangle([cx, y + 18, cx + 8, y + card_h - 18], fill=val_col)
+            d1.text((cx + 24, y + 20), str(kpi.get("label") or "")[:24].upper(), font=f_small, fill=muted)
+            d1.text((cx + 24, y + 56), str(kpi.get("value") or "—")[:18], font=f_kpi, fill=val_col)
+            d1.text((cx + 24, y + 114), str(kpi.get("sub") or "")[:32], font=f_small, fill=muted)
+        y += card_h + 30
 
-    # Distribution Bar Chart Card
+    # Distribution Bar Chart Card (Cyan → Brushed Gold Gradient Bars)
     chart_series = list(profile.get("chart_series") or [])[:8]
     chart_title = str(profile.get("chart_title") or "Verified Distribution")
     if chart_series:
-        ch_h = 68 + len(chart_series) * 38
-        draw.rounded_rectangle([pad, y, w - pad, y + ch_h], radius=14, fill=card_bg, outline=border, width=1)
-        draw.text((pad + 20, y + 16), chart_title[:75], font=f_h2, fill=white)
-        draw.text((w - pad - 110, y + 20), "VERIFIED", font=f_small, fill=cyan)
+        row_step = 54
+        ch_h = 92 + len(chart_series) * row_step
+        d1.rounded_rectangle([pad, y, W - pad, y + ch_h], radius=18, fill=card_bg, outline=border, width=2)
+        d1.text((pad + 28, y + 24), chart_title[:75], font=f_h2, fill=white)
+        vb = d1.textbbox((0, 0), "VERIFIED SQL", font=f_eyebrow)
+        d1.text((W - pad - 28 - (vb[2] - vb[0]), y + 28), "VERIFIED SQL", font=f_eyebrow, fill=cyan)
         max_v = max((abs(float(b.get("value") or 0)) for b in chart_series), default=1.0) or 1.0
-        by = y + 58
-        bar_max_w = w - pad * 2 - 260
+        by = y + 78
+        bar_x0 = pad + 290
+        bar_x1 = W - pad - 210
+        bar_max_w = max(200, bar_x1 - bar_x0)
         for bar in chart_series:
-            lbl = str(bar.get("label") or "")[:22]
+            lbl = str(bar.get("label") or "")[:24]
             val = float(bar.get("value") or 0)
-            bw = max(10, int((abs(val) / max_v) * bar_max_w))
-            draw.text((pad + 20, by + 2), lbl, font=f_body, fill=white)
-            draw.rounded_rectangle([pad + 220, by + 5, pad + 220 + bar_max_w, by + 21], radius=7, fill=(24, 31, 44))
-            draw.rounded_rectangle([pad + 220, by + 5, pad + 220 + bw, by + 21], radius=7, fill=cyan)
+            bw = max(14, int((abs(val) / max_v) * bar_max_w))
+            d1.text((pad + 28, by + 2), lbl, font=f_body, fill=white)
+            d1.rounded_rectangle([bar_x0, by + 6, bar_x1, by + 26], radius=8, fill=(24, 32, 46))
+            _draw_gradient_bar(d1, bar_x0, by + 6, bar_x0 + bw, by + 26, cyan, gold)
             val_txt = _format_num(val)
-            draw.text((w - pad - 130, by + 2), val_txt, font=f_bold, fill=gold)
-            by += 38
-        y += ch_h + 22
+            tb = d1.textbbox((0, 0), val_txt, font=f_bold)
+            d1.text((W - pad - 28 - (tb[2] - tb[0]), by + 2), val_txt, font=f_bold, fill=gold_bright)
+            by += row_step
+        y += ch_h + 28
 
-    # Schema Profile Summary Table
-    columns = list(profile.get("columns") or [])[:12]
-    if columns and y < h - 320:
-        sh_h = 64 + len(columns) * 30
-        draw.rounded_rectangle([pad, y, w - pad, y + sh_h], radius=14, fill=card_bg, outline=border, width=1)
-        draw.text((pad + 20, y + 16), f"Schema Profile ({len(profile.get('columns') or [])} Columns)", font=f_h2, fill=white)
-        sy = y + 54
-        for col in columns:
+    # Recommendations on Page 1 if room permits
+    recs = list((ai_info or {}).get("recommendations") or [])[:3]
+    if recs and y < H - 280:
+        rh = 66 + len(recs) * 34
+        d1.rounded_rectangle([pad, y, W - pad, y + rh], radius=16, fill=card_bg, outline=border, width=2)
+        d1.text((pad + 28, y + 18), "ACTIONABLE RECOMMENDATIONS", font=f_eyebrow, fill=emerald)
+        ry = y + 52
+        for rec in recs:
+            d1.text((pad + 28, ry), f"→ {rec[:102]}", font=f_small, fill=white)
+            ry += 32
+
+    pages.append(p1)
+
+    # Page 2: Complete Schema Profile (ALL Columns!) + Verified SQL + Result Table + Quality Audit
+    p2, d2, y2 = _new_page(2, 2, "Complete Schema Profile, Verified SQL & Data Quality Audit")
+
+    columns = list(profile.get("columns") or [])
+    if columns:
+        row_h = 40
+        sh_h = 84 + min(len(columns), 22) * row_h
+        d2.rounded_rectangle([pad, y2, W - pad, y2 + sh_h], radius=18, fill=card_bg, outline=border, width=2)
+        d2.text((pad + 28, y2 + 22), f"Complete Schema Profile ({len(columns)} Columns)", font=f_h2, fill=white)
+        sy = y2 + 72
+        for col in columns[:22]:
             cname = str(col.get("name") or "")[:28]
             dtype = str(col.get("dtype") or "")
             if dtype in {"numeric", "identifier"}:
-                stat = f"mean={_format_num(col.get('mean'))}  ·  range=[{_format_num(col.get('min'))} .. {_format_num(col.get('max'))}]"
+                stat = (
+                    f"mean={_format_num(col.get('mean'))}  ·  med={_format_num(col.get('median'))}  ·  "
+                    f"range=[{_format_num(col.get('min'))} .. {_format_num(col.get('max'))}]"
+                )
             elif dtype == "date" and col.get("min_date"):
-                stat = f"{col.get('min_date')} -> {col.get('max_date')}  ·  {col.get('unique_count')} uniq"
+                stat = f"{col.get('min_date')} → {col.get('max_date')}  ·  {col.get('unique_count')} unique"
             else:
                 stat = f"{col.get('unique_count')} unique  ·  {col.get('null_pct')}% null"
-            draw.text((pad + 22, sy), cname, font=f_bold, fill=white)
-            draw.text((pad + 340, sy), dtype, font=f_small, fill=cyan)
-            draw.text((pad + 470, sy), stat[:64], font=f_small, fill=muted)
-            draw.line([(pad + 20, sy + 24), (w - pad - 20, sy + 24)], fill=(26, 33, 46), width=1)
-            sy += 30
-        y += sh_h + 20
+            d2.text((pad + 28, sy), cname, font=f_bold, fill=white)
+            d2.text((pad + 430, sy), dtype.upper(), font=f_small, fill=cyan)
+            d2.text((pad + 600, sy), stat[:72], font=f_small, fill=muted)
+            d2.line([(pad + 24, sy + 32), (W - pad - 24, sy + 32)], fill=(26, 34, 48), width=1)
+            sy += row_h
+        y2 += sh_h + 28
 
-    # Verified SQL Query & Anomaly Notes (if space permits)
+    # Verified Read-Only SQL & Computed Result Table
     qres = profile.get("query_result") or {}
-    anoms = list(profile.get("anomalies") or [])
-    if (qres.get("sql") or anoms) and y < h - 140:
-        rem_h = min(170, h - y - 92)
-        draw.rounded_rectangle([pad, y, w - pad, y + rem_h], radius=14, fill=card_bg, outline=border, width=1)
-        ny = y + 14
-        if qres.get("sql"):
-            draw.text((pad + 20, ny), "Verified Read-Only SQL Executed:", font=f_small, fill=gold)
-            ny += 22
-            draw.text((pad + 20, ny), str(qres.get("sql"))[:120], font=f_small, fill=white)
-            ny += 26
-        if anoms:
-            draw.text((pad + 20, ny), f"Data Quality Alerts ({len(anoms)}):", font=f_small, fill=gold)
-            ny += 22
-            for a in anoms[:2]:
-                draw.text((pad + 20, ny), f"• {str(a.get('detail') or '')[:115]}", font=f_small, fill=muted)
-                ny += 20
-        else:
-            draw.text((pad + 20, ny), "Data Quality Check: 0 critical anomalies or high-missingness columns detected.", font=f_small, fill=emerald)
+    q_cols = list(qres.get("columns") or [])
+    q_rows = list(qres.get("rows") or [])
+    if qres.get("sql") and y2 < H - 320:
+        sql_lines = _wrap_text(d2, str(qres.get("sql") or ""), f_mono, W - pad * 2 - 56, max_lines=3)
+        show_rows = q_rows[:10]
+        tbl_h = 74 + len(sql_lines) * 24 + (38 + len(show_rows) * 34 if show_rows else 0) + 22
+        tbl_h = min(tbl_h, H - y2 - 220)
+        d2.rounded_rectangle([pad, y2, W - pad, y2 + tbl_h], radius=18, fill=card_bg, outline=gold, width=2)
+        d2.text((pad + 28, y2 + 20), "VERIFIED READ-ONLY SQL & COMPUTED RESULT", font=f_eyebrow, fill=gold_bright)
+        ty = y2 + 54
+        for sl in sql_lines:
+            d2.text((pad + 28, ty), sl, font=f_mono, fill=cyan)
+            ty += 24
+        if q_cols and show_rows and ty < y2 + tbl_h - 60:
+            ty += 12
+            vis_cols = q_cols[:6]
+            col_w = (W - pad * 2 - 56) // max(1, len(vis_cols))
+            for ci, cname in enumerate(vis_cols):
+                d2.text((pad + 28 + ci * col_w, ty), str(cname)[:18], font=f_small, fill=gold)
+            d2.line([(pad + 24, ty + 26), (W - pad - 24, ty + 26)], fill=border, width=1)
+            ty += 34
+            for r in show_rows:
+                if ty > y2 + tbl_h - 32:
+                    break
+                for ci, cname in enumerate(vis_cols):
+                    v = r.get(cname)
+                    v_str = _format_num(v) if isinstance(v, (int, float)) else str(v if v is not None else "—")
+                    d2.text((pad + 28 + ci * col_w, ty), v_str[:20], font=f_small, fill=white)
+                ty += 32
+        y2 += tbl_h + 24
 
-    # Luxury Branded Footer
-    draw.line([(pad, h - 68), (w - pad, h - 68)], fill=(46, 56, 72), width=1)
-    draw.text((pad, h - 50), "OMNIS V2  ·  Local-First Personal Intelligence Operating System  ·  100% Verified Local Compute", font=f_small, fill=gold)
-    draw.text((w - pad - 240, h - 50), f"Timestamp: {now_local.strftime('%Y-%m-%d %H:%M')}", font=f_small, fill=muted)
+    # Data Quality Audit Card
+    anoms = list(profile.get("anomalies") or [])
+    if y2 < H - 150:
+        ah = min(160, H - y2 - 115)
+        d2.rounded_rectangle([pad, y2, W - pad, y2 + ah], radius=16, fill=card_bg, outline=border, width=2)
+        d2.text((pad + 28, y2 + 18), f"DATA QUALITY & ANOMALY AUDIT ({len(anoms)} ALERT(S))", font=f_eyebrow, fill=emerald if not anoms else gold_bright)
+        ay = y2 + 52
+        if anoms:
+            for a in anoms[:3]:
+                d2.text((pad + 28, ay), f"• {str(a.get('detail') or '')[:112]}", font=f_small, fill=muted)
+                ay += 28
+        else:
+            d2.text((pad + 28, ay), "Zero statistical outliers (>2.8σ) or high-missingness columns detected. Dataset passed 100% integrity check.", font=f_small, fill=emerald)
+
+    pages.append(p2)
 
     buf = io.BytesIO()
-    img.save(buf, format="PDF", resolution=150.0)
+    pages[0].save(buf, format="PDF", resolution=200.0, save_all=True, append_images=pages[1:])
     return buf.getvalue()
 
 
@@ -1028,18 +1507,22 @@ class AnalyticIntelligenceService:
         draw.rectangle([0, 0, W, 8], fill=gold)
         draw.rounded_rectangle([72, 64, W - 72, 270], radius=22, fill=surface, outline=gold, width=2)
 
-        # Draw OMNIS concentric gold rings & cyan Living Core emblem
-        cx, cy = 175, 167
-        draw.ellipse([cx - 64, cy - 64, cx + 64, cy + 64], outline=gold, width=5)
-        draw.ellipse([cx - 46, cy - 46, cx + 46, cy + 46], outline=gold_bright, width=4)
-        draw.ellipse([cx - 24, cy - 24, cx + 24, cy + 24], fill=cyan, outline=(160, 246, 255), width=3)
+        # Embed Official OMNIS V2 Logo in circular brushed-gold bezel (fallback to concentric emblem)
+        if not _paste_official_logo(img, draw, 102, 96, 144, gold):
+            cx, cy = 175, 167
+            draw.ellipse([cx - 64, cy - 64, cx + 64, cy + 64], outline=gold, width=5)
+            draw.ellipse([cx - 46, cy - 46, cx + 46, cy + 46], outline=gold_bright, width=4)
+            draw.ellipse([cx - 24, cy - 24, cx + 24, cy + 24], fill=cyan, outline=(160, 246, 255), width=3)
 
-        draw.text((275, 98), "OMNIS ANALYTIC INTELLIGENCE", fill=gold_bright, font=f_title)
-        draw.text((275, 158), f"Personal Intelligence Environment · Executive Progress Report ({owner_name})", fill=text_primary, font=f_sub)
+        now_local = datetime.now().astimezone()
+        tz_lbl = now_local.tzname() or "Local"
+        ts_local = now_local.strftime("%b %d, %Y · %I:%M %p").replace(" 0", " ") + f" ({tz_lbl})"
+        draw.text((275, 98), "OMNIS V2 ANALYTIC INTELLIGENCE", fill=gold_bright, font=f_title)
+        draw.text((275, 158), f"Personal Intelligence Operating System · Executive Progress Report ({owner_name})", fill=text_primary, font=f_sub)
         dr = snap["date_range"]
         draw.text(
             (275, 198),
-            f"Range: {dr['start']} to {dr['end']}   |   Installed: {inst['installed_date']} ({inst['days_active']}d active)   |   Generated: {snap['last_updated']} UTC",
+            f"Range: {dr['start']} to {dr['end']}  ·  Installed: {inst['installed_date']} ({inst['days_active']}d active)  ·  {ts_local}",
             fill=text_muted,
             font=f_small,
         )

@@ -24,6 +24,16 @@ interface KpiItem {
   accent?: string;
 }
 
+interface AiDataAnalysis {
+  model: string;
+  sql_source?: string;
+  headline: string;
+  detailed_analysis: string;
+  key_findings: string[];
+  recommendations: string[];
+  follow_up_questions: string[];
+}
+
 interface DataProfile {
   filename: string;
   engine: string;
@@ -38,6 +48,7 @@ interface DataProfile {
     min?: number;
     max?: number;
     mean?: number;
+    median?: number;
     sum?: number;
     min_date?: string;
     max_date?: string;
@@ -49,16 +60,17 @@ interface DataProfile {
   chart_dimensions?: ChartDimension[];
   suggested_questions?: string[];
   answer_summary?: string;
+  ai_analysis?: AiDataAnalysis | null;
   sample_rows?: Record<string, unknown>[];
   row_limit?: number;
-  query_result?: { sql: string; columns: string[]; rows: Record<string, unknown>[]; row_count: number } | null;
+  query_result?: { sql: string; sql_source?: string; columns: string[]; rows: Record<string, unknown>[]; row_count: number } | null;
 }
 
 const ANALYSIS_STAGES = [
-  "Ingesting & Parsing",
-  "Inferring Schema & Anomalies",
-  "Indexing In-Memory SQL",
-  "Verifying Metrics & Charts",
+  "Ingesting & Parsing Dataset",
+  "Profiling Schema & Anomalies",
+  "Generating & Executing Verified SQL",
+  "Synthesizing Frontier AI Insights",
 ];
 
 function fileToBase64(file: File): Promise<string> {
@@ -242,7 +254,7 @@ export function DataAnalysisSkillPanel() {
       a.click();
       a.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 1500);
-      setNotice(`Exported branded OMNIS PDF report: ${dlName}`);
+      setNotice(`Exported 2-page Obsidian & Gold OMNIS PDF: ${dlName} (open in Edge/Chrome/PDF viewer for full dark styling)`);
       setCoreState("SUCCESS", `Exported ${dlName}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not export dataset PDF.");
@@ -528,27 +540,76 @@ export function DataAnalysisSkillPanel() {
               </span>
             </div>
 
-            {/* Verified Plain-English Answer Banner (when user asked a question / ran SQL) */}
-            {profile.answer_summary && (
+            {/* Frontier AI Executive Intelligence & Verified Answer Card */}
+            {(profile.ai_analysis || profile.answer_summary) && (
               <motion.div
-                initial={{ opacity: 0, scale: 0.98, y: 6 }}
+                initial={{ opacity: 0, scale: 0.985, y: 6 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 transition={{ duration: 0.3, ease: spatialEase }}
+                data-testid="data-analysis-ai-insight"
                 style={{
-                  padding: "14px 16px",
+                  padding: "16px 18px",
                   borderRadius: 14,
                   background: "linear-gradient(135deg, rgba(212,175,55,0.12), rgba(34,211,238,0.08))",
-                  border: "1px solid rgba(212,175,55,0.44)",
+                  border: "1px solid rgba(212,175,55,0.48)",
                   display: "grid",
-                  gap: 4,
+                  gap: 10,
                 }}
               >
-                <span className="eyebrow" style={{ color: "var(--gold-bright)", marginBottom: 0 }}>
-                  ✦ VERIFIED ANSWER
-                </span>
-                <strong style={{ fontSize: 14, color: "var(--text-primary)", lineHeight: 1.45 }}>
-                  {profile.answer_summary}
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <span className="eyebrow" style={{ color: "var(--gold-bright)", marginBottom: 0 }}>
+                    ✦ {profile.ai_analysis ? "FRONTIER AI EXECUTIVE ANALYSIS" : "VERIFIED SQL ANSWER"}
+                  </span>
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    {profile.ai_analysis?.model && (
+                      <span className="badge badge-cyan mono" style={{ fontSize: 10.5 }}>
+                        {profile.ai_analysis.model}
+                      </span>
+                    )}
+                    <span className="badge badge-emerald mono" style={{ fontSize: 10.5 }}>
+                      {profile.query_result?.sql_source === "frontier_ai" ? "AI SQL · 100% Verified" : "Verified Read-Only SQL"}
+                    </span>
+                  </div>
+                </div>
+
+                <strong style={{ fontSize: 14.5, color: "var(--text-primary)", lineHeight: 1.45 }}>
+                  {profile.ai_analysis?.headline || profile.answer_summary}
                 </strong>
+
+                {profile.ai_analysis?.detailed_analysis && (
+                  <p style={{ margin: 0, fontSize: 12.8, color: "var(--text-secondary)", lineHeight: 1.55 }}>
+                    {profile.ai_analysis.detailed_analysis}
+                  </p>
+                )}
+
+                {profile.ai_analysis && (profile.ai_analysis.key_findings.length > 0 || profile.ai_analysis.recommendations.length > 0) && (
+                  <div className="omnis-grid-2" style={{ gap: 12, marginTop: 2 }}>
+                    {profile.ai_analysis.key_findings.length > 0 && (
+                      <div style={{ display: "grid", gap: 5, alignContent: "start" }}>
+                        <span className="eyebrow" style={{ fontSize: 10, color: "var(--cyan)", marginBottom: 0 }}>
+                          KEY VERIFIED FINDINGS
+                        </span>
+                        {profile.ai_analysis.key_findings.map((f, i) => (
+                          <div key={i} style={{ fontSize: 12, color: "var(--text-primary)", lineHeight: 1.45 }}>
+                            • {f}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {profile.ai_analysis.recommendations.length > 0 && (
+                      <div style={{ display: "grid", gap: 5, alignContent: "start" }}>
+                        <span className="eyebrow" style={{ fontSize: 10, color: "var(--emerald)", marginBottom: 0 }}>
+                          RECOMMENDATIONS
+                        </span>
+                        {profile.ai_analysis.recommendations.map((r, i) => (
+                          <div key={i} style={{ fontSize: 12, color: "var(--text-secondary)", lineHeight: 1.45 }}>
+                            → {r}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </motion.div>
             )}
 
