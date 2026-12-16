@@ -1035,9 +1035,11 @@ export function WorkspacePage() {
               multiple
               style={{ display: "none" }}
               onChange={(e) => {
-                if (e.currentTarget.files) {
-                  setSelectedFiles((prev) => [...prev, ...Array.from(e.currentTarget.files!)].slice(0, 8));
-                  e.currentTarget.value = "";
+                const picked = Array.from(e.currentTarget.files ?? []);
+                e.currentTarget.value = "";
+                if (picked.length > 0) {
+                  setAttachError("");
+                  setSelectedFiles((prev) => [...prev, ...picked].slice(0, 8));
                 }
               }}
             />

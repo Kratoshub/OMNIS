@@ -434,7 +434,11 @@ export function WorkflowStudioPage() {
               multiple
               style={{ display: "none" }}
               onChange={(e) => {
-                if (e.currentTarget.files) setFiles((p) => [...p, ...Array.from(e.currentTarget.files!)]);
+                const picked = Array.from(e.currentTarget.files ?? []);
+                e.currentTarget.value = "";
+                if (picked.length > 0) {
+                  setFiles((p) => [...p, ...picked]);
+                }
               }}
             />
 

@@ -229,6 +229,39 @@ class InferenceManager:
         self._evaluator = ResponseEvaluator()
         self._cascade = cascade
         self._omniroute_engine = omniroute_engine
+        self._last_availability_probe = 0.0
+
+    def _refresh_availability_if_needed(self, candidates: list[str]) -> dict[str, bool]:
+        available = self._registry.availability()
+        if any(available.get(candidate, False) for candidate in candidates):
+            return available
+        probe_fn = getattr(self._provider, "available_models", None)
+        if probe_fn is None:
+            return available
+        now = time.monotonic()
+        if now - self._last_availability_probe < 5.0:
+            return available
+        self._last_availability_probe = now
+        try:
+            available_names = asyncio.run(probe_fn())
+            normalized_names = {
+                name.removesuffix(":latest") for name in available_names
+            }
+            matched = {
+                model.name
+                for model in self._registry.enabled()
+                if model.name in available_names
+                or model.name.removesuffix(":latest") in normalized_names
+            }
+            if matched:
+                self._registry.set_availability(matched)
+                logger.info(
+                    "refreshed live Ollama model availability count=%d",
+                    len(matched),
+                )
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("live Ollama availability refresh skipped: %s", exc)
+        return self._registry.availability()
 
     def set_omniroute_engine(self, engine) -> None:
         self._omniroute_engine = engine
@@ -343,6 +376,7 @@ class InferenceManager:
             except Exception as exc:  # noqa: BLE001
                 self._omniroute_engine.record_gateway_fallback(exc, local_model_name=primary_model)
         failed = 0
+        available = self._refresh_availability_if_needed([primary_model, *fallback_models])
         if not any(available.get(candidate, False) for candidate in [primary_model, *fallback_models]):
             return self._offline_fallback(prompt, task, primary_model)
         for model in [primary_model, *fallback_models]:
@@ -458,6 +492,7 @@ class InferenceManager:
                     return result
             except Exception as exc:  # noqa: BLE001
                 self._omniroute_engine.record_gateway_fallback(exc, local_model_name=primary_model)
+        available = self._refresh_availability_if_needed([primary_model, *fallback_models])
         if not any(available.get(candidate, False) for candidate in [primary_model, *fallback_models]):
             return self._offline_fallback(prompt, task, primary_model)
         candidates = [primary_model]
