@@ -128,7 +128,7 @@ class VerificationAgent:
             else ""
         )
         prompt = (
-            "Review this assistant answer using general domain knowledge only "
+            "Review this educational answer using general domain knowledge only "
             "(plus the provided recent conversation context if present). "
             "Do not require repository, user-memory, or mission evidence. Check for "
             "clear factual errors, unsupported certainty, and misleading omissions. "

@@ -2565,10 +2565,10 @@ class GoogleWorkspaceIntelligenceService:
     # -------------------------------------------------------------------------
     _GOOGLE_COMMAND_PATTERNS: tuple[re.Pattern[str], ...] = (
         re.compile(r"\bgoogle\s+(?:calendar|maps?|gmail|drive|docs?|sheets?|tasks?|workspace|suite|tools?|sync|account)\b", re.IGNORECASE),
-        re.compile(r"\b(?:on\s+my\s+calendar|my\s+calendar|upcoming\s+meetings?|(?:schedule|reschedule|cancel)\s+(?:a\s+)?(?:meeting|event|call))\b", re.IGNORECASE),
+        re.compile(r"\b(?:on\s+(?:my\s+)?calendar|my\s+(?:calendar|schedule|agenda|meetings?)|(?:today(?:'s)?|tomorrow(?:'s)?|this\s+week(?:'s)?)\s+(?:calendar|schedule|agenda|meetings?|events?)|(?:check|show|list|read|summarize|what(?:'s|\s+is)|anything|do\s+i\s+have|are\s+there|how\s+many)\s+(?:on\s+)?(?:my\s+)?(?:any\s+)?(?:upcoming\s+|today(?:'s)?\s+)?(?:calendar|schedule|agenda|meetings?|events?|appointments?)|upcoming\s+(?:meetings?|events?)|meetings?\s+(?:today|tomorrow|this\s+week)|(?:schedule|reschedule|cancel)\s+(?:a\s+)?(?:meeting|event|call))\b", re.IGNORECASE),
         re.compile(r"\breschedule\s+(?:(?:a\s+)?(?:meeting|event|call)\s+)?['\"][^'\"]+['\"]", re.IGNORECASE),
         re.compile(r"\b(?:traffic\s+to|route\s+from|commute\s+to|when\s+should\s+i\s+leave|how\s+long\s+to\s+drive)\b", re.IGNORECASE),
-        re.compile(r"\b(?:check\s+(?:my\s+)?(?:gmail|inbox|emails?)|urgent\s+emails?|unread\s+emails?|(?:send|draft)\s+(?:an?\s+)?email\s+to)\b", re.IGNORECASE),
+        re.compile(r"\b(?:check\s+(?:my\s+)?(?:gmail|inbox|e?mails?)|(?:do\s+i\s+have|how\s+many|any)\s+(?:unread\s+|new\s+|important\s+)?e?mails?|urgent\s+e?mails?|unread\s+e?mails?|(?:send|draft)\s+(?:an?\s+)?e?mail\s+to)\b", re.IGNORECASE),
         re.compile(r"\b(?:search\s+(?:my\s+)?drive|index\s+(?:my\s+)?drive|(?:create|edit|append(?:\s+to)?)\s+(?:a\s+)?google\s+doc)\b", re.IGNORECASE),
         re.compile(r"\b(?:(?:add|create|complete|finish)\s+(?:a\s+)?google\s+task)\b", re.IGNORECASE),
         re.compile(r"\b(?:automate\s+google|schedule\s+google\s+sync)\b", re.IGNORECASE),
@@ -2909,7 +2909,22 @@ class GoogleWorkspaceIntelligenceService:
                     "**Live Alerts & Updates:**\n"
                     + "\n".join(f"- {a['title']}" for a in dash["proactive_alerts"][:4])
                 )
-            if (focus_calendar or not has_specific_focus) and cal_items:
+            if focus_calendar:
+                now_loc = datetime.now().astimezone()
+                today_human = now_loc.strftime("%A, %B %d, %Y").replace(" 0", " ")
+                time_human = now_loc.strftime("%I:%M %p").lstrip("0")
+                if cal_items:
+                    sections.append(
+                        f"**Google Calendar — {today_human} ({time_human}) · {len(cal_items)} Upcoming Event(s):**\n"
+                        + "\n".join(f"- **{ev['title']}** ({ev['subtitle']}) — `{ev.get('scheduled_at') or ''}`" for ev in cal_items[:6])
+                    )
+                else:
+                    sections.append(
+                        f"**Google Calendar — {today_human} ({time_human}):**\n"
+                        f"You have **0 upcoming meetings or events** currently synced on `{account_label}`. "
+                        "Ask me to schedule one anytime (e.g., *\"Schedule meeting 'Design Review' at 16:00\"*)."
+                    )
+            elif not has_specific_focus and cal_items:
                 sections.append(
                     f"**Upcoming Google Calendar ({len(cal_items)}):**\n"
                     + "\n".join(f"- **{ev['title']}** ({ev['subtitle']}) — `{ev.get('scheduled_at') or ''}`" for ev in cal_items[:6])

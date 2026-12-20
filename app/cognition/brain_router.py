@@ -412,7 +412,7 @@ class BrainIntentRouter:
     # Domain 5: Google Workspace patterns
     _GOOGLE_PATTERNS: tuple[re.Pattern[str], ...] = (
         re.compile(r"\bgoogle\s+(?:workspace|suite|drive|docs?|sheets?|forms?|calendar|tasks?|maps?|meet|contacts?|sync)\b", re.IGNORECASE),
-        re.compile(r"\b(?:gmail|my\s+(?:inbox|e?mails?|calendar|meetings?|drive|google\s+docs?)|(?:how\s+many|any|count\s+of)\s+(?:unread\s+|important\s+|new\s+|synced\s+)?(?:e?mails?|meetings?|events?|docs?|sheets?|forms?|drive\s+files?)|(?:check|show|list|read|summarize)\s+(?:my\s+)?(?:unread\s+|important\s+|latest\s+|recent\s+)?(?:e?mails?|inbox|calendar|meetings?|google\s+docs?|sheets?|forms?|drive)|unread\s+e?mails?|important\s+e?mails?|project[- ]related\s+e?mails?|e?mails?\s+and\s+documents?|between\s+e?mails?|mentioned\s+in\s+e?mails?|documents?\s+that\s+affect|upcoming\s+meetings?|schedule\s+(?:a\s+)?(?:meeting|event|call)|reschedule\s+(?:meeting|event)|(?:send|draft)\s+(?:an?\s+)?e?mail\s+to|(?:add|create|complete)\s+(?:a\s+)?google\s+task|traffic\s+to|commute\s+to)\b", re.IGNORECASE),
+        re.compile(r"\b(?:gmail|my\s+(?:inbox|e?mails?|calendar|schedule|agenda|meetings?|drive|google\s+docs?)|(?:today(?:'s)?|this\s+week(?:'s)?|tomorrow(?:'s)?)\s+(?:calendar|schedule|agenda|meetings?|events?)|(?:anything|what(?:'s|\s+is))\s+(?:on\s+(?:my\s+)?)?(?:calendar|schedule|agenda)|(?:do\s+i\s+have|are\s+there)\s+(?:any\s+)?(?:unread\s+|important\s+|new\s+|upcoming\s+)?(?:e?mails?|meetings?|events?|appointments?|calls?)|(?:how\s+many|any|count\s+of)\s+(?:unread\s+|important\s+|new\s+|synced\s+|upcoming\s+)?(?:e?mails?|meetings?|events?|docs?|sheets?|forms?|drive\s+files?)|(?:check|show|list|read|summarize|tell\s+me\s+about)\s+(?:my\s+)?(?:unread\s+|important\s+|latest\s+|recent\s+|today(?:'s)?\s+|upcoming\s+)?(?:e?mails?|inbox|calendar|schedule|agenda|meetings?|events?|google\s+docs?|sheets?|forms?|drive)|unread\s+e?mails?|important\s+e?mails?|project[- ]related\s+e?mails?|e?mails?\s+and\s+documents?|between\s+e?mails?|mentioned\s+in\s+e?mails?|documents?\s+that\s+affect|upcoming\s+(?:meetings?|events?)|meetings?\s+(?:today|tomorrow|this\s+week)|events?\s+(?:today|tomorrow|this\s+week)|schedule\s+(?:a\s+)?(?:meeting|event|call)|reschedule\s+(?:meeting|event)|(?:send|draft)\s+(?:an?\s+)?e?mail\s+to|(?:add|create|complete)\s+(?:a\s+)?google\s+task|traffic\s+to|commute\s+to)\b", re.IGNORECASE),
     )
 
     # Domain 6: Second Brain Memory patterns
@@ -433,9 +433,10 @@ class BrainIntentRouter:
         re.compile(r"\b(?:emails?\s+from|messages?\s+from|meeting\s+with|call\s+with|dossier\s+(?:on|for)|context\s+on)\s+[A-Za-z]{2,}\b", re.IGNORECASE),
     )
 
-    # Short ambiguous follow-up patterns that should inherit previous_domain
+    # Short ambiguous follow-up patterns (including back-reference pronouns like "used for it", "why did it fail")
     _FOLLOWUP_PATTERNS: tuple[re.Pattern[str], ...] = (
         re.compile(r"^(?:and\s+)?(?:what\s+about|what\s+are\s+the\s+(?:biggest\s+)?(?:risks?|gaps?|next\s+steps?|trade-?offs?)|which\s+(?:risk|issue|item|one)\s+should|explain\s+(?:that|this|point|more)|go\s+deeper|tell\s+me\s+more|summarize\s+(?:that|this|it)|turn\s+(?:that|this)\s+into|extract\s+action\s+items|identify\s+key\s+risks)\b", re.IGNORECASE),
+        re.compile(r"\b(?:(?:used|built|made|written)\s+for\s+(?:it|that|this)|(?:tech\s*stack|technology\s+stack|stack|architecture|files?|status|errors?|reason|framework|language|database|backend|frontend)\s+(?:of|for|in)\s+(?:it|that|this)|its\s+(?:tech\s*stack|stack|architecture|files?|status|errors?|code|framework|language|database|backend|frontend)|why\s+did\s+(?:it|that)\s+fail|how\s+does\s+(?:it|that)\s+work|what(?:'s|\s+is)\s+(?:in|wrong\s+with)\s+(?:it|that)|can\s+(?:you|u)\s+(?:fix|run|launch|open|explain|inspect)\s+(?:it|that))\b", re.IGNORECASE),
     )
 
     def __init__(self, identity_service=None) -> None:

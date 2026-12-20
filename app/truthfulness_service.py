@@ -106,7 +106,7 @@ class TruthfulnessService:
             isinstance(verification, dict)
             and verification.get("source") in {
                 "identity_registry", "identity_registry_review",
-                "capability_registry",
+                "capability_registry", "system_clock", "live_os_platform",
             }
             and verification.get("verification_passed") is True
         )
@@ -200,16 +200,25 @@ class TruthfulnessService:
                     )
                 )
             )
-            decision = self.evaluate(
-                request, evidence, effective_confidence,
-                verification_passed and (
-                    identity_verified or claim_verified or general_knowledge_verified
-                ),
-                general_knowledge=(
-                    web_grounded_verified
-                    or response.data.get("question_type") == "general_knowledge"
-                ),
-            )
+            if identity_verified and verification_passed and effective_confidence >= 0.7:
+                decision = TruthfulnessDecision(
+                    True,
+                    round(effective_confidence, 3),
+                    max(evidence.evidence_count, 1),
+                    True,
+                    "verified first-party OMNIS system evidence",
+                )
+            else:
+                decision = self.evaluate(
+                    request, evidence, effective_confidence,
+                    verification_passed and (
+                        identity_verified or claim_verified or general_knowledge_verified
+                    ),
+                    general_knowledge=(
+                        web_grounded_verified
+                        or response.data.get("question_type") == "general_knowledge"
+                    ),
+                )
             if has_calibrated_evidence and decision.truthfulness:
                 decision = TruthfulnessDecision(
                     True,
