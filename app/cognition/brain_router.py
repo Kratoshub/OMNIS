@@ -606,21 +606,12 @@ class BrainIntentRouter:
             )
 
         # Detect all candidate domains for Single-Domain vs Multi-Domain Bridge
-        # Guard against everyday consumer/brand/shopping queries (e.g. "best Vivo phone under 30000 on amazon")
-        # accidentally matching a user's project named "Amazon", "Portfolio", "Store", etc.!
-        _GENERIC_BRAND_NAMES = frozenset({
-            "amazon", "flipkart", "google", "apple", "netflix", "spotify", "youtube",
-            "uber", "airbnb", "tesla", "twitter", "instagram", "whatsapp", "slack",
-            "portfolio", "hospital", "store", "shop", "app", "website", "blog", "chat",
-            "gym", "fitness", "crm", "dashboard", "tracker", "notes", "music", "news",
-        })
-        is_shopping_or_web_lookup = bool(re.search(
-            r"\b(?:on\s+amazon|from\s+amazon|on\s+flipkart|under\s+\d+|budget|price\s+of|best\s+[a-z0-9\s]{2,30}\s+(?:under|for|in|to\s+buy)|"
-            r"buy\s+(?:a|an)?|smartphone|phone|laptop|earbuds|headphones|camera|watch|tv|give\s+me\s+links?)\b",
-            low,
-        ))
+        # Universal structural rule: a single-word project name (like "Amazon", "Portfolio", "Hospital", "Music")
+        # must NEVER hijack general world/shopping/travel/learning/recommendation questions unless the user
+        # also includes an explicit project/code/workspace cue (e.g. "my Amazon project", "Amazon repo", "architecture").
         has_explicit_project_cue = bool(re.search(
-            r"\b(?:project|repo|repository|codebase|code|files?|stack|architecture|backend|frontend|workflow|build|launch|app|site|my\s+amazon|amazon\s+project)\b",
+            r"\b(?:project|repo|repository|codebase|code|files?|stack|architecture|backend|frontend|"
+            r"workflow|launch|deploy|errors?|bugs?|tests?|database|api|routes?|deps?|dependencies)\b",
             low,
         ))
         mentions_named_project = False
@@ -630,7 +621,9 @@ class BrainIntentRouter:
                 continue
             if not re.search(rf"\b{re.escape(nm)}\b", low):
                 continue
-            if (nm in _GENERIC_BRAND_NAMES or is_shopping_or_web_lookup) and not has_explicit_project_cue:
+            is_single_common_word = (" " not in nm and "-" not in nm and "_" not in nm and nm.isalpha())
+            possessive_ref = bool(re.search(rf"\b(?:my|our|the)\s+{re.escape(nm)}\b", low))
+            if is_single_common_word and not has_explicit_project_cue and not possessive_ref:
                 continue
             mentions_named_project = True
             break

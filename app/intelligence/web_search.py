@@ -137,8 +137,17 @@ _VIDEO_LINK_TRIGGER_RE = re.compile(
 )
 
 
+_UNIVERSAL_RESOURCE_TRIGGER_RE = re.compile(
+    r"\b(?:best\s+\w+|top\s+\d*\s*\w+|recommend(?:ations?)?|suggest\s+(?:some|the\s+best|a|good)|"
+    r"compare\b|\bvs\.?\b|versus|under\s+(?:\$|₹|rs\.?\s*)?\d+|budget|price\s+of|cost\s+of|"
+    r"where\s+(?:can\s+i|to)\s+(?:buy|learn|find|get|watch|visit|download)|"
+    r"how\s+to\s+\w+|tutorial|course|courses|guide|guides|websites?|links?|resources?|reviews?|alternatives?\s+to)\b",
+    re.IGNORECASE,
+)
+
+
 def needs_live_web_search(message: str) -> bool:
-    """Return True when a General Intelligence query likely needs fresh real-time web/browser info."""
+    """Return True when a General Intelligence query likely needs fresh real-time web/browser info or resources."""
     text = (message or "").strip()
     if len(text) < 4 or len(text) > 500:
         return False
@@ -151,6 +160,8 @@ def needs_live_web_search(message: str) -> bool:
     if _SKIP_CODING_RE.search(text):
         return False
     if _TASK_RESOURCE_TRIGGER_RE.search(text):
+        return True
+    if _UNIVERSAL_RESOURCE_TRIGGER_RE.search(text):
         return True
     return bool(_LIVE_SEARCH_TRIGGER_RE.search(text))
 
@@ -467,7 +478,7 @@ def format_web_grounding_block(query: str, results: list[dict[str, Any]]) -> str
         f"[VERIFIED LIVE WEB & BROWSER RESEARCH RESULTS FOR: {query}]",
         "TRUST & CITATION RULES:",
         "1. Rely on these fresh live web results to answer accurately — NEVER claim you lack current information when facts appear below.",
-        "2. Cite the verified source names and URLs inline or in a short 'Sources' section so the user can verify every claim.",
+        "2. Always include clickable Markdown links (`[Title](URL)`) directly from the verified URLs below whenever giving recommendations, tutorials, videos, products, or resources.",
         "3. If a detail is NOT present in these live results, explicitly state that it could not be verified from the retrieved pages.",
         "",
     ]
