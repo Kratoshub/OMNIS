@@ -221,6 +221,14 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   const [internetOnline, setInternetOnline] = useState<boolean>(() =>
     typeof navigator !== "undefined" ? navigator.onLine !== false : true,
   );
+  const [onlineTokenBudget, setOnlineTokenBudget] = useState<{
+    tokens_used: number;
+    estimated_daily_budget: number;
+    tokens_remaining: number;
+    remaining_percent: number;
+    ponytail_tokens_saved: number;
+    reset_in_label: string;
+  } | null>(null);
   const [webAccessEnabled, setWebAccessEnabled] = useState<boolean>(true);
   const [webToggleBusy, setWebToggleBusy] = useState<boolean>(false);
 
@@ -457,6 +465,17 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           patch.omniroutePhase = omPhase;
           patch.omnirouteModelsCount = omModels.length;
           patch.omnirouteActiveModel = omActiveModel;
+          const tb = om.token_budget as Record<string, unknown> | undefined;
+          if (tb && typeof tb === "object") {
+            setOnlineTokenBudget({
+              tokens_used: Number(tb.tokens_used ?? 0),
+              estimated_daily_budget: Number(tb.estimated_daily_budget ?? 0),
+              tokens_remaining: Number(tb.tokens_remaining ?? 0),
+              remaining_percent: Number(tb.remaining_percent ?? 100),
+              ponytail_tokens_saved: Number(tb.ponytail_tokens_saved ?? 0),
+              reset_in_label: String(tb.reset_in_label ?? "Resets daily"),
+            });
+          }
           if (modeUnchanged && (omMode === "local" || omMode === "online" || omMode === "hybrid")) {
             patch.connectivityMode = omMode;
           }
@@ -677,6 +696,15 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                       ? "Local"
                       : "Offline"}
               </span>
+              {telemetry.connectivityMode === "online" && onlineTokenBudget && onlineTokenBudget.estimated_daily_budget > 0 && (
+                <span
+                  className="omnis-topbar-ping mono"
+                  style={{ color: onlineTokenBudget.remaining_percent <= 15 ? "#f59e0b" : "var(--cyan)" }}
+                  title={`Online Mode Token Allowance: ${onlineTokenBudget.tokens_remaining.toLocaleString()} / ${onlineTokenBudget.estimated_daily_budget.toLocaleString()} left (${onlineTokenBudget.reset_in_label})`}
+                >
+                  {onlineTokenBudget.remaining_percent}% left
+                </span>
+              )}
               {telemetry.latencyMs !== null && (
                 <span className="omnis-topbar-ping mono">{telemetry.latencyMs}ms</span>
               )}
@@ -893,6 +921,39 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                   >
                     ✦ Open Guided OmniRoute Setup →
                   </Link>
+                )}
+                {telemetry.connectivityMode === "online" && onlineTokenBudget && (
+                  <div
+                    style={{
+                      marginTop: 8,
+                      padding: "7px 9px",
+                      borderRadius: 8,
+                      border: "1px solid rgba(56, 232, 255, 0.2)",
+                      background: "rgba(7, 11, 18, 0.55)",
+                    }}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10.5, marginBottom: 4 }}>
+                      <span style={{ color: "rgba(225,235,248,0.8)" }}>Online Tokens Left</span>
+                      <strong className="mono" style={{ color: onlineTokenBudget.remaining_percent <= 15 ? "#f59e0b" : "var(--cyan)" }}>
+                        {onlineTokenBudget.estimated_daily_budget > 0
+                          ? `${Math.round(onlineTokenBudget.tokens_remaining / 1000)}K / ${Math.round(onlineTokenBudget.estimated_daily_budget / 1000)}K (${onlineTokenBudget.remaining_percent}%)`
+                          : "No provider yet"}
+                      </strong>
+                    </div>
+                    <div style={{ height: 4, borderRadius: 999, background: "rgba(255,255,255,0.08)", overflow: "hidden" }}>
+                      <div
+                        style={{
+                          width: `${Math.max(0, Math.min(100, onlineTokenBudget.remaining_percent))}%`,
+                          height: "100%",
+                          background: "linear-gradient(90deg, #38e8ff, #d8b863)",
+                        }}
+                      />
+                    </div>
+                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 9.5, color: "rgba(205,218,236,0.62)", marginTop: 3 }}>
+                      <span>Used: {onlineTokenBudget.tokens_used.toLocaleString()}</span>
+                      <span>{onlineTokenBudget.reset_in_label}</span>
+                    </div>
+                  </div>
                 )}
               </div>
 

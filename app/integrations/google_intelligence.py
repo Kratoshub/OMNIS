@@ -444,16 +444,120 @@ def analyze_calendar_intelligence(
     return out
 
 
+_ACTIONABLE_MAIL_RE = re.compile(
+    r"\b(?:assignment|homework|submission|submit|deadline|due\s+(?:by|on|date)|"
+    r"meeting|interview|call\s+scheduled|zoom|google\s+meet|calendar\s+invite|"
+    r"to[- ]?do|action\s+required|please\s+(?:review|approve|complete|send|fill|sign|confirm|update|reply)|"
+    r"deliverable|project\s+review|exam|quiz|presentation|demo|follow[- ]?up|invoice\s+due|rsvp)\b",
+    re.IGNORECASE,
+)
+
+
+def build_default_completion_tips(title: str, *, kind: str = "task", due: str | None = None) -> list[str]:
+    """Generate crisp, practical completion steps for any task, assignment, or meeting."""
+    low = (title or "").lower()
+    due_tip = f"Block a focused 30–45 minute slot ahead of {due} to avoid last-minute rush." if due else "Reserve a dedicated 30-minute focus block on your calendar today."
+    if any(w in low for w in ("assignment", "homework", "exam", "quiz", "report", "paper", "lab")):
+        return [
+            "Break the assignment into 3 milestones: requirements check, core draft/solution, and final verification.",
+            due_tip,
+            "Open Chat with OMNIS to outline, debug, or review your draft before submitting.",
+        ]
+    if kind == "meeting" or any(w in low for w in ("meeting", "call", "interview", "sync", "demo", "presentation", "review")):
+        return [
+            "List 3 key talking points or questions you want resolved during the session.",
+            "Review any linked Project Brain files or Google Docs 15 minutes beforehand.",
+            due_tip,
+        ]
+    if any(w in low for w in ("invoice", "payment", "form", "sign", "approve", "rsvp")):
+        return [
+            "Verify the sender, amount/details, and exact deadline before taking action.",
+            due_tip,
+            "Keep a quick confirmation note or receipt archived in Second Brain once completed.",
+        ]
+    return [
+        f"Clarify the exact 'done' outcome for \"{title[:60]}\" and list the first concrete step.",
+        due_tip,
+        "Use 'Work in Chat →' to let OMNIS help draft, research, or execute the next step.",
+    ]
+
+
+def build_mail_todo_proposals(
+    email_intel: list[dict[str, Any]],
+    *,
+    decided_email_ids: set[str] | None = None,
+    existing_task_titles: set[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Inspect synced emails and propose To-Do items ONLY for actionable mails (assignments, deadlines, meetings, to-dos).
+
+    Normal/FYI/newsletter emails are ignored completely. Every proposal waits for explicit user approval.
+    """
+    decided = decided_email_ids or set()
+    existing = {t.strip().lower()[:60] for t in (existing_task_titles or set())}
+    proposals: list[dict[str, Any]] = []
+
+    for em in email_intel:
+        eid = str(em.get("id") or "")
+        if not eid or eid in decided:
+            continue
+        subj = str(em.get("subject") or "").strip()
+        summary = str(em.get("summary") or "").strip()
+        hay = f"{subj} {summary}"
+        intent = str(em.get("intent") or "")
+        is_auto = bool(em.get("is_automated"))
+
+        has_actionable_signal = bool(_ACTIONABLE_MAIL_RE.search(hay)) or intent in {
+            "Approval Required", "Deadline", "Meeting Request",
+        }
+        if not has_actionable_signal:
+            continue
+        if is_auto and not re.search(r"\b(?:assignment|deadline|due|meeting|interview|exam|submit|action\s+required|invoice\s+due)\b", hay, re.IGNORECASE):
+            continue
+        if subj.lower()[:60] in existing:
+            continue
+
+        if re.search(r"\b(?:assignment|homework|exam|quiz|submit|submission)\b", hay, re.IGNORECASE):
+            reason = "Assignment / Submission detected in email"
+            kind = "assignment"
+        elif re.search(r"\b(?:meeting|interview|call|zoom|google\s+meet|rsvp)\b", hay, re.IGNORECASE) or intent == "Meeting Request":
+            reason = "Meeting / Schedule date detected in email"
+            kind = "meeting"
+        elif em.get("deadline") or intent == "Deadline":
+            reason = f"Deadline detected ({em.get('deadline') or 'upcoming'})"
+            kind = "deadline"
+        else:
+            reason = f"Actionable To-Do detected ({intent or 'Follow-up'})"
+            kind = "task"
+
+        proposals.append({
+            "id": f"mail-todo-{eid}",
+            "email_id": eid,
+            "title": subj[:140] or "Follow up on email",
+            "sender": str(em.get("sender_name") or "Sender"),
+            "summary": summary[:220],
+            "reason": reason,
+            "kind": kind,
+            "due": em.get("deadline"),
+            "priority": str(em.get("priority") or "normal"),
+            "received_at": em.get("received_at"),
+            "suggestions": build_default_completion_tips(subj, kind=kind, due=em.get("deadline")),
+        })
+
+    return proposals[:12]
+
+
 def build_unified_tasks(
     *,
     google_tasks: list[dict[str, Any]],
     email_intel: list[dict[str, Any]],
     calendar_intel: list[dict[str, Any]],
     omnis_tasks: list[dict[str, Any]],
+    task_suggestions: dict[str, list[str]] | None = None,
 ) -> list[dict[str, Any]]:
-    """Unify real actionable tasks only (excludes noisy automated notifications)."""
+    """Unify approved Google Tasks, high-importance meeting prep & OMNIS tasks (emails require explicit approval first)."""
     unified: list[dict[str, Any]] = []
     seen_titles: set[str] = set()
+    sugg_map = task_suggestions or {}
 
     def _add(item: dict[str, Any]) -> None:
         key = item["title"].strip().lower()[:60]
@@ -463,65 +567,59 @@ def build_unified_tasks(
         unified.append(item)
 
     for gt in google_tasks:
+        raw_id = str(gt["id"])
+        title = str(gt.get("title") or "Untitled Task")
+        due = gt.get("scheduled_at")
+        tips = sugg_map.get(raw_id) or build_default_completion_tips(title, due=str(due) if due else None)
         _add({
-            "id": f"gtask-{gt['id']}",
-            "raw_id": str(gt["id"]),
+            "id": f"gtask-{raw_id}",
+            "raw_id": raw_id,
             "source": "google_tasks",
             "source_label": "Google Tasks",
-            "title": str(gt.get("title") or "Untitled Task"),
-            "detail": str(gt.get("subtitle") or gt.get("summary") or ""),
+            "title": title,
+            "detail": str(gt.get("summary") or gt.get("subtitle") or ""),
             "status": str(gt.get("status") or "open"),
             "priority": "normal",
-            "due": gt.get("scheduled_at"),
+            "due": due,
             "project_name": None,
+            "suggestions": tips,
         })
-
-    for em in email_intel:
-        if em.get("is_automated") and em["intent"] not in {"Support & Account"}:
-            continue
-        if em["intent"] in {"Approval Required", "Deadline", "Reply Needed"}:
-            _add({
-                "id": f"gmail-act-{em['id']}",
-                "raw_id": em["id"],
-                "source": "gmail_action",
-                "source_label": "Email Action",
-                "title": em["subject"],
-                "detail": f"From {em['sender_name']} · {em['required_action']}",
-                "status": "open",
-                "priority": em["priority"],
-                "due": em["deadline"],
-                "project_name": em["referenced_project"]["name"] if em["referenced_project"] else None,
-            })
 
     for ev in calendar_intel:
         if ev["importance"] == "high" or ev["has_conflict"]:
+            title = f"Prepare for {ev['title']}"
             _add({
                 "id": f"cal-prep-{ev['id']}",
                 "raw_id": ev["id"],
                 "source": "meeting_prep",
                 "source_label": "Meeting Prep",
-                "title": f"Prepare for {ev['title']}",
+                "title": title,
                 "detail": ev["preparation_requirements"][0],
                 "status": "open",
                 "priority": "high" if ev["has_conflict"] else "normal",
                 "due": ev["scheduled_at"],
                 "project_name": ev["referenced_project"]["name"] if ev["referenced_project"] else None,
+                "suggestions": build_default_completion_tips(title, kind="meeting", due=str(ev.get("scheduled_at") or "")),
             })
 
     for ot in omnis_tasks:
         if str(ot.get("status") or "").lower() == "completed":
             continue
+        raw_id = str(ot.get("id") or "")
+        title = str(ot.get("title") or ot.get("description") or "OMNIS Task")
+        due = ot.get("due_date")
         _add({
-            "id": f"omnis-{ot.get('id')}",
-            "raw_id": str(ot.get("id") or ""),
+            "id": f"omnis-{raw_id}",
+            "raw_id": raw_id,
             "source": "omnis_task",
             "source_label": "OMNIS Task",
-            "title": str(ot.get("title") or ot.get("description") or "OMNIS Task"),
+            "title": title,
             "detail": str(ot.get("status") or "pending"),
             "status": str(ot.get("status") or "open"),
             "priority": str(ot.get("priority") or "normal"),
-            "due": ot.get("due_date"),
+            "due": due,
             "project_name": ot.get("project_name"),
+            "suggestions": sugg_map.get(raw_id) or build_default_completion_tips(title, due=str(due) if due else None),
         })
 
     order = {"critical": 0, "high": 1, "normal": 2, "low": 3}

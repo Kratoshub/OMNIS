@@ -1497,7 +1497,11 @@ class RequestPipeline:
             and is_google_mutation_or_route
             and google_suite.can_handle_message(request.message)
         ):
-            g_res = google_suite.execute_natural_command(request.user_id, request.message)
+            g_res = google_suite.execute_natural_command(
+                request.user_id,
+                request.message,
+                inference_manager=getattr(self, "intelligence", None) or getattr(self, "_intelligence", None),
+            )
             brain_router.cache_registry.record(
                 request.user_id, BrainDomain.GOOGLE_WORKSPACE, source="google_cache", verified=True,
             )

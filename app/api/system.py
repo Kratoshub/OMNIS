@@ -524,7 +524,11 @@ def run_google_natural_command(request: Request, payload: dict) -> dict:
     message = str(payload.get("message", "")).strip()
     if not message:
         raise ValueError("message must not be empty")
-    return request.app.state.google_suite.execute_natural_command(user_id, message)
+    return request.app.state.google_suite.execute_natural_command(
+        user_id,
+        message,
+        inference_manager=getattr(request.app.state, "intelligence", None),
+    )
 
 
 # --- Live Calendar CRUD ---
@@ -717,6 +721,63 @@ def delete_live_google_task(
     request: Request, task_id: str, user_id: str = "desktop-user",
 ) -> dict:
     return request.app.state.google_suite.delete_google_task(user_id, task_id)
+
+
+# --- Approval-Gated Mail -> To-Do Proposals, Unified Delete & AI Completion Coaching ---
+@router.post("/google/todo/approve-proposal")
+@_handle_google_errors
+def approve_mail_todo_proposal(request: Request, payload: dict) -> dict:
+    user_id = str(payload.get("user_id", "desktop-user"))
+    return request.app.state.google_suite.approve_mail_todo_proposal(
+        user_id,
+        email_id=str(payload.get("email_id") or ""),
+        title=str(payload.get("title") or ""),
+        notes=str(payload.get("notes") or ""),
+        due_iso=payload.get("due_iso") or payload.get("due"),
+        kind=str(payload.get("kind") or "task"),
+        inference_manager=getattr(request.app.state, "intelligence", None),
+    )
+
+
+@router.post("/google/todo/dismiss-proposal")
+@_handle_google_errors
+def dismiss_mail_todo_proposal(request: Request, payload: dict) -> dict:
+    user_id = str(payload.get("user_id", "desktop-user"))
+    return request.app.state.google_suite.dismiss_mail_todo_proposal(
+        user_id,
+        email_id=str(payload.get("email_id") or ""),
+    )
+
+
+@router.delete("/google/todo/{task_id}")
+@_handle_google_errors
+def delete_unified_todo_task(
+    request: Request,
+    task_id: str,
+    user_id: str = "desktop-user",
+    source: str = "google_tasks",
+) -> dict:
+    return request.app.state.google_suite.delete_todo_task(
+        user_id,
+        task_id=task_id,
+        source=source,
+    )
+
+
+@router.post("/google/todo/suggest")
+@_handle_google_errors
+def suggest_todo_completion(request: Request, payload: dict) -> dict:
+    user_id = str(payload.get("user_id", "desktop-user"))
+    tips = request.app.state.google_suite.generate_task_completion_suggestions(
+        user_id,
+        title=str(payload.get("title") or ""),
+        context=str(payload.get("context") or ""),
+        due=payload.get("due"),
+        kind=str(payload.get("kind") or "task"),
+        task_id=payload.get("task_id"),
+        inference_manager=getattr(request.app.state, "intelligence", None),
+    )
+    return {"suggestions": tips, "task_id": payload.get("task_id")}
 
 
 # --- Approval Gate & Automations ---

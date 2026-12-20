@@ -1,4 +1,5 @@
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { api } from "../api/client";
 import { glassCardVariants, spatialEase } from "../motion";
@@ -436,6 +437,13 @@ export function GoogleWorkspacePage() {
   }, [dash, rawTasks]);
 
   const memoryCandidates = (Array.isArray(dash?.memory_candidates) ? dash.memory_candidates : []) as Record<string, unknown>[];
+  const mailTodoProposals = (Array.isArray(dash?.mail_todo_proposals) ? dash.mail_todo_proposals : []) as Record<string, unknown>[];
+  const navigate = useNavigate();
+  const [expandedTaskIds, setExpandedTaskIds] = useState<Record<string, boolean>>({});
+  const [busyProposalId, setBusyProposalId] = useState<string | null>(null);
+  const [deletingTaskId, setDeletingTaskId] = useState<string | null>(null);
+  const [loadingTipsTaskId, setLoadingTipsTaskId] = useState<string | null>(null);
+  const [liveTipsMap, setLiveTipsMap] = useState<Record<string, string[]>>({});
   const health = (dash?.workspace_health ?? {}) as Record<string, unknown>;
   const execLines = (Array.isArray(dash?.executive_briefing_lines) ? dash.executive_briefing_lines : []) as { tone: string; text: string }[];
   const pendingActions = (Array.isArray(dash?.pending_actions) ? dash.pending_actions : []) as Record<string, unknown>[];
@@ -843,6 +851,109 @@ export function GoogleWorkspacePage() {
     } catch (err) {
       setErrorText(cleanUiError(err, "Could not update Google Task."));
     }
+  };
+
+  const handleApproveMailProposal = async (proposal: Record<string, unknown>) => {
+    const emailId = String(proposal.email_id ?? "");
+    if (!emailId || !api.approveMailTodoProposal) return;
+    setBusyProposalId(emailId);
+    setErrorText("");
+    try {
+      const res = await api.approveMailTodoProposal({
+        email_id: emailId,
+        title: String(proposal.title ?? "Email Follow-Up"),
+        notes: `${String(proposal.sender ?? "")}: ${String(proposal.summary ?? "")}`.trim(),
+        due_iso: proposal.due ? String(proposal.due) : null,
+        kind: String(proposal.kind ?? "task"),
+      });
+      if (res?.dashboard && typeof res.dashboard === "object") {
+        cachedWorkspaceDash = res.dashboard as Record<string, unknown>;
+        setDash(res.dashboard as Record<string, unknown>);
+      } else {
+        await loadDashboard(true);
+      }
+      setNotice(`Approved & added to To-Do list: "${String(proposal.title ?? "")}"`);
+    } catch (err) {
+      setErrorText(cleanUiError(err, "Could not approve email To-Do proposal."));
+    } finally {
+      setBusyProposalId(null);
+    }
+  };
+
+  const handleDismissMailProposal = async (emailId: string) => {
+    if (!emailId || !api.dismissMailTodoProposal) return;
+    setBusyProposalId(emailId);
+    setErrorText("");
+    try {
+      const res = await api.dismissMailTodoProposal(emailId);
+      if (res?.dashboard && typeof res.dashboard === "object") {
+        cachedWorkspaceDash = res.dashboard as Record<string, unknown>;
+        setDash(res.dashboard as Record<string, unknown>);
+      } else {
+        await loadDashboard(true);
+      }
+      setNotice("Dismissed email To-Do suggestion (OMNIS won't ask again for this email).");
+    } catch (err) {
+      setErrorText(cleanUiError(err, "Could not dismiss email proposal."));
+    } finally {
+      setBusyProposalId(null);
+    }
+  };
+
+  const handleDeleteTodoTask = async (task: Record<string, unknown>) => {
+    const taskId = String(task.raw_id ?? task.id ?? "");
+    if (!taskId || !api.deleteGoogleTodoTask) return;
+    setDeletingTaskId(String(task.id));
+    setErrorText("");
+    try {
+      const res = await api.deleteGoogleTodoTask(taskId, String(task.source ?? "google_tasks"));
+      if (res?.dashboard && typeof res.dashboard === "object") {
+        cachedWorkspaceDash = res.dashboard as Record<string, unknown>;
+        setDash(res.dashboard as Record<string, unknown>);
+      } else {
+        await loadDashboard(true);
+      }
+      setNotice(`Deleted task "${String(task.title ?? "")}".`);
+    } catch (err) {
+      setErrorText(cleanUiError(err, "Could not delete task."));
+    } finally {
+      setDeletingTaskId(null);
+    }
+  };
+
+  const handleRefreshTaskTips = async (task: Record<string, unknown>) => {
+    const id = String(task.id ?? "");
+    if (!id || !api.suggestTodoCompletion) return;
+    setLoadingTipsTaskId(id);
+    setExpandedTaskIds((prev) => ({ ...prev, [id]: true }));
+    try {
+      const res = await api.suggestTodoCompletion({
+        task_id: String(task.raw_id ?? id),
+        title: String(task.title ?? ""),
+        context: String(task.detail ?? ""),
+        due: task.due ? String(task.due) : null,
+        kind: String(task.source ?? "task") === "calendar_prep" ? "meeting" : "task",
+      });
+      if (Array.isArray(res?.suggestions)) {
+        setLiveTipsMap((prev) => ({ ...prev, [id]: (res.suggestions as unknown[]).map(String) }));
+      }
+    } catch (err) {
+      setErrorText(cleanUiError(err, "Could not refresh AI completion tips."));
+    } finally {
+      setLoadingTipsTaskId(null);
+    }
+  };
+
+  const handleWorkTaskInChat = (task: Record<string, unknown>) => {
+    const title = String(task.title ?? "this task");
+    const detail = String(task.detail ?? "");
+    const prompt = `Help me complete this task step by step: "${title}"${detail ? ` (${detail})` : ""}`;
+    try {
+      window.sessionStorage.setItem("omnis_prefill_prompt", prompt);
+    } catch {
+      // ignore storage errors
+    }
+    navigate("/workspace");
   };
 
   const displayOwner = formatName(ownerName || "Siva");
@@ -1739,41 +1850,199 @@ export function GoogleWorkspacePage() {
                       )}
                     </div>
 
+                    {/* Mail -> To-Do Approval Proposals (Strictly Approval-Gated) */}
+                    {mailTodoProposals.length > 0 && (
+                      <div
+                        className="omnis-gws-subblock"
+                        style={{
+                          marginTop: 14,
+                          padding: "10px 12px",
+                          borderRadius: 12,
+                          border: "1px solid rgba(216, 184, 99, 0.34)",
+                          background: "linear-gradient(135deg, rgba(216,184,99,0.08), rgba(14,17,24,0.72))",
+                        }}
+                      >
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 8 }}>
+                          <div className="omnis-gws-sublabel" style={{ color: "var(--gold-bright)", marginBottom: 0 }}>
+                            ✦ Mail → To-Do Proposals ({mailTodoProposals.length} awaiting approval)
+                          </div>
+                          <span style={{ fontSize: 10.5, color: "rgba(230,236,248,0.62)" }}>
+                            Only created if you approve
+                          </span>
+                        </div>
+                        <div className="omnis-list" style={{ gap: 8 }}>
+                          {mailTodoProposals.slice(0, 5).map((p) => {
+                            const emailId = String(p.email_id ?? "");
+                            const busy = busyProposalId === emailId;
+                            return (
+                              <div
+                                key={String(p.id)}
+                                style={{
+                                  padding: "9px 10px",
+                                  borderRadius: 10,
+                                  border: "1px solid rgba(255,255,255,0.08)",
+                                  background: "rgba(9, 12, 18, 0.65)",
+                                  display: "flex",
+                                  flexDirection: "column",
+                                  gap: 6,
+                                }}
+                              >
+                                <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
+                                  <div style={{ minWidth: 0 }}>
+                                    <div style={{ fontSize: 12.5, fontWeight: 560, color: "#f4f6fa", lineHeight: 1.3 }}>
+                                      {String(p.title ?? "Email Action Item")}
+                                    </div>
+                                    <div style={{ fontSize: 11, color: "rgba(220,230,245,0.66)", marginTop: 2 }}>
+                                      {String(p.sender ?? "Sender")} · <span style={{ color: "var(--gold-bright)" }}>{String(p.reason ?? "Actionable mail")}</span>
+                                      {p.due ? ` · Due ${String(p.due)}` : ""}
+                                    </div>
+                                  </div>
+                                </div>
+                                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                                  <button
+                                    type="button"
+                                    className="btn-primary btn-xs"
+                                    disabled={busy}
+                                    onClick={() => void handleApproveMailProposal(p)}
+                                  >
+                                    {busy ? "Adding…" : "✓ Approve & Create To-Do"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn-ghost btn-xs"
+                                    disabled={busy}
+                                    onClick={() => void handleDismissMailProposal(emailId)}
+                                  >
+                                    ✕ Dismiss
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
                     {/* Tasks Subsection */}
                     <div className="omnis-gws-subblock" style={{ marginTop: 14 }}>
                       <div className="omnis-gws-sublabel">Open Tasks ({filteredTasks.filter((t) => t.status !== "completed").length})</div>
                       {filteredTasks.length === 0 ? (
                         <div className="omnis-muted" style={{ fontSize: 12.5 }}>All clear — no open tasks.</div>
                       ) : (
-                        <div className="omnis-list" style={{ gap: 6 }}>
-                          {filteredTasks.slice(0, 8).map((t) => {
+                        <div className="omnis-list" style={{ gap: 8 }}>
+                          {filteredTasks.slice(0, 12).map((t) => {
+                            const tid = String(t.id ?? "");
                             const done = String(t.status) === "completed";
                             const isGTask = String(t.source) === "google_tasks" && Boolean(t.raw_id);
+                            const canDelete = isGTask || String(t.source) === "omnis_task";
+                            const tips = liveTipsMap[tid] ?? (Array.isArray(t.suggestions) ? t.suggestions.map(String) : []);
+                            const expanded = Boolean(expandedTaskIds[tid]);
+                            const isDeleting = deletingTaskId === tid;
+                            const isLoadingTips = loadingTipsTaskId === tid;
                             return (
-                              <div key={String(t.id)} className="omnis-file-row">
-                                {isGTask ? (
-                                  <input
-                                    type="checkbox"
-                                    checked={done}
-                                    onChange={() => void handleToggleGoogleTask(String(t.raw_id), done)}
-                                  />
-                                ) : (
-                                  <span className="omnis-dot is-gold" />
-                                )}
-                                <div className="omnis-file-info">
-                                  <div
-                                    className="omnis-file-title"
-                                    style={{
-                                      textDecoration: done ? "line-through" : "none",
-                                      opacity: done ? 0.6 : 1,
-                                    }}
-                                  >
-                                    {String(t.title ?? "Task")}
+                              <div
+                                key={tid}
+                                style={{
+                                  padding: "8px 10px",
+                                  borderRadius: 10,
+                                  border: "1px solid rgba(255,255,255,0.07)",
+                                  background: "rgba(12, 15, 22, 0.52)",
+                                }}
+                              >
+                                <div className="omnis-file-row" style={{ padding: 0, border: "none", background: "transparent" }}>
+                                  {isGTask ? (
+                                    <input
+                                      type="checkbox"
+                                      checked={done}
+                                      onChange={() => void handleToggleGoogleTask(String(t.raw_id), done)}
+                                    />
+                                  ) : (
+                                    <span className="omnis-dot is-gold" />
+                                  )}
+                                  <div className="omnis-file-info">
+                                    <div
+                                      className="omnis-file-title"
+                                      style={{
+                                        textDecoration: done ? "line-through" : "none",
+                                        opacity: done ? 0.6 : 1,
+                                      }}
+                                    >
+                                      {String(t.title ?? "Task")}
+                                    </div>
+                                    <div className="omnis-file-meta">
+                                      {String(t.source_label ?? "Task")}{t.due ? ` · Due ${formatShortDate(t.due)}` : ""}
+                                    </div>
                                   </div>
-                                  <div className="omnis-file-meta">
-                                    {String(t.source_label ?? "Task")}{t.due ? ` · Due ${formatShortDate(t.due)}` : ""}
+                                  <div style={{ display: "flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
+                                    <button
+                                      type="button"
+                                      className="btn-ghost btn-xs"
+                                      title="How to complete this task"
+                                      onClick={() => setExpandedTaskIds((prev) => ({ ...prev, [tid]: !prev[tid] }))}
+                                    >
+                                      {expanded ? "Hide Tips" : "✦ How to Complete"}
+                                    </button>
+                                    {canDelete && (
+                                      <button
+                                        type="button"
+                                        className="btn-ghost btn-xs"
+                                        style={{ color: "#f87171" }}
+                                        title="Delete task"
+                                        disabled={isDeleting}
+                                        onClick={() => void handleDeleteTodoTask(t)}
+                                      >
+                                        {isDeleting ? "…" : "🗑"}
+                                      </button>
+                                    )}
                                   </div>
                                 </div>
+                                {expanded && (
+                                  <div
+                                    style={{
+                                      marginTop: 8,
+                                      paddingTop: 8,
+                                      borderTop: "1px solid rgba(56,232,255,0.14)",
+                                      fontSize: 11.5,
+                                      color: "rgba(228,236,248,0.84)",
+                                      display: "flex",
+                                      flexDirection: "column",
+                                      gap: 5,
+                                    }}
+                                  >
+                                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                                      <span style={{ fontSize: 10.5, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--cyan)" }}>
+                                        OMNIS Completion Plan
+                                      </span>
+                                      <div style={{ display: "flex", gap: 6 }}>
+                                        <button
+                                          type="button"
+                                          className="btn-ghost btn-xs"
+                                          disabled={isLoadingTips}
+                                          onClick={() => void handleRefreshTaskTips(t)}
+                                        >
+                                          {isLoadingTips ? "Thinking…" : "↻ AI Suggestions"}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className="btn-ghost btn-xs"
+                                          style={{ color: "var(--gold-bright)" }}
+                                          onClick={() => handleWorkTaskInChat(t)}
+                                        >
+                                          Work in Chat →
+                                        </button>
+                                      </div>
+                                    </div>
+                                    {tips.length > 0 ? (
+                                      <ol style={{ margin: 0, paddingLeft: 16, display: "flex", flexDirection: "column", gap: 3 }}>
+                                        {tips.map((tip, idx) => (
+                                          <li key={idx} style={{ lineHeight: 1.4 }}>{tip}</li>
+                                        ))}
+                                      </ol>
+                                    ) : (
+                                      <div className="omnis-muted">Click "↻ AI Suggestions" to generate tailored steps.</div>
+                                    )}
+                                  </div>
+                                )}
                               </div>
                             );
                           })}

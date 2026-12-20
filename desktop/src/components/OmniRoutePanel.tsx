@@ -56,6 +56,19 @@ interface OmniRouteState {
   quota_exhausted: boolean;
   quota_reset_at: string | null;
   quota_reset_in_seconds?: number | null;
+  token_budget?: {
+    tokens_used: number;
+    tokens_in: number;
+    tokens_out: number;
+    estimated_daily_budget: number;
+    tokens_remaining: number;
+    remaining_percent: number;
+    ponytail_tokens_saved: number;
+    providers_count: number;
+    quota_exhausted: boolean;
+    reset_in_label: string;
+    note?: string;
+  };
   usage_limits?: {
     configured_providers_count: number | null;
     configured_providers: Array<{ name: string; provider: string; status: string; cooldown_until?: string | null }>;
@@ -1063,6 +1076,74 @@ export function OmniRoutePanel() {
                     </span>
                   )}
                 </div>
+
+                {state.token_budget && (
+                  <div
+                    data-testid="omniroute-token-budget"
+                    style={{
+                      marginTop: 4,
+                      padding: "8px 10px",
+                      borderRadius: 8,
+                      border: "1px solid rgba(56, 232, 255, 0.18)",
+                      background: "rgba(9, 13, 22, 0.62)",
+                      display: "grid",
+                      gap: 5,
+                    }}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                      <span style={{ fontSize: 10.5, fontWeight: 600, color: "#e8f2ff" }}>
+                        Online Mode Token Allowance Left
+                      </span>
+                      <span
+                        className="mono"
+                        style={{
+                          fontSize: 11,
+                          fontWeight: 600,
+                          color:
+                            state.token_budget.remaining_percent <= 15
+                              ? "#f59e0b"
+                              : state.token_budget.remaining_percent <= 40
+                                ? "var(--gold-bright)"
+                                : "var(--cyan)",
+                        }}
+                      >
+                        {state.token_budget.estimated_daily_budget > 0
+                          ? `${state.token_budget.tokens_remaining.toLocaleString()} / ${state.token_budget.estimated_daily_budget.toLocaleString()} left (${state.token_budget.remaining_percent}%)`
+                          : "Connect a provider to unlock free daily allowance"}
+                      </span>
+                    </div>
+                    <div
+                      style={{
+                        height: 6,
+                        borderRadius: 999,
+                        background: "rgba(255,255,255,0.08)",
+                        overflow: "hidden",
+                      }}
+                    >
+                      <div
+                        style={{
+                          width: `${Math.max(0, Math.min(100, state.token_budget.remaining_percent))}%`,
+                          height: "100%",
+                          borderRadius: 999,
+                          background:
+                            state.token_budget.remaining_percent <= 15
+                              ? "linear-gradient(90deg, #f59e0b, #ef4444)"
+                              : "linear-gradient(90deg, #38e8ff, #d8b863)",
+                          transition: "width 360ms ease",
+                        }}
+                      />
+                    </div>
+                    <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap", fontSize: 10.5, color: "rgba(220,232,248,0.68)" }}>
+                      <span>
+                        Used today: <strong className="mono">{state.token_budget.tokens_used.toLocaleString()}</strong>
+                        {state.token_budget.ponytail_tokens_saved > 0
+                          ? ` · Ponytail saved: ${state.token_budget.ponytail_tokens_saved.toLocaleString()}`
+                          : ""}
+                      </span>
+                      <span className="mono">{state.token_budget.reset_in_label}</span>
+                    </div>
+                  </div>
+                )}
 
                 {state.quota_exhausted && state.quota_reset_at && (
                   <p className="mono" style={{ margin: 0, fontSize: 11, color: "var(--gold-bright)" }}>

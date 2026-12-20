@@ -35,11 +35,14 @@ from typing import Any
 
 import httpx
 
+from pathlib import Path
 from app.integrations.google_intelligence import (
     analyze_calendar_intelligence,
     analyze_document_intelligence,
     analyze_email_intelligence,
+    build_default_completion_tips,
     build_executive_briefing_lines,
+    build_mail_todo_proposals,
     build_memory_candidates,
     build_unified_tasks,
     compute_workspace_health,
@@ -983,6 +986,7 @@ class GoogleWorkspaceIntelligenceService:
                 "document_intelligence": [],
                 "calendar_intelligence": [],
                 "unified_tasks": [],
+                "mail_todo_proposals": [],
                 "memory_candidates": [],
                 "workspace_health": health,
                 "executive_briefing_lines": [],
@@ -1063,11 +1067,22 @@ class GoogleWorkspaceIntelligenceService:
             conflicts=conflicts,
             projects=projects_list,
         )
+        todo_state = self._load_user_todo_state(user_id)
+        decided_emails = set(todo_state.get("decided_emails") or [])
+        saved_suggestions = dict(todo_state.get("task_suggestions") or {})
+
         unified_tasks = build_unified_tasks(
             google_tasks=tasks_items,
             email_intel=email_intel,
             calendar_intel=calendar_intel,
             omnis_tasks=omnis_tasks_list,
+            task_suggestions=saved_suggestions,
+        )
+        existing_task_titles = {str(t.get("title") or "") for t in unified_tasks}
+        mail_todo_proposals = build_mail_todo_proposals(
+            email_intel,
+            decided_email_ids=decided_emails,
+            existing_task_titles=existing_task_titles,
         )
         dismissed = self._dismissed_memory_candidates.get(user_id, set())
         memory_candidates = build_memory_candidates(
@@ -1114,6 +1129,7 @@ class GoogleWorkspaceIntelligenceService:
             "document_intelligence": doc_intel,
             "calendar_intelligence": calendar_intel,
             "unified_tasks": unified_tasks,
+            "mail_todo_proposals": mail_todo_proposals,
             "memory_candidates": memory_candidates,
             "workspace_health": workspace_health,
             "executive_briefing_lines": exec_lines,
@@ -2273,6 +2289,235 @@ class GoogleWorkspaceIntelligenceService:
         return {"deleted": task_id}
 
     # -------------------------------------------------------------------------
+    # APPROVAL-GATED MAIL -> TO-DO PROPOSALS, DELETE & AI COMPLETION TIPS
+    # -------------------------------------------------------------------------
+    @staticmethod
+    def _todo_state_path() -> Path:
+        base = Path(os.environ.get("OMNIS_DATA_DIR", "data"))
+        base.mkdir(parents=True, exist_ok=True)
+        return base / "google_todo_decisions.json"
+
+    def _load_all_todo_state(self) -> dict[str, Any]:
+        path = self._todo_state_path()
+        if not path.exists():
+            return {}
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            return raw if isinstance(raw, dict) else {}
+        except Exception:  # noqa: BLE001
+            return {}
+
+    def _load_user_todo_state(self, user_id: str) -> dict[str, Any]:
+        data = self._load_all_todo_state()
+        entry = data.get(user_id)
+        if not isinstance(entry, dict):
+            return {"decided_emails": [], "task_suggestions": {}}
+        return {
+            "decided_emails": list(entry.get("decided_emails") or []),
+            "task_suggestions": dict(entry.get("task_suggestions") or {}),
+        }
+
+    def _save_user_todo_state(self, user_id: str, state: dict[str, Any]) -> None:
+        all_data = self._load_all_todo_state()
+        all_data[user_id] = {
+            "decided_emails": list(dict.fromkeys(state.get("decided_emails") or []))[-400:],
+            "task_suggestions": dict(state.get("task_suggestions") or {}),
+        }
+        try:
+            self._todo_state_path().write_text(
+                json.dumps(all_data, indent=2, ensure_ascii=False),
+                encoding="utf-8",
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Failed to persist google_todo_decisions.json: %s", exc)
+
+    def generate_task_completion_suggestions(
+        self,
+        user_id: str,
+        *,
+        title: str,
+        context: str = "",
+        due: str | None = None,
+        kind: str = "task",
+        task_id: str | None = None,
+        inference_manager: Any = None,
+    ) -> list[str]:
+        """Generate 3 concise, practical AI suggestions for how the user can complete a task or meeting."""
+        fallback = build_default_completion_tips(title, kind=kind, due=due)
+        tips: list[str] = []
+        if inference_manager is not None:
+            try:
+                prompt = (
+                    "You are OMNIS, a calm personal productivity assistant.\n"
+                    f"Task/Event: {title}\n"
+                    + (f"Context: {context[:400]}\n" if context else "")
+                    + (f"Due/Time: {due}\n" if due else "")
+                    + "Provide exactly 3 short, actionable, numbered steps (1 sentence each, max 20 words each) "
+                    "telling the user the smartest way to prepare for or complete this. "
+                    "Return ONLY the 3 numbered lines, no preamble or markdown headers."
+                )
+                result = inference_manager.infer(
+                    prompt,
+                    task_type="chat",
+                    complexity="low",
+                    user_id=user_id,
+                    max_tokens=220,
+                    temperature=0.35,
+                )
+                raw_text = str(getattr(result, "text", "") or "").strip()
+                if raw_text:
+                    for line in raw_text.splitlines():
+                        cleaned = re.sub(r"^\s*(?:[-*•]|\d+[.)])\s*", "", line).strip()
+                        if len(cleaned) >= 12:
+                            tips.append(cleaned[:200])
+                        if len(tips) >= 3:
+                            break
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("AI task suggestion fallback triggered: %s", exc)
+
+        final_tips = tips[:3] if len(tips) >= 2 else fallback
+        if task_id:
+            state = self._load_user_todo_state(user_id)
+            sugg_map = dict(state.get("task_suggestions") or {})
+            sugg_map[str(task_id)] = final_tips
+            state["task_suggestions"] = sugg_map
+            self._save_user_todo_state(user_id, state)
+        return final_tips
+
+    def approve_mail_todo_proposal(
+        self,
+        user_id: str,
+        *,
+        email_id: str,
+        title: str,
+        notes: str = "",
+        due_iso: str | None = None,
+        kind: str = "task",
+        inference_manager: Any = None,
+    ) -> dict[str, Any]:
+        """User explicitly approved creating a To-Do from an important email."""
+        clean_title = title.strip()[:160] or "Email Follow-Up"
+        # Normalize due_iso to RFC3339 if it looks like YYYY-MM-DD
+        api_due: str | None = None
+        if due_iso:
+            d = due_iso.strip()
+            if re.match(r"^\d{4}-\d{2}-\d{2}$", d):
+                api_due = f"{d}T18:00:00Z"
+            elif re.match(r"^\d{4}-\d{2}-\d{2}T", d):
+                api_due = d
+
+        created_task: dict[str, Any]
+        try:
+            created_task = self.create_google_task(
+                user_id,
+                title=clean_title,
+                notes=notes.strip(),
+                due_iso=api_due,
+            )
+            task_id = str(created_task.get("id") or f"gtask-{uuid.uuid4().hex[:8]}")
+        except Exception as exc:  # noqa: BLE001
+            # Graceful fallback to local OMNIS task if Google Tasks API rejects due format or is briefly offline
+            logger.warning("Google Tasks API create failed during mail proposal approval (%s); saving locally.", exc)
+            local_task = self._tasks.create_task(
+                user_id,
+                title=clean_title,
+                description=notes.strip(),
+                priority="high" if kind in {"assignment", "deadline"} else "normal",
+            )
+            task_id = str(getattr(local_task, "id", f"omnis-{uuid.uuid4().hex[:8]}"))
+            created_task = {"id": task_id, "title": clean_title, "status": "open", "source": "omnis_task"}
+
+        tips = self.generate_task_completion_suggestions(
+            user_id,
+            title=clean_title,
+            context=notes,
+            due=due_iso,
+            kind=kind,
+            task_id=task_id,
+            inference_manager=inference_manager,
+        )
+
+        # Persist email_id decision so OMNIS never asks again for this email
+        state = self._load_user_todo_state(user_id)
+        decided = list(state.get("decided_emails") or [])
+        if email_id and email_id not in decided:
+            decided.append(str(email_id))
+        state["decided_emails"] = decided
+        self._save_user_todo_state(user_id, state)
+
+        return {
+            "status": "APPROVED_CREATED",
+            "email_id": email_id,
+            "task": {**created_task, "suggestions": tips},
+            "suggestions": tips,
+            "dashboard": self.dashboard(user_id),
+        }
+
+    def dismiss_mail_todo_proposal(self, user_id: str, *, email_id: str) -> dict[str, Any]:
+        """User declined creating a To-Do from this email; remember so it never pops up again."""
+        state = self._load_user_todo_state(user_id)
+        decided = list(state.get("decided_emails") or [])
+        if email_id and email_id not in decided:
+            decided.append(str(email_id))
+        state["decided_emails"] = decided
+        self._save_user_todo_state(user_id, state)
+        return {
+            "status": "DISMISSED",
+            "email_id": email_id,
+            "dashboard": self.dashboard(user_id),
+        }
+
+    def delete_todo_task(
+        self,
+        user_id: str,
+        *,
+        task_id: str,
+        source: str = "google_tasks",
+    ) -> dict[str, Any]:
+        """Delete a To-Do task from Google Tasks or OMNIS local tasks and clean up cached suggestions."""
+        raw_id = str(task_id or "").strip()
+        if not raw_id:
+            raise GoogleApiError("task_id is required to delete a task.")
+
+        clean_id = raw_id
+        for prefix in ("gtask-", "omnis-", "prep-"):
+            if clean_id.startswith(prefix):
+                clean_id = clean_id[len(prefix):]
+                break
+
+        if source == "omnis_task" or raw_id.startswith("omnis-"):
+            try:
+                if hasattr(self._tasks, "delete_task"):
+                    self._tasks.delete_task(user_id, clean_id)
+                elif hasattr(self._database, "delete_task"):
+                    self._database.delete_task(user_id, clean_id)
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("OMNIS local task delete note: %s", exc)
+        else:
+            # Try live Google Tasks API delete first, then always remove local cached item
+            try:
+                self.delete_google_task(user_id, clean_id)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Upstream Google Task delete fell back to local removal (%s): %s", clean_id, exc)
+                try:
+                    self._database.delete_google_item(user_id, "tasks", clean_id)
+                except Exception:  # noqa: BLE001, S110
+                    pass
+
+        state = self._load_user_todo_state(user_id)
+        sugg_map = dict(state.get("task_suggestions") or {})
+        sugg_map.pop(raw_id, None)
+        sugg_map.pop(clean_id, None)
+        state["task_suggestions"] = sugg_map
+        self._save_user_todo_state(user_id, state)
+
+        return {
+            "status": "DELETED",
+            "deleted": raw_id,
+            "dashboard": self.dashboard(user_id),
+        }
+
+    # -------------------------------------------------------------------------
     # CROSS-TOOL PIPELINES & AUTOMATIONS
     # -------------------------------------------------------------------------
     def sync_gmail_to_omnis_tasks(self, user_id: str) -> dict[str, Any]:
@@ -2590,7 +2835,7 @@ class GoogleWorkspaceIntelligenceService:
         re.compile(r"\b(?:traffic\s+to|route\s+from|commute\s+to|when\s+should\s+i\s+leave|how\s+long\s+to\s+drive)\b", re.IGNORECASE),
         re.compile(r"\b(?:check\s+(?:my\s+)?(?:gmail|inbox|e?mails?)|(?:do\s+i\s+have|how\s+many|any)\s+(?:unread\s+|new\s+|important\s+)?e?mails?|urgent\s+e?mails?|unread\s+e?mails?|(?:send|draft)\s+(?:an?\s+)?e?mail\s+to)\b", re.IGNORECASE),
         re.compile(r"\b(?:search\s+(?:my\s+)?drive|index\s+(?:my\s+)?drive|(?:create|edit|append(?:\s+to)?)\s+(?:a\s+)?google\s+doc)\b", re.IGNORECASE),
-        re.compile(r"\b(?:(?:add|create|complete|finish)\s+(?:a\s+)?google\s+task)\b", re.IGNORECASE),
+        re.compile(r"\b(?:(?:add|create|schedule|register|complete|finish)\s+(?:a\s+|new\s+)?(?:google\s+)?(?:task|to[- ]?do)|remind\s+me\s+to\b)\b", re.IGNORECASE),
         re.compile(r"\b(?:automate\s+google|schedule\s+google\s+sync)\b", re.IGNORECASE),
     )
 
@@ -2604,7 +2849,13 @@ class GoogleWorkspaceIntelligenceService:
                 return item
         return None
 
-    def execute_natural_command(self, user_id: str, message: str) -> dict[str, Any]:
+    def execute_natural_command(
+        self,
+        user_id: str,
+        message: str,
+        *,
+        inference_manager: Any = None,
+    ) -> dict[str, Any]:
         """Execute natural Google queries & mutations strictly over live internet + signed-in Google account."""
         if not self.check_online():
             return {
@@ -2686,18 +2937,37 @@ class GoogleWorkspaceIntelligenceService:
                     "action": action,
                 }
 
-            # 3. Schedule New Calendar Event
+            # 3. Schedule New Calendar Event (quoted OR natural unquoted phrasing)
             sched_match = re.search(
                 r"schedule\s+(?:a\s+)?(?:meeting|event|call)\s+['\"]([^'\"]+)['\"](?:\s+at\s+([0-2]?\d:[0-5]\d))?(?:\s+(?:at|in)\s+([^.!?\n]+))?",
                 text,
                 re.IGNORECASE,
             )
+            if not sched_match:
+                sched_match = re.search(
+                    r"schedule\s+(?:a\s+)?(?:meeting|event|call)\s+(?:with\s+|for\s+|about\s+)?([^.!?\n]+?)(?:\s+at\s+([0-2]?\d(?::[0-5]\d)?\s*(?:am|pm)?))?(?:\s+(?:in|at)\s+([^.!?\n]+))?$",
+                    text,
+                    re.IGNORECASE,
+                )
             if sched_match:
-                ev_title = sched_match.group(1).strip()
-                hhmm = (sched_match.group(2) or "15:00").strip()
+                ev_title = sched_match.group(1).strip().strip("'\"")
+                raw_time = (sched_match.group(2) or "15:00").strip()
+                # Normalize 12h or single-digit hour to HH:MM
+                tm_m = re.match(r"^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$", raw_time, re.IGNORECASE)
+                if tm_m:
+                    hr = int(tm_m.group(1))
+                    mn = int(tm_m.group(2) or 0)
+                    ampm = (tm_m.group(3) or "").lower()
+                    if ampm == "pm" and hr < 12:
+                        hr += 12
+                    elif ampm == "am" and hr == 12:
+                        hr = 0
+                    hhmm = f"{hr:02d}:{mn:02d}"
+                else:
+                    hhmm = "15:00"
                 location = (sched_match.group(3) or "").strip()
                 today_str = datetime.now(UTC).strftime("%Y-%m-%d")
-                start_iso = f"{today_str}T{hhmm if len(hhmm) == 5 else '0' + hhmm}:00+00:00"
+                start_iso = f"{today_str}T{hhmm}:00+00:00"
                 action = self.propose_action(
                     user_id,
                     service="calendar",
@@ -2715,6 +2985,15 @@ class GoogleWorkspaceIntelligenceService:
                         event_time_iso=start_iso,
                     )
                     route_note = f"\n- **Live Google Maps Commute**: `{route['title']}` — {route['subtitle']}"
+                prep_tips = self.generate_task_completion_suggestions(
+                    user_id,
+                    title=ev_title,
+                    context=f"Meeting at {hhmm}" + (f" ({location})" if location else ""),
+                    due=hhmm,
+                    kind="meeting",
+                    inference_manager=inference_manager,
+                )
+                tips_md = "\n".join(f"{idx}. {tip}" for idx, tip in enumerate(prep_tips, 1))
                 return {
                     "status": "AWAITING_APPROVAL",
                     "message": (
@@ -2722,9 +3001,11 @@ class GoogleWorkspaceIntelligenceService:
                         f"- **Event**: **{ev_title}** at `{hhmm}`"
                         + (f" · *{location}*" if location else "")
                         + route_note
+                        + f"\n\n**How to prepare & run this smoothly:**\n{tips_md}"
                         + "\n\nApprove in **Google Suite** (`/google`) to create it on your Google Calendar."
                     ),
                     "action": action,
+                    "suggestions": prep_tips,
                 }
 
             # 4. Send / Draft Gmail
@@ -2800,12 +3081,38 @@ class GoogleWorkspaceIntelligenceService:
                     "action": action,
                 }
 
-            # 6. Create or Complete Google Task
-            add_task_m = re.search(r"(?:add|create)\s+(?:a\s+)?google\s+task\s+['\"]([^'\"]+)['\"]", text, re.IGNORECASE)
+            # 6. Create or Complete Google Task (quoted OR natural phrasing + AI completion coaching)
+            add_task_m = re.search(
+                r"(?:add|create|schedule|register)\s+(?:a\s+|new\s+)?(?:google\s+)?(?:task|to[- ]?do)(?:\s*:\s*|\s+(?:to\s+)?)(?:['\"]([^'\"]+)['\"]|([^.!?\n]+))",
+                text,
+                re.IGNORECASE,
+            )
+            if not add_task_m:
+                add_task_m = re.search(
+                    r"remind\s+me\s+to\s+([^.!?\n]+)",
+                    text,
+                    re.IGNORECASE,
+                )
             if add_task_m:
-                t_title = add_task_m.group(1).strip()
-                created = self.create_google_task(user_id, title=t_title)
-                return {"status": "ANSWERED", "message": f"Added **'{created['title']}'** to your live Google Tasks."}
+                t_title = (add_task_m.group(1) or (add_task_m.group(2) if add_task_m.lastindex and add_task_m.lastindex >= 2 else "") or "").strip().strip("'\"")
+                if t_title:
+                    created = self.create_google_task(user_id, title=t_title)
+                    tips = self.generate_task_completion_suggestions(
+                        user_id,
+                        title=t_title,
+                        task_id=str(created.get("id") or ""),
+                        inference_manager=inference_manager,
+                    )
+                    tips_md = "\n".join(f"{idx}. {tip}" for idx, tip in enumerate(tips, 1))
+                    return {
+                        "status": "ANSWERED",
+                        "message": (
+                            f"Registered **'{created['title']}'** in your **Google Intelligence To-Do List**.\n\n"
+                            f"**How to complete this smoothly:**\n{tips_md}"
+                        ),
+                        "task": created,
+                        "suggestions": tips,
+                    }
 
             done_task_m = re.search(r"(?:complete|finish)\s+(?:google\s+task\s+)['\"]([^'\"]+)['\"]", text, re.IGNORECASE)
             if done_task_m:

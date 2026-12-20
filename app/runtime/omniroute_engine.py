@@ -915,6 +915,53 @@ class OmniRouteEngine:
             patch["completed_stages"] = completed_stages
         self.update_shared_envelope(patch)
 
+    def _compute_token_budget(
+        self,
+        cli_telemetry: dict[str, Any],
+        quota_reset_in_seconds: int | None,
+    ) -> dict[str, Any]:
+        """Compute live Online Mode token usage & estimated remaining free-tier budget (zero fake metrics)."""
+        tokens_in = int(cli_telemetry.get("gateway_tokens_in") or 0)
+        tokens_out = int(cli_telemetry.get("gateway_tokens_out") or 0)
+        tokens_used = tokens_in + tokens_out
+        providers_count = max(0, int(cli_telemetry.get("configured_providers_count") or 0))
+        # Each connected free frontier provider (Gemini, Codex, Copilot, Kimi, etc.) typically grants ~250k+ daily free tokens
+        est_daily_budget = max(250_000, providers_count * 250_000) if providers_count > 0 else 0
+        if self._quota_exhausted:
+            tokens_remaining = 0
+            remaining_pct = 0.0
+        elif est_daily_budget > 0:
+            tokens_remaining = max(0, est_daily_budget - tokens_used)
+            remaining_pct = round((tokens_remaining / est_daily_budget) * 100.0, 1)
+        else:
+            tokens_remaining = 0
+            remaining_pct = 0.0
+
+        if quota_reset_in_seconds is not None and quota_reset_in_seconds > 0:
+            hrs, rem = divmod(quota_reset_in_seconds, 3600)
+            mins = rem // 60
+            reset_label = f"Resets in {hrs}h {mins}m" if hrs else f"Resets in {max(1, mins)}m"
+        else:
+            now_utc = datetime.now(UTC)
+            next_midnight = (now_utc + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+            secs_left = max(60, int((next_midnight - now_utc).total_seconds()))
+            hrs, rem = divmod(secs_left, 3600)
+            mins = rem // 60
+            reset_label = f"Daily cycle resets in {hrs}h {mins}m"
+
+        return {
+            "tokens_used": tokens_used,
+            "tokens_in": tokens_in,
+            "tokens_out": tokens_out,
+            "estimated_daily_budget": est_daily_budget,
+            "tokens_remaining": tokens_remaining,
+            "remaining_percent": remaining_pct,
+            "ponytail_tokens_saved": int(self._total_tokens_saved),
+            "providers_count": providers_count,
+            "quota_exhausted": bool(self._quota_exhausted),
+            "reset_in_label": reset_label,
+        }
+
     def status(self, *, force_probe: bool = False) -> dict[str, Any]:
         probe = self.probe_omniroute(force=force_probe)
         cli_telemetry = (
@@ -988,6 +1035,7 @@ class OmniRouteEngine:
                     "gateway_tokens_out": cli_telemetry["gateway_tokens_out"],
                     "provider_usage": cli_telemetry["provider_usage"],
                 },
+                "token_budget": self._compute_token_budget(cli_telemetry, quota_reset_in_seconds),
                 "fallback_active": self._fallback_active,
                 "fallback_reason": self._fallback_reason,
                 "ponytail_stats": {

@@ -457,6 +457,10 @@ export interface ApiClient {
   createGoogleTask(payload: { title: string; notes?: string }): Promise<Json>;
   updateGoogleTask(taskId: string, payload: { title?: string; notes?: string; completed?: boolean }): Promise<Json>;
   deleteGoogleTask(taskId: string): Promise<Json>;
+  approveMailTodoProposal?(payload: { email_id: string; title: string; notes?: string; due_iso?: string | null; kind?: string }): Promise<Json>;
+  dismissMailTodoProposal?(emailId: string): Promise<Json>;
+  deleteGoogleTodoTask?(taskId: string, source?: string): Promise<Json>;
+  suggestTodoCompletion?(payload: { task_id?: string; title: string; context?: string; due?: string | null; kind?: string }): Promise<Json>;
   approveGoogleAction(actionId: string): Promise<Json>;
   rejectGoogleAction(actionId: string): Promise<Json>;
   upsertGoogleAutomation(payload: Json): Promise<Json>;
@@ -1056,6 +1060,13 @@ export const api: ApiClient = {
     `/system/google/tasks/${encodeURIComponent(taskId)}?user_id=${encodeURIComponent(userId())}`,
     { method: "DELETE" },
   ),
+  approveMailTodoProposal: (payload) => post<Json>("/system/google/todo/approve-proposal", { user_id: userId(), ...payload }),
+  dismissMailTodoProposal: (emailId) => post<Json>("/system/google/todo/dismiss-proposal", { user_id: userId(), email_id: emailId }),
+  deleteGoogleTodoTask: (taskId, source = "google_tasks") => request<Json>(
+    `/system/google/todo/${encodeURIComponent(taskId)}?user_id=${encodeURIComponent(userId())}&source=${encodeURIComponent(source)}`,
+    { method: "DELETE" },
+  ),
+  suggestTodoCompletion: (payload) => post<Json>("/system/google/todo/suggest", { user_id: userId(), ...payload }),
   approveGoogleAction: (actionId) => post<Json>(`/system/google/actions/${encodeURIComponent(actionId)}/approve`, { user_id: userId() }),
   rejectGoogleAction: (actionId) => post<Json>(`/system/google/actions/${encodeURIComponent(actionId)}/reject`, { user_id: userId() }),
   upsertGoogleAutomation: (payload) => post<Json>("/system/google/automations", { user_id: userId(), ...payload }),

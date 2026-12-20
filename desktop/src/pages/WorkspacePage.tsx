@@ -235,6 +235,16 @@ export function WorkspacePage() {
       } else {
         setInput(ask);
       }
+      return;
+    }
+    try {
+      const prefill = window.sessionStorage.getItem("omnis_prefill_prompt");
+      if (prefill && prefill.trim()) {
+        window.sessionStorage.removeItem("omnis_prefill_prompt");
+        setInput(prefill.trim());
+      }
+    } catch {
+      // ignore storage errors
     }
   }, [location.search, navigate, sendMessage]);
 
