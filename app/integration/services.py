@@ -654,7 +654,7 @@ class RequestPipeline:
                     and hasattr(self._verification_agent, "verify_identity")
                     else
                     self._verification_agent.verify_general_knowledge(
-                        request.message, result.text,
+                        request.message, result.text, conversation_history=conversation_history,
                     )
                     if question_type == QuestionType.GENERAL_KNOWLEDGE
                     and self._verification_agent is not None

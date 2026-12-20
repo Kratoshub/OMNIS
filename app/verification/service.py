@@ -114,20 +114,32 @@ class VerificationAgent:
         return self.verify(claim, evidence=evidence, subject="impact analysis",
                             operation="impact_review")
 
-    def verify_general_knowledge(self, question: str, answer: str) -> dict:
+    def verify_general_knowledge(
+        self,
+        question: str,
+        answer: str,
+        conversation_history: str = "",
+    ) -> dict:
         if not question.strip() or not answer.strip():
             raise ValueError("question and answer must not be empty")
+        history_block = (
+            f"Recent Conversation Context:\n{conversation_history.strip()[-1200:]}\n\n"
+            if conversation_history and conversation_history.strip()
+            else ""
+        )
         prompt = (
-            "Review this educational answer using general domain knowledge only. "
+            "Review this assistant answer using general domain knowledge only "
+            "(plus the provided recent conversation context if present). "
             "Do not require repository, user-memory, or mission evidence. Check for "
             "clear factual errors, unsupported certainty, and misleading omissions. "
-            "Approve helpful educational explanations, study roadmaps, and conceptual overviews "
-            "with verdict 'supported' and confidence >= 0.85 unless there is a clear factual error. "
-            "If uncertain due to factual contradiction, return verdict 'uncertain'. "
+            "Approve helpful conversational, follow-up (using the conversation context), "
+            "concise, and educational answers with verdict 'supported' and confidence >= 0.85 "
+            "unless there is a clear factual error or fabrication. "
+            "If uncertain due to a clear factual contradiction, return verdict 'uncertain'. "
             "Return exactly one JSON object with keys "
             "verdict (supported, unsupported, or uncertain), confidence (0 to 1), "
             "and reason (short string).\n\n"
-            f"Question:\n{question}\n\nAnswer:\n{answer}"
+            f"{history_block}Question:\n{question}\n\nAnswer:\n{answer}"
         )
         try:
             if self._general_knowledge_model:

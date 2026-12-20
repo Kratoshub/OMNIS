@@ -32,14 +32,28 @@ class TruthfulnessService:
     """Prevents unsupported factual answers from reaching the user."""
 
     _greetings: ClassVar[frozenset[str]] = frozenset({
-        "hi", "hello", "hey", "are you there",
-        "good morning", "good afternoon", "good evening",
+        "hi", "hello", "hey", "are you there", "you there",
+        "good morning", "good afternoon", "good evening", "good night",
+        "gm", "gn", "yo", "sup", "wassup", "wasup", "wazzup", "whats up",
+        "what is up", "howdy", "hola", "namaste", "hi omnis", "hey omnis",
+        "hello omnis", "how are you", "how are u", "how r u", "how r you",
+        "hows it going", "how is it going", "thanks", "thank you", "thx",
+        "ty", "bye", "goodbye", "see ya", "cool", "nice", "awesome", "ok", "okay",
     })
 
     @classmethod
     def is_greeting(cls, message: str) -> bool:
         normalized = re.sub(r"[^\w\s]", "", message.casefold())
-        return " ".join(normalized.split()) in cls._greetings
+        compact = " ".join(normalized.split())
+        if not compact or len(compact) > 48:
+            return False
+        if compact in cls._greetings:
+            return True
+        # Collapse elongated letters (e.g. "wasuup" -> "wasup", "heyyyy" -> "hey", "hiiii" -> "hi")
+        squeezed = re.sub(r"(.)\1+", r"\1", compact)
+        if squeezed in cls._greetings or squeezed in {"wasup", "wazup", "hey", "hi", "helo", "sup", "yo", "ok", "okay", "gn", "gm", "bye", "thanks"}:
+            return True
+        return bool(re.match(r"^(?:h+i+|h+e+y+|h+e+l+o+|w+a+[sz]+u+p+|s+u+p+|y+o+)(?:\s+omnis|\s+there|\s+bro|\s+buddy|\s+mate)?$", compact))
 
     def evaluate(
         self,
@@ -168,13 +182,22 @@ class TruthfulnessService:
                 isinstance(ev_insight, dict)
                 and int(ev_insight.get("evidence_count") or 0) > 0
             )
+            review_conf = (
+                float(verification.get("confidence", 0.0))
+                if isinstance(verification, dict) and verification.get("verification_passed") is True
+                else 0.0
+            )
             effective_confidence = (
                 max(confidence, 0.92)
                 if web_grounded_verified
                 else (
-                    max(confidence, 0.75)
-                    if has_calibrated_evidence and (identity_verified or claim_verified)
-                    else confidence
+                    max(confidence, review_conf, 0.78)
+                    if general_knowledge_verified and review_conf >= 0.7
+                    else (
+                        max(confidence, 0.75)
+                        if has_calibrated_evidence and (identity_verified or claim_verified)
+                        else confidence
+                    )
                 )
             )
             decision = self.evaluate(
