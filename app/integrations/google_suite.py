@@ -2839,8 +2839,19 @@ class GoogleWorkspaceIntelligenceService:
         re.compile(r"\b(?:automate\s+google|schedule\s+google\s+sync)\b", re.IGNORECASE),
     )
 
+    _TASK_COACHING_EXCLUDE_RE = re.compile(
+        r"\b(?:help\s+me\s+(?:complete|finish|do|with|plan|start|learn)|"
+        r"how\s+(?:do\s+i|can\s+i|to)\s+(?:complete|finish|accomplish|learn|prepare\s+for)|"
+        r"step[- ]by[- ]step|find\s+(?:the\s+best\s+|all\s+)?(?:necessary\s+)?resources|"
+        r"resources\s+(?:for|to)\b|(?:action|study|learning)\s+plan|roadmap\s+for|guide\s+me)\b",
+        re.IGNORECASE,
+    )
+
     def can_handle_message(self, message: str) -> bool:
-        return any(p.search(message.strip()) for p in self._GOOGLE_COMMAND_PATTERNS)
+        text = message.strip()
+        if self._TASK_COACHING_EXCLUDE_RE.search(text):
+            return False
+        return any(p.search(text) for p in self._GOOGLE_COMMAND_PATTERNS)
 
     def _find_item_by_title(self, user_id: str, service: str, title_fragment: str) -> dict[str, Any] | None:
         needle = title_fragment.strip().lower()

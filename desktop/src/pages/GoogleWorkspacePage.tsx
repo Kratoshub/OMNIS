@@ -945,9 +945,12 @@ export function GoogleWorkspacePage() {
   };
 
   const handleWorkTaskInChat = (task: Record<string, unknown>) => {
-    const title = String(task.title ?? "this task");
-    const detail = String(task.detail ?? "");
-    const prompt = `Help me complete this task step by step: "${title}"${detail ? ` (${detail})` : ""}`;
+    const title = String(task.title ?? "this task").trim();
+    const rawDetail = String(task.detail ?? "").trim();
+    const cleanDetail = /^google\s+tasks?$/i.test(rawDetail) ? "" : rawDetail;
+    const prompt =
+      `Help me complete my task "${title}"${cleanDetail ? ` (${cleanDetail})` : ""} step by step. ` +
+      `Find the best resources, guides, and tools I need, build a realistic action plan with milestones, and tell me the exact first step to start right now.`;
     try {
       window.sessionStorage.setItem("omnis_prefill_prompt", prompt);
     } catch {

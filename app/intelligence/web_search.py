@@ -119,6 +119,15 @@ _USER_AGENT = (
 )
 
 
+_TASK_RESOURCE_TRIGGER_RE = re.compile(
+    r"\b(?:help\s+me\s+(?:complete|finish|do|with|plan|start|learn)|"
+    r"find\s+(?:the\s+best\s+|all\s+)?(?:necessary\s+)?resources|best\s+resources|"
+    r"resources\s+(?:for|to)\b|(?:action|study|learning|training)\s+plan|"
+    r"roadmap\s+for|step[- ]by[- ]step|how\s+to\s+learn)\b",
+    re.IGNORECASE,
+)
+
+
 def needs_live_web_search(message: str) -> bool:
     """Return True when a General Intelligence query likely needs fresh real-time web/browser info."""
     text = (message or "").strip()
@@ -130,6 +139,8 @@ def needs_live_web_search(message: str) -> bool:
         return True
     if _SKIP_CODING_RE.search(text):
         return False
+    if _TASK_RESOURCE_TRIGGER_RE.search(text):
+        return True
     return bool(_LIVE_SEARCH_TRIGGER_RE.search(text))
 
 
@@ -352,6 +363,20 @@ def search_web_snippets(query: str, *, max_results: int = 5, timeout: float = 4.
         clean_q.strip(),
         flags=re.IGNORECASE,
     ).strip(" ?!.")
+
+    # If this is a task-coaching / resource-planning prompt with a quoted task, focus the web search on the task topic!
+    if _TASK_RESOURCE_TRIGGER_RE.search(clean_q):
+        quoted = re.search(r"['\"]([^'\"]{3,120})['\"]", clean_q)
+        if quoted:
+            topic = re.sub(r"^(?:for|to|about|on)\s+", "", quoted.group(1).strip(), flags=re.IGNORECASE).strip()
+            clean_q = f"{topic} best guide resources step by step plan"
+        else:
+            clean_q = re.sub(
+                r"^(?:help\s+me\s+(?:complete|finish|do|with|plan|start|learn)\s+(?:my\s+|this\s+)?(?:task\s+)?)",
+                "",
+                clean_q,
+                flags=re.IGNORECASE,
+            ).strip()
 
     if clean_q:
         with ThreadPoolExecutor(max_workers=3) as pool:

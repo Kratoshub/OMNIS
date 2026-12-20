@@ -676,6 +676,24 @@ class BrainIntentRouter:
                 requires_llm=True,
             )
 
+        # Task Coaching / Planning / Resource Discovery -> route to General Intelligence (LLM + Live Web Resources),
+        # NEVER trap inside Google Workspace read-only task-list fast-path!
+        is_task_coaching = bool(re.search(
+            r"\b(?:help\s+me\s+(?:complete|finish|do|with|plan|start|learn)|how\s+(?:do\s+i|can\s+i|to)\s+(?:complete|finish|accomplish|learn|prepare\s+for)|"
+            r"step[- ]by[- ]step|find\s+(?:the\s+best\s+|all\s+)?(?:necessary\s+)?resources|resources\s+(?:for|to)\b|"
+            r"(?:action|study|learning|workout|training)\s+plan|roadmap\s+for|guide\s+me\s+(?:through|on))\b",
+            low,
+        ))
+        if is_task_coaching and not is_project and not is_workflow:
+            return _finish(
+                BrainDomain.GENERAL_INTELLIGENCE,
+                fast_path=False,
+                confidence=0.95,
+                reason="Task coaching & resource planning — routed to Frontier/Local LLM + Live Web Resources.",
+                entity_graph_allowed=False,
+                requires_llm=True,
+            )
+
         if is_google:
             sec = []
             if is_project:
