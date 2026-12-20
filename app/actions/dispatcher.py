@@ -93,13 +93,18 @@ class ActionDispatcher:
                     {"memory_id": memory.id, "content": memory.content},
                 )
             elif command.action == ActionType.CREATE_TASK:
+                from app.integrations.google_intelligence import build_default_completion_tips
+
+                title = str(command.payload["title"]).strip()
                 task_id = self._tasks.create(
-                    command.user_id, command.payload["title"],
+                    command.user_id, title,
                 )
+                tips = build_default_completion_tips(title, kind="task")
+                tips_md = "\n".join(f"{idx}. {tip}" for idx, tip in enumerate(tips, 1))
                 result = ActionResult(
                     ActionOutcome.SUCCESS, command.action,
-                    "Task successfully created.",
-                    {"task_id": task_id, "title": command.payload["title"]},
+                    f"Registered **'{title}'** in your **OMNIS To-Do List**.\n\n**How to complete this smoothly:**\n{tips_md}",
+                    {"task_id": task_id, "title": title, "suggestions": tips},
                 )
             elif command.action == ActionType.EXECUTE_COMMAND:
                 if not command.project_id:

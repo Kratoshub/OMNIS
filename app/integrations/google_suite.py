@@ -2835,7 +2835,7 @@ class GoogleWorkspaceIntelligenceService:
         re.compile(r"\b(?:traffic\s+to|route\s+from|commute\s+to|when\s+should\s+i\s+leave|how\s+long\s+to\s+drive)\b", re.IGNORECASE),
         re.compile(r"\b(?:check\s+(?:my\s+)?(?:gmail|inbox|e?mails?)|(?:do\s+i\s+have|how\s+many|any)\s+(?:unread\s+|new\s+|important\s+)?e?mails?|urgent\s+e?mails?|unread\s+e?mails?|(?:send|draft)\s+(?:an?\s+)?e?mail\s+to)\b", re.IGNORECASE),
         re.compile(r"\b(?:search\s+(?:my\s+)?drive|index\s+(?:my\s+)?drive|(?:create|edit|append(?:\s+to)?)\s+(?:a\s+)?google\s+doc)\b", re.IGNORECASE),
-        re.compile(r"\b(?:(?:add|create|schedule|register|complete|finish)\s+(?:a\s+|new\s+)?(?:google\s+)?(?:task|to[- ]?do)|remind\s+me\s+to\b)\b", re.IGNORECASE),
+        re.compile(r"\b(?:(?:add|create|schedule|register|complete|finish)\s+(?:a\s+|new\s+)?(?:google\s+)?(?:task|to[- ]?do)|remind\s+me\s+to\b|what\s+(?:tasks?|to[- ]?dos?)\s+(?:are\s+there|do\s+i\s+have|are\s+(?:left|open|pending|remaining))|(?:my|open|pending|remaining)\s+(?:tasks?|to[- ]?dos?)|to[- ]?do\s+list|(?:show|list|check|view)\s+(?:my\s+)?(?:open\s+|pending\s+)?(?:tasks?|to[- ]?dos?))\b", re.IGNORECASE),
         re.compile(r"\b(?:automate\s+google|schedule\s+google\s+sync)\b", re.IGNORECASE),
     )
 
@@ -3083,7 +3083,7 @@ class GoogleWorkspaceIntelligenceService:
 
             # 6. Create or Complete Google Task (quoted OR natural phrasing + AI completion coaching)
             add_task_m = re.search(
-                r"(?:add|create|schedule|register)\s+(?:a\s+|new\s+)?(?:google\s+)?(?:task|to[- ]?do)(?:\s*:\s*|\s+(?:to\s+)?)(?:['\"]([^'\"]+)['\"]|([^.!?\n]+))",
+                r"(?:add|create|schedule|register)\s+(?:a\s+|new\s+)?(?:google\s+)?(?:task|to[- ]?do)(?:\s+(?:named|called|titled)\s+|\s*:\s*|\s+(?:to\s+)?)(?:['\"]([^'\"]+)['\"]|([^.!?\n]+))",
                 text,
                 re.IGNORECASE,
             )
@@ -3266,7 +3266,35 @@ class GoogleWorkspaceIntelligenceService:
                     f"**Google Drive, Docs & Forms ({len(drive_items)} matched):**\n"
                     + "\n".join(f"- **{d['title']}** ({d['subtitle']})" for d in drive_items[:6])
                 )
-            if (focus_tasks or not has_specific_focus) and task_items:
+            if focus_tasks:
+                all_unified = [t for t in dash.get("unified_tasks", []) if _matches_topic(t)]
+                open_tasks = [t for t in all_unified if str(t.get("status", "open")) != "completed"]
+                done_tasks = [t for t in all_unified if str(t.get("status", "")) == "completed"]
+                if open_tasks:
+                    lines = []
+                    for t in open_tasks[:10]:
+                        due_tag = f" · due `{t['due']}`" if t.get("due") else ""
+                        src_tag = str(t.get("source_label") or "Task")
+                        lines.append(f"- **{t['title']}** ({src_tag}{due_tag})")
+                    sections.append(f"**Open Tasks to Complete ({len(open_tasks)}):**\n" + "\n".join(lines))
+                else:
+                    sections.append("**Open Tasks to Complete (0):**\nAll clear — you have no open tasks right now.")
+                if done_tasks:
+                    sections.append(
+                        f"**Recently Completed ({len(done_tasks)}):**\n"
+                        + "\n".join(f"- ~~{t['title']}~~ ({t.get('source_label') or 'Task'})" for t in done_tasks[:5])
+                    )
+                pending_mail_props = dash.get("mail_todo_proposals") or []
+                if pending_mail_props:
+                    sections.append(
+                        f"**Mail → To-Do Proposals Awaiting Your Approval ({len(pending_mail_props)}):**\n"
+                        + "\n".join(
+                            f"- **{p['title']}** ({p.get('sender', 'Email')} · *{p.get('reason', 'Actionable mail')}*)"
+                            for p in pending_mail_props[:4]
+                        )
+                        + "\n\nOpen **Google Intelligence** (`/google`) to approve or dismiss them."
+                    )
+            elif not has_specific_focus and task_items:
                 sections.append(
                     f"**Google Tasks ({len(task_items)} matched):**\n"
                     + "\n".join(f"- **{t['title']}** (`{t['status']}`)" for t in task_items[:6])
