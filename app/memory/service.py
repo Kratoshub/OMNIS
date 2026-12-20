@@ -37,9 +37,31 @@ class MemoryService:
     ) -> Memory:
         self._validate(content, user_id, type, source, confidence, importance, scope, provenance,
                        project_id, conversation_id)
+        from app.memory.lifecycle import normalize_memory_key
+
+        clean_content = content.strip()
+        # Fast exact-duplicate write-gate: avoid storing identical memories repeatedly for the same user/scope
+        new_key = normalize_memory_key(clean_content)
+        if new_key:
+            try:
+                existing = self._repository.list_for_search(user_id, scope, project_id, conversation_id)
+                for prev in existing[:120]:
+                    if normalize_memory_key(prev.content) == new_key:
+                        if importance > prev.importance or confidence > prev.confidence:
+                            return self.update(
+                                prev.id,
+                                user_id,
+                                importance=max(prev.importance, importance),
+                                confidence=max(prev.confidence, confidence),
+                                timestamp=timestamp or utc_now(),
+                            )
+                        return prev
+            except Exception:  # noqa: BLE001
+                pass
+
         memory = Memory(
             id=str(uuid4()),
-            content=content.strip(),
+            content=clean_content,
             type=type,
             source=source.strip(),
             timestamp=timestamp or utc_now(),

@@ -1332,6 +1332,31 @@ def upgrade_autonomous_workflow(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+# --- Self-Maintaining Memory Bank Health & Compaction ---
+@router.get("/memory/health")
+def get_memory_bank_health(request: Request, user_id: str = "desktop-user") -> dict:
+    from pathlib import Path
+    from app.memory.lifecycle import MemoryLifecycleService
+
+    db_path = Path(str(getattr(request.app.state.database, "_path", "data/omnis.db")))
+    return MemoryLifecycleService().health_report(db_path, user_id)
+
+
+@router.post("/memory/compact")
+def compact_memory_bank(request: Request, payload: dict | None = None) -> dict:
+    from pathlib import Path
+    from app.memory.lifecycle import MemoryLifecycleService
+
+    body = payload or {}
+    user_id = str(body.get("user_id", "desktop-user"))
+    db_path = Path(str(getattr(request.app.state.database, "_path", "data/omnis.db")))
+    return MemoryLifecycleService().compact_and_clean(
+        db_path,
+        user_id,
+        memory_service=getattr(request.app.state, "memory_service", None),
+    )
+
+
 @router.post("/workflows/{workflow_id}/check-breach")
 def check_workflow_deadline_breach(
     request: Request, workflow_id: str, payload: dict | None = None,

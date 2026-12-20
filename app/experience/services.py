@@ -72,6 +72,10 @@ class ConversationManager:
 
     def remember_turn(self, conversation_id: str, user_id: str,
                       project_id: str | None, content: str) -> None:
+        from app.memory.lifecycle import is_low_value_memory
+
+        if is_low_value_memory(content):
+            return
         self._memory.store(
             content=content, user_id=user_id, type="conversation",
             source="agent_experience", confidence=1.0, importance=0.4,
@@ -157,6 +161,16 @@ class ContextWindowManager:
         return list(reversed(result))
 
     def render(self, turns: list[dict[str, str]]) -> str:
+        from app.memory.lifecycle import compact_long_conversation
+
+        if len(turns) > 10:
+            compacted = compact_long_conversation(
+                turns,
+                verbatim_tail=10,
+                max_summary_chars=max(1200, min(2400, self._max_chars // 2)),
+                max_verbatim_chars=max(2000, self._max_chars),
+            )
+            return str(compacted["rendered"])
         return "\n".join(f"{turn.role}: {turn.content}" for turn in self.fit(turns))
 
 

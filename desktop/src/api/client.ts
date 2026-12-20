@@ -512,6 +512,8 @@ export interface ApiClient {
   cancelAutonomousWorkflow(workflowId: string): Promise<Json>;
   deleteAutonomousWorkflow?(workflowId: string): Promise<Json>;
   upgradeAutonomousWorkflow?(workflowId: string, instruction: string): Promise<Json>;
+  memoryHealth?(): Promise<Json>;
+  compactMemoryBank?(): Promise<Json>;
   checkWorkflowDeadlineBreach(workflowId: string, payload?: { simulated_elapsed_seconds?: number; blocker?: string }): Promise<Json>;
   notificationHub(category?: string): Promise<Json>;
   notificationPreferences?(): Promise<Json>;
@@ -1196,6 +1198,8 @@ export const api: ApiClient = {
     `/system/workflows/${encodeURIComponent(workflowId)}/upgrade`,
     { user_id: userId(), instruction },
   ),
+  memoryHealth: () => get<Json>(`/system/memory/health?user_id=${encodeURIComponent(userId())}`),
+  compactMemoryBank: () => post<Json>("/system/memory/compact", { user_id: userId() }),
   checkWorkflowDeadlineBreach: (workflowId, payload = {}) => post<Json>(
     `/system/workflows/${encodeURIComponent(workflowId)}/check-breach`,
     { user_id: userId(), ...payload },

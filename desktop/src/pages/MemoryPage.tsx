@@ -43,6 +43,21 @@ export function MemoryPage() {
   const [filter, setFilter] = useState<FilterTab>("all");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editValue, setEditValue] = useState("");
+  const [memHealth, setMemHealth] = useState<Record<string, unknown> | null>(null);
+  const [compacting, setCompacting] = useState(false);
+
+  const loadHealth = async () => {
+    try {
+      const h = await api.memoryHealth?.();
+      if (h && typeof h === "object") setMemHealth(h);
+    } catch {
+      // ignore offline
+    }
+  };
+
+  useEffect(() => {
+    void loadHealth();
+  }, [memories.length]);
   const [notice, setNotice] = useState("");
   const [insights, setInsights] = useState<Json[]>([]);
   const [learnings, setLearnings] = useState<Json[]>([]);
@@ -191,6 +206,34 @@ export function MemoryPage() {
     }
   };
 
+  const handleCompactMemory = async () => {
+    if (!api.compactMemoryBank || compacting) return;
+    setCompacting(true);
+    setCoreState("MEMORY_RETRIEVAL", "Compacting Second Brain & reclaiming SQLite storage…");
+    try {
+      const res = await api.compactMemoryBank();
+      if (res?.health && typeof res.health === "object") {
+        setMemHealth(res.health as Record<string, unknown>);
+      }
+      const noise = Number(res?.noise_removed ?? 0);
+      const dups = Number(res?.duplicates_removed ?? 0);
+      const logs = Number(res?.logs_trimmed ?? 0);
+      const orphans = Number(res?.orphans_removed ?? 0);
+      const savedMb = Number(res?.space_reclaimed_mb ?? 0);
+      setNotice(
+        `Memory Bank compacted: removed ${noise} noise, ${dups} duplicates, ${logs} old logs, ${orphans} orphan symbols` +
+          (savedMb > 0 ? ` · reclaimed ${savedMb} MB.` : "."),
+      );
+      setCoreState("SUCCESS", "Second Brain compacted cleanly.");
+      await refresh();
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Compaction failed.");
+      setCoreState("ERROR", "Memory compaction failed.");
+    } finally {
+      setCompacting(false);
+    }
+  };
+
   return (
     <div className="omnis-page-container">
       <header className="omnis-page-header">
@@ -198,11 +241,74 @@ export function MemoryPage() {
           <p className="eyebrow">SECOND BRAIN · LIVING KNOWLEDGE NETWORK</p>
           <h1>Memory Bank</h1>
         </div>
-        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
           <span className="badge badge-gold">{cleanMemories.length} Memory Nodes</span>
           {clusters.avgConf > 0 && <span className="badge badge-cyan">{clusters.avgConf}% Avg Confidence</span>}
+          {memHealth && (
+            <span
+              className={`badge ${
+                String(memHealth.health_status) === "OPTIMAL"
+                  ? "badge-emerald"
+                  : String(memHealth.health_status) === "HIGH_GROWTH"
+                    ? "badge-amber"
+                    : "badge-cyan"
+              }`}
+            >
+              DB: {String(memHealth.db_size_mb ?? 0)} MB
+            </span>
+          )}
         </div>
       </header>
+
+      {memHealth && (
+        <section
+          className="glass-panel"
+          data-testid="memory-health-panel"
+          style={{
+            padding: "12px 16px",
+            marginBottom: 14,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 14,
+            flexWrap: "wrap",
+          }}
+        >
+          <div style={{ display: "grid", gap: 6, flex: "1 1 320px" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+              <span className="eyebrow" style={{ margin: 0, color: "var(--cyan)" }}>
+                SELF-MAINTAINING STORAGE HEALTH
+              </span>
+              <span className="mono" style={{ fontSize: 11, color: "rgba(225,235,248,0.8)" }}>
+                {String(memHealth.total_memories ?? 0)} / {String(memHealth.soft_cap ?? 2500)} soft cap ·{" "}
+                {String(memHealth.permanent_memories ?? 0)} permanent ·{" "}
+                {String(memHealth.cleanable_total ?? 0)} noise/duplicates
+              </span>
+            </div>
+            <div style={{ height: 5, borderRadius: 999, background: "rgba(255,255,255,0.08)", overflow: "hidden", maxWidth: 420 }}>
+              <div
+                style={{
+                  width: `${Math.max(2, Math.min(100, Number(memHealth.usage_percent ?? 0)))}%`,
+                  height: "100%",
+                  background:
+                    Number(memHealth.usage_percent ?? 0) > 80
+                      ? "linear-gradient(90deg, #f59e0b, #ef4444)"
+                      : "linear-gradient(90deg, #38e8ff, #d8b863)",
+                }}
+              />
+            </div>
+          </div>
+          <button
+            type="button"
+            className="btn-gold"
+            style={{ padding: "7px 14px", fontSize: 12 }}
+            disabled={compacting}
+            onClick={() => void handleCompactMemory()}
+          >
+            {compacting ? "Compacting & Vacuuming…" : "✦ Compact & Clean Memory"}
+          </button>
+        </section>
+      )}
 
       {/* Semantic Search + Instant Anchor Composer */}
       <div className="omnis-grid-2" style={{ marginBottom: 18 }}>

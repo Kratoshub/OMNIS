@@ -652,6 +652,15 @@ export function WorkspacePage() {
                 </button>
               </>
             )}
+            {messages.length > 10 && (
+              <span
+                className="omnis-ctx-chip"
+                style={{ borderColor: "rgba(56, 232, 255, 0.28)", color: "var(--cyan)" }}
+                title="Earlier turns in this chat are automatically compacted into rolling session memory while the last 10 turns stay verbatim — so OMNIS never forgets."
+              >
+                <span>✦ Context Auto-Compacted · {messages.length} msgs</span>
+              </span>
+            )}
           </div>
         </header>
 
