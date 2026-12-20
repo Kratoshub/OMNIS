@@ -2109,6 +2109,104 @@ class AutonomousExecutionEngine:
         })
         return {"deleted": bool(deleted), "workflow_id": workflow_id, "project_id": proj_id}
 
+    def upgrade_workflow(
+        self,
+        workflow_id: str,
+        user_id: str,
+        instruction: str,
+    ) -> dict[str, Any]:
+        """Apply an iterative AI upgrade/edit to an existing synthesized project on disk."""
+        clean_instruction = str(instruction or "").strip()
+        if len(clean_instruction) < 3:
+            raise ValueError("Please describe the change or upgrade you want to apply.")
+
+        wf = self._database.get_autonomous_workflow(workflow_id, user_id)
+        if wf is None:
+            raise LookupError(f"Unknown workflow: {workflow_id}")
+
+        proj_id = str(wf.get("project_id") or "")
+        project_name = str(wf.get("subject") or wf.get("project_name") or wf.get("objective") or "Project").strip()
+        project_dir: Path | None = None
+        if proj_id:
+            try:
+                proj = self._projects.get(proj_id, user_id)
+                if proj is not None and getattr(proj, "root_path", None):
+                    project_dir = Path(str(proj.root_path))
+            except Exception:  # noqa: BLE001
+                project_dir = None
+
+        if project_dir is None or not project_dir.is_dir():
+            # Fallback: search under projects_root by slug or project_name
+            slug = re.sub(r"[^a-z0-9]+", "-", project_name.lower()).strip("-")
+            for cand in (
+                self._projects_root / proj_id,
+                self._projects_root / slug,
+                self._projects_root / project_name,
+            ):
+                if cand.is_dir():
+                    project_dir = cand
+                    break
+
+        if project_dir is None or not project_dir.is_dir():
+            raise LookupError(f"Project files for '{project_name}' were not found on disk.")
+
+        def _on_progress(msg: str) -> None:
+            self._publish("workflow.progress", {
+                "user_id": user_id,
+                "workflow_id": workflow_id,
+                "project_id": proj_id,
+                "message": msg,
+            })
+
+        use_live = True
+        try:
+            display = self._synthesis.active_display_model("coder")
+            if not display.startswith(("omniroute/", "hybrid/")):
+                use_live = bool(self._synthesis.discover_models(force=True))
+        except Exception:  # noqa: BLE001
+            use_live = False
+
+        updated_files, _blueprint, model_used = self._synthesis.apply_iterative_modification(
+            project_dir=project_dir,
+            project_name=project_name,
+            edit_objective=clean_instruction,
+            use_live_ollama=use_live,
+            on_progress=_on_progress,
+        )
+
+        written: list[str] = []
+        dist_dir = project_dir / "dist"
+        has_dist = dist_dir.is_dir()
+        for rel_path, content in updated_files.items():
+            target = project_dir / rel_path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content, encoding="utf-8")
+            written.append(rel_path)
+            # Mirror static frontend files into dist/ so Live App Runner serves upgraded UI immediately
+            if has_dist and rel_path in {"index.html", "styles.css", "app.js", "game.js", "tracker.js"}:
+                (dist_dir / rel_path).write_text(content, encoding="utf-8")
+
+        # Update workflow summary/model metadata
+        self._publish("workflow.upgraded", {
+            "user_id": user_id,
+            "workflow_id": workflow_id,
+            "project_id": proj_id,
+            "project_name": project_name,
+            "instruction": clean_instruction,
+            "model_used": model_used,
+            "files_updated": written,
+        })
+        return {
+            "status": "UPGRADED",
+            "workflow_id": workflow_id,
+            "project_id": proj_id,
+            "project_name": project_name,
+            "instruction": clean_instruction,
+            "model_used": model_used,
+            "files_updated": written,
+            "project_dir": str(project_dir),
+        }
+
     def list_workflows(self, user_id: str, limit: int = 20) -> list[dict[str, Any]]:
         return [self._enrich_display_fields(w) for w in self._database.list_autonomous_workflows(user_id, limit=limit)]
 

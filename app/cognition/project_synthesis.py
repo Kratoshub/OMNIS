@@ -955,7 +955,14 @@ MANDATORY CONTRACT:
             )
         )
         index_html = self._ensure_html_contract(
-            raw_html, project_name, entry_css, entry_js, dom_ids, needs_canvas, ui_theme=ui_theme
+            raw_html,
+            project_name,
+            entry_css,
+            entry_js,
+            dom_ids,
+            needs_canvas,
+            ui_theme=ui_theme,
+            include_omnis_ui=not is_frontier,
         )
 
         # 2. Generate styles.css matched to index.html
@@ -1123,19 +1130,35 @@ CRITICAL TEST RULES:
         needs_canvas: bool,
         *,
         ui_theme: str = "modern-dark",
+        include_omnis_ui: bool = True,
     ) -> str:
         out = html.strip()
+        if not include_omnis_ui:
+            # Frontier models design 100% bespoke UIs — never inject or keep the legacy OMNIS UI pack or theme dropdown
+            out = re.sub(r'\s*<link[^>]+href=["\'][^"\']*omnis_ui/[^"\']*["\'][^>]*/?>', "", out, flags=re.IGNORECASE)
+            out = re.sub(r'\s*<script[^>]+src=["\'][^"\']*omnis_ui/[^"\']*["\'][^>]*>\s*</script>', "", out, flags=re.IGNORECASE)
+            out = re.sub(r'\s+data-omnis-theme=["\'][^"\']*["\']', "", out, flags=re.IGNORECASE)
         if "<html" not in out.lower():
-            out = (
-                f'<!DOCTYPE html>\n<html lang="en" data-omnis-theme="{ui_theme}">\n<head>\n  <meta charset="UTF-8" />\n'
-                f'  <meta name="viewport" content="width=device-width, initial-scale=1.0" />\n'
-                f'  <title>{project_name}</title>\n  <link rel="stylesheet" href="{OMNIS_UI_STYLESHEET}" />\n'
-                f'  <link rel="stylesheet" href="{entry_css}" />\n</head>\n'
-                f'<body>\n  <header class="ui-navbar"><h1><i data-lucide="sparkles"></i> {project_name}</h1></header>\n'
-                f'  <main class="ui-container">\n{out}\n  </main>\n'
-                f'  <script src="{entry_js}"></script>\n</body>\n</html>'
-            )
-        if "data-omnis-theme=" not in out.lower():
+            if include_omnis_ui:
+                out = (
+                    f'<!DOCTYPE html>\n<html lang="en" data-omnis-theme="{ui_theme}">\n<head>\n  <meta charset="UTF-8" />\n'
+                    f'  <meta name="viewport" content="width=device-width, initial-scale=1.0" />\n'
+                    f'  <title>{project_name}</title>\n  <link rel="stylesheet" href="{OMNIS_UI_STYLESHEET}" />\n'
+                    f'  <link rel="stylesheet" href="{entry_css}" />\n</head>\n'
+                    f'<body>\n  <header class="ui-navbar"><h1><i data-lucide="sparkles"></i> {project_name}</h1></header>\n'
+                    f'  <main class="ui-container">\n{out}\n  </main>\n'
+                    f'  <script src="{entry_js}"></script>\n</body>\n</html>'
+                )
+            else:
+                out = (
+                    f'<!DOCTYPE html>\n<html lang="en">\n<head>\n  <meta charset="UTF-8" />\n'
+                    f'  <meta name="viewport" content="width=device-width, initial-scale=1.0" />\n'
+                    f'  <title>{project_name}</title>\n'
+                    f'  <link rel="stylesheet" href="{entry_css}" />\n</head>\n'
+                    f'<body>\n  <main>\n{out}\n  </main>\n'
+                    f'  <script src="{entry_js}"></script>\n</body>\n</html>'
+                )
+        if include_omnis_ui and "data-omnis-theme=" not in out.lower():
             out = re.sub(
                 r"<html\b([^>]*)>",
                 rf'<html\1 data-omnis-theme="{ui_theme}">',
@@ -1143,7 +1166,7 @@ CRITICAL TEST RULES:
                 count=1,
                 flags=re.IGNORECASE,
             )
-        if OMNIS_UI_STYLESHEET not in out:
+        if include_omnis_ui and OMNIS_UI_STYLESHEET not in out:
             ui_css_tag = f'  <link rel="stylesheet" href="{OMNIS_UI_STYLESHEET}" />\n'
             if f'href="{entry_css}"' in out:
                 out = out.replace(f'<link rel="stylesheet" href="{entry_css}"', f'{ui_css_tag.strip()}\n  <link rel="stylesheet" href="{entry_css}"', 1)
@@ -1156,18 +1179,24 @@ CRITICAL TEST RULES:
                 out = out.replace("</body>", f'  <script src="{entry_js}"></script>\n</body>', 1)
             else:
                 out += f'\n<script src="{entry_js}"></script>\n'
-        missing_vendor_scripts = [s for s in OMNIS_UI_SCRIPTS if s not in out]
-        if missing_vendor_scripts:
-            vendor_block = "\n".join(f'  <script src="{s}"></script>' for s in missing_vendor_scripts)
-            entry_script_pat = re.compile(rf'(\s*<script[^>]+src=["\']{re.escape(entry_js)}["\'][^>]*></script>)', re.IGNORECASE)
-            if entry_script_pat.search(out):
-                out = entry_script_pat.sub(lambda m: f"\n{vendor_block}{m.group(1)}", out, count=1)
-            elif "</body>" in out:
-                out = out.replace("</body>", f"{vendor_block}\n</body>", 1)
+        if include_omnis_ui:
+            missing_vendor_scripts = [s for s in OMNIS_UI_SCRIPTS if s not in out]
+            if missing_vendor_scripts:
+                vendor_block = "\n".join(f'  <script src="{s}"></script>' for s in missing_vendor_scripts)
+                entry_script_pat = re.compile(rf'(\s*<script[^>]+src=["\']{re.escape(entry_js)}["\'][^>]*></script>)', re.IGNORECASE)
+                if entry_script_pat.search(out):
+                    out = entry_script_pat.sub(lambda m: f"\n{vendor_block}{m.group(1)}", out, count=1)
+                elif "</body>" in out:
+                    out = out.replace("</body>", f"{vendor_block}\n</body>", 1)
         if "<h1" not in out.lower():
+            hdr = (
+                f'\n  <header class="ui-navbar"><h1><i data-lucide="sparkles"></i> {project_name}</h1></header>'
+                if include_omnis_ui
+                else f'\n  <header><h1>{project_name}</h1></header>'
+            )
             out = re.sub(
                 r"(<body[^>]*>)",
-                rf'\1\n  <header class="ui-navbar"><h1><i data-lucide="sparkles"></i> {project_name}</h1></header>',
+                rf'\1{hdr}',
                 out,
                 count=1,
                 flags=re.IGNORECASE,
@@ -1719,59 +1748,116 @@ INSTRUCTIONS:
 
         if use_live_ollama:
             coder_model = self.select_live_model("coder")
+            display_model = self.active_display_model("coder")
+            is_frontier = display_model.startswith(("omniroute/", "hybrid/"))
+            html_limit = 14000 if is_frontier else 4200
+            css_limit = 10000 if is_frontier else 3600
+            js_limit = 12000 if is_frontier else 4000
+
             if on_progress:
-                on_progress(f"Updating index.html for '{edit_objective}' with {coder_model}...")
-            html_edit_prompt = f"""Update the existing `index.html` below to implement this follow-up user request:
-FOLLOW-UP REQUEST: "{edit_objective}"
+                on_progress(f"Updating index.html for '{edit_objective}' with {display_model}...")
+            ui_guidance = (
+                "DESIGN FREEDOM: Build bespoke, modern HTML/CSS matching the app's existing aesthetic. "
+                "Do NOT add any generic theme-switcher dropdown or /omnis_ui/ tags."
+                if is_frontier
+                else OMNIS_UI_PROMPT_CHEATSHEET
+            )
+            html_edit_prompt = f"""Update the existing `index.html` below to implement this follow-up user upgrade request:
+FOLLOW-UP UPGRADE REQUEST: "{edit_objective}"
 PROJECT NAME: "{project_name}"
-THEME: "{ui_theme}"
 
-{OMNIS_UI_PROMPT_CHEATSHEET}
+{ui_guidance}
 
-EXISTING `index.html` (PRESERVE ALL EXISTING FEATURES & IDS: {json.dumps(dom_ids)}):
+EXISTING `index.html` (PRESERVE ALL EXISTING WORKING FEATURES & IDS: {json.dumps(dom_ids)}):
 ```html
-{existing_html[:3800]}
+{existing_html[:html_limit]}
 ```
 
 CRITICAL RULES:
-- Keep ALL existing interactive controls, sections, and required IDs ({json.dumps(dom_ids)}) intact!
-- Cleanly add the new UI elements, buttons, badges, or panels needed for "{edit_objective}" with clear `id` attributes and `<i data-lucide="..."></i>` icons.
+- Keep ALL existing working controls, sections, and required IDs ({json.dumps(dom_ids)}) intact unless the user explicitly asked to remove them!
+- Cleanly implement "{edit_objective}" with semantic HTML elements and clear `id` attributes.
 - Keep `<link rel="stylesheet" href="{entry_css}" />` and `<script src="{entry_js}"></script>` (NO external CDNs, NO `type="module"`).
 - Output ONLY the complete updated raw HTML file."""
 
             updated_raw_html = _strip_think_and_fences(
-                self._call_ollama(model=coder_model, prompt=html_edit_prompt, max_tokens=2200, temperature=0.15)
+                self._call_ollama(
+                    model=coder_model,
+                    prompt=html_edit_prompt,
+                    max_tokens=5120 if is_frontier else 2400,
+                    temperature=0.25 if is_frontier else 0.15,
+                )
             )
             updated_html = self._ensure_html_contract(
-                updated_raw_html, project_name, entry_css, entry_js, dom_ids, needs_canvas, ui_theme=ui_theme
+                updated_raw_html,
+                project_name,
+                entry_css,
+                entry_js,
+                dom_ids,
+                needs_canvas,
+                ui_theme=ui_theme,
+                include_omnis_ui=not is_frontier,
             )
 
             if on_progress:
-                on_progress(f"Updating {entry_js} logic for '{edit_objective}' with {coder_model}...")
-            js_edit_prompt = f"""Update the existing browser JavaScript file `{entry_js}` below to implement this follow-up request:
-FOLLOW-UP REQUEST: "{edit_objective}"
+                on_progress(f"Updating {entry_css} styling for '{edit_objective}' with {display_model}...")
+            css_edit_prompt = f"""Update the existing `{entry_css}` stylesheet below so it beautifully styles all existing elements AND the new changes for:
+FOLLOW-UP UPGRADE REQUEST: "{edit_objective}"
 
 UPDATED `index.html`:
 ```html
-{updated_html[:3600]}
+{updated_html[:html_limit]}
+```
+
+EXISTING `{entry_css}`:
+```css
+{existing_css[:css_limit]}
+```
+
+CRITICAL RULES:
+- Preserve all working responsive styles and visual polish; add clean, cohesive CSS for every new section/control added for "{edit_objective}".
+- Output ONLY raw CSS code (no markdown fences or explanation)."""
+
+            updated_css_raw = _strip_think_and_fences(
+                self._call_ollama(
+                    model=coder_model,
+                    prompt=css_edit_prompt,
+                    max_tokens=4096 if is_frontier else 2000,
+                    temperature=0.25 if is_frontier else 0.15,
+                )
+            )
+            updated_css = updated_css_raw.strip() if len(updated_css_raw.strip()) >= 80 else existing_css
+
+            if on_progress:
+                on_progress(f"Updating {entry_js} logic for '{edit_objective}' with {display_model}...")
+            js_edit_prompt = f"""Update the existing browser JavaScript file `{entry_js}` below to implement this follow-up upgrade request:
+FOLLOW-UP UPGRADE REQUEST: "{edit_objective}"
+
+UPDATED `index.html`:
+```html
+{updated_html[:html_limit]}
 ```
 
 EXISTING `{entry_js}`:
 ```javascript
-{existing_js[:3600]}
+{existing_js[:js_limit]}
 ```
 
 CRITICAL RULES:
 - Preserve ALL existing working features, state, and event listeners!
 - Implement complete, runnable browser ES6 logic for "{edit_objective}" using ONLY element IDs present in `index.html` above (always null-guard `document.getElementById(...)`).
-- NO `import`/`export` module syntax, NO `require()`. Use `if (window.OmnisUI) OmnisUI.toast("...", "success")` on user actions.
+- NO `import`/`export` module syntax, NO `require()`.
 - Output ONLY the complete updated raw JavaScript file."""
 
-            updated_js = _sanitize_browser_js(_strip_think_and_fences(
-                self._call_ollama(model=coder_model, prompt=js_edit_prompt, max_tokens=2600, temperature=0.15)
+            updated_js_raw = _sanitize_browser_js(_strip_think_and_fences(
+                self._call_ollama(
+                    model=coder_model,
+                    prompt=js_edit_prompt,
+                    max_tokens=5120 if is_frontier else 2600,
+                    temperature=0.2 if is_frontier else 0.15,
+                )
             ))
-            updated_css = existing_css
-            model_used = coder_model
+            updated_js = updated_js_raw.strip() if len(updated_js_raw.strip()) >= 40 else existing_js
+            model_used = display_model
         else:
             model_used = "local-deterministic-engine"
             slug = _slug_id(edit_objective[:28], "feature-upgrade")

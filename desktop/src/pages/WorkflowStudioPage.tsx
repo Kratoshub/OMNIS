@@ -56,6 +56,9 @@ export function WorkflowStudioPage() {
   const [error, setError] = useState("");
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [activeSkill, setActiveSkill] = useState<"builder" | "data">("builder");
+  const [upgradeTargetId, setUpgradeTargetId] = useState<string | null>(null);
+  const [upgradePrompt, setUpgradePrompt] = useState("");
+  const [upgradeStatusMap, setUpgradeStatusMap] = useState<Record<string, string>>({});
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -79,6 +82,32 @@ export function WorkflowStudioPage() {
       if (Array.isArray(list)) setWorkflows(list);
     } catch {
       // Keep current list on transient offline state
+    }
+  };
+
+  const handleUpgradeWorkflow = async (wfId: string, name: string) => {
+    const clean = upgradePrompt.trim();
+    if (clean.length < 3 || !api.upgradeAutonomousWorkflow) return;
+    setActionBusyId(`${wfId}:upgrade`);
+    setError("");
+    setCoreState("AI_THINKING", `Upgrading ${name} with live AI synthesis…`);
+    try {
+      const res = await api.upgradeAutonomousWorkflow(wfId, clean);
+      const files = Array.isArray(res?.files_updated) ? (res.files_updated as string[]).join(", ") : "project files";
+      const mdl = String(res?.model_used ?? "AI");
+      setUpgradeStatusMap((prev) => ({
+        ...prev,
+        [wfId]: `✓ Upgraded (${files}) via ${mdl} — click Launch App to preview`,
+      }));
+      setUpgradePrompt("");
+      setUpgradeTargetId(null);
+      setCoreState("SUCCESS", `Upgraded ${name} successfully.`);
+      await loadWorkflows();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : `Failed to upgrade ${name}.`);
+      setCoreState("ERROR", `Upgrade failed for ${name}.`);
+    } finally {
+      setActionBusyId(null);
     }
   };
 
@@ -673,6 +702,22 @@ export function WorkflowStudioPage() {
                           <button
                             type="button"
                             className="btn-glass"
+                            style={{
+                              padding: "5px 11px",
+                              borderColor: upgradeTargetId === id ? "rgba(56, 232, 255, 0.45)" : undefined,
+                              color: upgradeTargetId === id ? "var(--cyan)" : undefined,
+                            }}
+                            disabled={actionBusyId !== null}
+                            onClick={() => {
+                              setUpgradeTargetId((prev) => (prev === id ? null : id));
+                              setUpgradePrompt("");
+                            }}
+                          >
+                            ✦ Upgrade / Edit
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-glass"
                             style={{ padding: "5px 11px" }}
                             onClick={() => {
                               setActiveProject(projId);
@@ -703,6 +748,69 @@ export function WorkflowStudioPage() {
                       style={{ width: `${Math.max(4, pct)}%` }}
                     />
                   </div>
+                  {upgradeStatusMap[id] && (
+                    <div
+                      style={{
+                        marginTop: 8,
+                        padding: "6px 10px",
+                        borderRadius: 8,
+                        fontSize: 11.5,
+                        color: "var(--emerald)",
+                        background: "rgba(16, 185, 129, 0.08)",
+                        border: "1px solid rgba(16, 185, 129, 0.28)",
+                      }}
+                    >
+                      {upgradeStatusMap[id]}
+                    </div>
+                  )}
+                  {upgradeTargetId === id && (
+                    <div
+                      style={{
+                        marginTop: 10,
+                        padding: "10px 12px",
+                        borderRadius: 10,
+                        border: "1px solid rgba(56, 232, 255, 0.25)",
+                        background: "rgba(7, 11, 18, 0.68)",
+                        display: "grid",
+                        gap: 8,
+                      }}
+                    >
+                      <div style={{ fontSize: 11, color: "var(--cyan)", letterSpacing: "0.06em", textTransform: "uppercase" }}>
+                        ✦ Live Project Upgrade — edits index.html, styles.css &amp; app.js in place
+                      </div>
+                      <textarea
+                        rows={2}
+                        className="omnis-input"
+                        placeholder="Describe what to change or add (e.g., remove theme dropdown, add trainer showcase cards, add BMI calculator, polish mobile menu)…"
+                        value={upgradePrompt}
+                        onChange={(e) => setUpgradePrompt(e.target.value)}
+                      />
+                      <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+                        <button
+                          type="button"
+                          className="btn-glass"
+                          style={{ padding: "5px 11px", fontSize: 11.5 }}
+                          onClick={() => {
+                            setUpgradeTargetId(null);
+                            setUpgradePrompt("");
+                          }}
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-gold"
+                          style={{ padding: "5px 12px", fontSize: 11.5 }}
+                          disabled={actionBusyId !== null || upgradePrompt.trim().length < 3}
+                          onClick={() =>
+                            void handleUpgradeWorkflow(id, String(wf.project_name ?? wf.objective ?? "Project"))
+                          }
+                        >
+                          {actionBusyId === `${id}:upgrade` ? "Upgrading App…" : "Apply Upgrade →"}
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </motion.article>
               );
             })

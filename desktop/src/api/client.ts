@@ -511,6 +511,7 @@ export interface ApiClient {
   resumeAutonomousWorkflow(workflowId: string): Promise<Json>;
   cancelAutonomousWorkflow(workflowId: string): Promise<Json>;
   deleteAutonomousWorkflow?(workflowId: string): Promise<Json>;
+  upgradeAutonomousWorkflow?(workflowId: string, instruction: string): Promise<Json>;
   checkWorkflowDeadlineBreach(workflowId: string, payload?: { simulated_elapsed_seconds?: number; blocker?: string }): Promise<Json>;
   notificationHub(category?: string): Promise<Json>;
   notificationPreferences?(): Promise<Json>;
@@ -1190,6 +1191,10 @@ export const api: ApiClient = {
   deleteAutonomousWorkflow: (workflowId) => request<Json>(
     `/system/workflows/${encodeURIComponent(workflowId)}?user_id=${encodeURIComponent(userId())}`,
     { method: "DELETE" },
+  ),
+  upgradeAutonomousWorkflow: (workflowId, instruction) => post<Json>(
+    `/system/workflows/${encodeURIComponent(workflowId)}/upgrade`,
+    { user_id: userId(), instruction },
   ),
   checkWorkflowDeadlineBreach: (workflowId, payload = {}) => post<Json>(
     `/system/workflows/${encodeURIComponent(workflowId)}/check-breach`,
