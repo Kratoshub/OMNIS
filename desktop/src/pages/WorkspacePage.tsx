@@ -119,6 +119,16 @@ export function WorkspacePage() {
   const [voiceListening, setVoiceListening] = useState(false);
   const [voiceSpeaking, setVoiceSpeaking] = useState(false);
   const [expandedContextMsgId, setExpandedContextMsgId] = useState<string | null>(null);
+  const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
+
+  const handleCopyMessage = (msgId: string, text: string) => {
+    if (!text) return;
+    void navigator.clipboard?.writeText(text);
+    setCopiedMsgId(msgId);
+    window.setTimeout(() => {
+      setCopiedMsgId((cur) => (cur === msgId ? null : cur));
+    }, 1600);
+  };
 
   const [builderGraph, setBuilderGraph] = useState<Json | null>(null);
   const [builderArch, setBuilderArch] = useState<Json | null>(null);
@@ -750,11 +760,31 @@ export function WorkspacePage() {
                     initial="initial"
                     animate="animate"
                   >
-                    <div className="omnis-msg-meta">
-                      <strong style={{ color: msg.role === "user" ? "var(--gold-bright)" : "var(--cyan)" }}>
-                        {msg.role === "user" ? "You" : "OMNIS"}
-                      </strong>
-                      <span>{msg.streaming ? "Streaming…" : ""}</span>
+                    <div className="omnis-msg-meta" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <strong style={{ color: msg.role === "user" ? "var(--gold-bright)" : "var(--cyan)" }}>
+                          {msg.role === "user" ? "You" : "OMNIS"}
+                        </strong>
+                        <span>{msg.streaming ? "Streaming…" : ""}</span>
+                      </div>
+                      {!msg.streaming && msg.content.trim().length > 0 && (
+                        <button
+                          type="button"
+                          className="btn-glass"
+                          data-testid={`copy-msg-${msg.role}`}
+                          onClick={() => handleCopyMessage(msgId, msg.content)}
+                          title={`Copy ${msg.role === "user" ? "your message" : "OMNIS response"}`}
+                          style={{
+                            padding: "2px 8px",
+                            fontSize: 10.5,
+                            borderRadius: 999,
+                            color: copiedMsgId === msgId ? "var(--emerald)" : "var(--text-muted)",
+                            borderColor: copiedMsgId === msgId ? "rgba(52, 211, 153, 0.35)" : undefined,
+                          }}
+                        >
+                          {copiedMsgId === msgId ? "✓ Copied" : "Copy"}
+                        </button>
+                      )}
                     </div>
                     {isAssistant ? (
                       <>

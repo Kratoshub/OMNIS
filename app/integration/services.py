@@ -486,18 +486,20 @@ class RequestPipeline:
                         is_internet_reachable,
                         is_web_access_enabled,
                         needs_live_web_search,
+                        resolve_contextual_web_query,
                         search_web_snippets,
                     )
 
                     if is_web_access_enabled() and needs_live_web_search(request.message) and is_internet_reachable():
-                        clean_label = re.sub(r"^(?:web|search|google)\s*:\s*", "", request.message.strip(), flags=re.IGNORECASE)[:90]
+                        resolved_q = resolve_contextual_web_query(request.message, conversation_history)
+                        clean_label = re.sub(r"^(?:web|search|google)\s*:\s*", "", resolved_q.strip(), flags=re.IGNORECASE)[:90]
                         if on_progress is not None:
                             on_progress(
                                 "web_search",
                                 f"Searching live web for \"{clean_label}\"…",
                                 {"phase": "searching", "query": clean_label, "mode": rmode},
                             )
-                        live_web_hits = search_web_snippets(request.message, max_results=5, timeout=4.5)
+                        live_web_hits = search_web_snippets(resolved_q, max_results=5, timeout=4.5)
                         if live_web_hits:
                             web_search_mode = f"{rmode}_with_web"
                             if on_progress is not None:

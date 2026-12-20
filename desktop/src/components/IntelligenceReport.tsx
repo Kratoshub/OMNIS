@@ -225,19 +225,30 @@ export function parseIntelligenceReport(
   const domain = detectReportDomain(trimmed, userPrompt, userAttachments, trace);
   const meta = DOMAIN_META[domain];
 
-  const hasStructure =
+  const hasRichReportStructure =
     /(^|\n)#{1,4}\s+/m.test(trimmed)
-    || /(^|\n)\s*([-*•]|\d+\.)\s+/m.test(trimmed)
-    || /(^|\n)\*\*[^*\n]{2,64}\*\*:?\s*$/m.test(trimmed)
     || /```/.test(trimmed);
 
-  // Short casual 1-liners stay sleek and natural (except briefings which always get a Briefing Card)
-  if (domain !== "briefing" && !hasStructure && trimmed.length < 130) {
+  const hasStructure =
+    hasRichReportStructure
+    || /(^|\n)\s*([-*•]|\d+\.)\s+/m.test(trimmed)
+    || /(^|\n)\*\*[^*\n]{2,64}\*\*:?\s*$/m.test(trimmed);
+
+  // Fluid conversational & coaching mode:
+  // General/identity chat replies without explicit ### report headings or code blocks
+  // render as clean, natural Obsidian Markdown (no blocky Intelligence Report / Executive Summary / repeating Key Findings).
+  const isFluidGeneralChat =
+    (domain === "general" || domain === "identity")
+    && !hasRichReportStructure
+    && !trace.evidence_insight
+    && !trace.conflicts;
+
+  if (isFluidGeneralChat || (domain !== "briefing" && !hasStructure && trimmed.length < 130)) {
     return {
       domain,
       badge: meta.badge,
       title: "",
-      summary: stripInlineMarkdown(trimmed),
+      summary: trimmed,
       insights: [],
       sections: [],
       compact: true,
@@ -542,7 +553,6 @@ export function IntelligenceReport({
       default:
         return [
           { id: "act-gen-plan", label: "Turn into an action plan", prompt: "Create a step-by-step plan based on this analysis" },
-          { id: "act-gen-brain", label: "Open Project Brain →", to: "/brain" },
         ];
     }
   }, [parsed.domain]);
@@ -574,11 +584,68 @@ export function IntelligenceReport({
     );
   }
 
-  // Compact conversational 1-liner
+  // Fluid conversational / coaching view (clean Obsidian Markdown with clickable links & lists)
   if (parsed.compact) {
+    const renderFluidInline = (line: string) => {
+      const parts = line.split(/(\*\*[^*]+\*\*|\[[^\]]+\]\(https?:\/\/[^\s)]+\)|https?:\/\/[^\s)]+)/g);
+      return parts.map((part, idx) => {
+        if (!part) return null;
+        const boldM = part.match(/^\*\*([^*]+)\*\*$/);
+        if (boldM) return <strong key={idx}>{boldM[1]}</strong>;
+        const mdLink = part.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/);
+        if (mdLink) {
+          return (
+            <a
+              key={idx}
+              href={mdLink[2]}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{ color: "var(--cyan)", textDecoration: "underline", wordBreak: "break-word" }}
+            >
+              {mdLink[1]} ↗
+            </a>
+          );
+        }
+        if (/^https?:\/\/[^\s)]+$/.test(part)) {
+          return (
+            <a
+              key={idx}
+              href={part}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{ color: "var(--cyan)", textDecoration: "underline", wordBreak: "break-all" }}
+            >
+              {part}
+            </a>
+          );
+        }
+        return <span key={idx}>{part.replace(/`([^`]+)`/g, "$1")}</span>;
+      });
+    };
+
+    const fluidLines = parsed.summary.split(/\r?\n/);
     return (
-      <div className="omnis-ir-compact" data-testid="intelligence-report-compact">
-        {parsed.summary}
+      <div
+        className="omnis-ir-compact"
+        data-testid="intelligence-report-compact"
+        style={{ display: "grid", gap: 6, lineHeight: 1.6 }}
+      >
+        {fluidLines.map((rawLine, idx) => {
+          const ln = rawLine.trim();
+          if (!ln) return null;
+          const bulletM = ln.match(/^([-*•]|\d+\.)\s+(.+)$/);
+          if (bulletM) {
+            return (
+              <div key={idx} style={{ display: "flex", gap: 8, paddingLeft: 4 }}>
+                <span style={{ color: "var(--gold-bright)", fontWeight: 600, flexShrink: 0 }}>
+                  {/^\d+\./.test(bulletM[1]) ? bulletM[1] : "•"}
+                </span>
+                <span>{renderFluidInline(bulletM[2])}</span>
+              </div>
+            );
+          }
+          return <div key={idx}>{renderFluidInline(ln)}</div>;
+        })}
       </div>
     );
   }

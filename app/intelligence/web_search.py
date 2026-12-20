@@ -128,6 +128,15 @@ _TASK_RESOURCE_TRIGGER_RE = re.compile(
 )
 
 
+_VIDEO_LINK_TRIGGER_RE = re.compile(
+    r"\b(?:show\s+me\s+(?:with\s+)?a\s+video|youtube\s+(?:video|link|tutorial)?|video\s+(?:tutorial|link|guide)|"
+    r"find\s+(?:a|the)\s+(?:youtube\s+)?video|search\s+(?:it|that|this)\s+and\s+(?:give|send)\s+me\s+(?:the\s+|a\s+)?link|"
+    r"(?:give|send|share|find)\s+me\s+(?:the\s+|a\s+)?(?:youtube\s+|video\s+)?links?|"
+    r"watch\s+(?:a\s+)?(?:video|tutorial))\b",
+    re.IGNORECASE,
+)
+
+
 def needs_live_web_search(message: str) -> bool:
     """Return True when a General Intelligence query likely needs fresh real-time web/browser info."""
     text = (message or "").strip()
@@ -137,11 +146,45 @@ def needs_live_web_search(message: str) -> bool:
         return True
     if _URL_RE.search(text):
         return True
+    if _VIDEO_LINK_TRIGGER_RE.search(text):
+        return True
     if _SKIP_CODING_RE.search(text):
         return False
     if _TASK_RESOURCE_TRIGGER_RE.search(text):
         return True
     return bool(_LIVE_SEARCH_TRIGGER_RE.search(text))
+
+
+def resolve_contextual_web_query(message: str, conversation_history: str = "") -> str:
+    """Resolve pronoun/follow-up search requests like 'show me with a video' or 'search it and give me the link'."""
+    text = (message or "").strip()
+    is_video_req = bool(_VIDEO_LINK_TRIGGER_RE.search(text))
+    is_pronoun_followup = bool(re.search(
+        r"\b(?:show\s+me\s+(?:with\s+)?a\s+video|search\s+(?:it|that|this)|give\s+me\s+the\s+link|send\s+(?:me\s+)?the\s+link|for\s+(?:it|that|this))\b",
+        text,
+        re.IGNORECASE,
+    ))
+    if not (is_pronoun_followup and conversation_history):
+        return text
+
+    # Look at the last 1200 chars of conversation history for a quoted search suggestion or concrete topic
+    tail = conversation_history[-1400:]
+    quoted_matches = re.findall(r'[“"\']([^“"\']{6,95})[”"\']', tail)
+    # Prefer the most recent quoted phrase that isn't a generic system phrase
+    for candidate in reversed(quoted_matches):
+        cand = candidate.strip()
+        if len(cand.split()) >= 2 and not re.search(r"^(?:google\s+tasks|open\s+project|real-time)", cand, re.IGNORECASE):
+            return f"youtube video {cand}" if is_video_req else cand
+
+    # Otherwise extract the last substantive user/assistant line before this follow-up
+    lines = [ln.strip() for ln in tail.splitlines() if ln.strip()]
+    for ln in reversed(lines):
+        cleaned = re.sub(r"^(?:user|assistant)\s*:\s*", "", ln, flags=re.IGNORECASE).strip()
+        cleaned = re.sub(r"\[[^\]]+\]", "", cleaned).strip()
+        if len(cleaned) >= 18 and not _VIDEO_LINK_TRIGGER_RE.search(cleaned):
+            short_topic = cleaned[:100].strip(" .?!:")
+            return f"youtube video tutorial {short_topic}" if is_video_req else short_topic
+    return text
 
 
 def _is_safe_public_url(url: str) -> bool:
@@ -379,18 +422,23 @@ def search_web_snippets(query: str, *, max_results: int = 5, timeout: float = 4.
             ).strip()
 
     if clean_q:
-        with ThreadPoolExecutor(max_workers=3) as pool:
+        is_video_q = bool(_VIDEO_LINK_TRIGGER_RE.search(raw_text) or re.match(r"^youtube\s+video\b", clean_q, re.IGNORECASE))
+        video_topic = re.sub(r"^(?:youtube\s+video\s+(?:tutorial\s+)?|video\s+(?:tutorial\s+)?)", "", clean_q, flags=re.IGNORECASE).strip()
+        with ThreadPoolExecutor(max_workers=4 if is_video_q else 3) as pool:
+            f_yt = pool.submit(_search_bing_rss, f"site:youtube.com/watch {video_topic}", max_results, timeout) if is_video_q else None
             f_news = pool.submit(_search_google_news_rss, clean_q, max_results, timeout)
             f_bing = pool.submit(_search_bing_rss, clean_q, max_results, timeout)
             f_wiki = pool.submit(_search_wikipedia, clean_q, 2, timeout)
+            yt_hits = f_yt.result() if f_yt is not None else []
             news_hits = f_news.result()
             bing_hits = f_bing.result()
             wiki_hits = f_wiki.result()
 
-        # Merge & deduplicate by normalized title, prioritizing Bing Web + Google News + Wikipedia
+        # Merge & deduplicate by normalized title, prioritizing YouTube watch videos when a video was requested
         seen_titles: set[str] = {r["title"].lower()[:60] for r in results}
         merged: list[dict[str, str]] = []
-        for bucket in (news_hits[:3], bing_hits[:4], wiki_hits[:2]):
+        buckets = (yt_hits[:4], bing_hits[:3], news_hits[:2], wiki_hits[:1]) if is_video_q else (news_hits[:3], bing_hits[:4], wiki_hits[:2])
+        for bucket in buckets:
             for item in bucket:
                 key = item.get("title", "").lower()[:60]
                 if key and key not in seen_titles:
