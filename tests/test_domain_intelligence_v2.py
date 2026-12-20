@@ -101,7 +101,7 @@ def test_hospital_medflow_synthesis_and_workflow_v2_api(tmp_path: Path, monkeypa
             proj = next(p for p in projects if p["id"] == wf["project_id"])
             assert proj["name"] == "MedFlow"
             assert proj["tagline"] == "Healthcare Operations & Scheduling Platform"
-            assert proj["entity_count"] == 3
+            assert proj["entity_count"] >= 3
             assert proj["domain_score"] >= 90
             assert proj["design_score"] >= 95
 

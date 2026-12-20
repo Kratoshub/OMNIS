@@ -186,24 +186,23 @@ def test_live_app_runner_reports_unhealthy_process_as_not_running(tmp_path: Path
 # ---------------------------------------------------------------------------
 def test_version_metadata_is_unified_to_1_3_0() -> None:
     repo = Path(__file__).resolve().parents[1]
-    assert 'version = "1.3.0"' in (repo / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'version="1.3.0"' in (repo / "app" / "main.py").read_text(encoding="utf-8")
+    assert 'version = "2.0.0"' in (repo / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'version="2.0.0"' in (repo / "app" / "main.py").read_text(encoding="utf-8")
     pkg = json.loads((repo / "desktop" / "package.json").read_text(encoding="utf-8"))
     lock = json.loads((repo / "desktop" / "package-lock.json").read_text(encoding="utf-8"))
-    assert pkg["version"] == "1.3.0"
-    assert lock["version"] == "1.3.0"
+    assert pkg["version"] == "2.0.0"
+    assert lock["version"] == "2.0.0"
 
 
 # ---------------------------------------------------------------------------
-# F-11: PDF Page-Count Safety Limit
+# F-11: PDF Page-Count Safety Limit (Graceful V2 Cap at MAX_PDF_PAGES)
 # ---------------------------------------------------------------------------
 def test_pdf_extractor_rejects_pdfs_exceeding_page_limit() -> None:
-    fake_reader = SimpleNamespace(is_encrypted=False, pages=[object()] * (MAX_PDF_PAGES + 1))
-    with (
-        patch("pypdf.PdfReader", return_value=fake_reader),
-        pytest.raises(ValueError, match="page safety limit"),
-    ):
-        _extract_pdf("huge.pdf", b"%PDF-1.4")
+    fake_page = SimpleNamespace(extract_text=lambda: "Page text")
+    fake_reader = SimpleNamespace(is_encrypted=False, pages=[fake_page] * (MAX_PDF_PAGES + 5))
+    with patch("pypdf.PdfReader", return_value=fake_reader):
+        text = _extract_pdf("huge.pdf", b"%PDF-1.4")
+    assert "truncated" in text.lower() or f"{MAX_PDF_PAGES}" in text
 
 
 # ---------------------------------------------------------------------------

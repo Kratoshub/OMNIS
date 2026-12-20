@@ -167,8 +167,8 @@ class ContextWindowManager:
             compacted = compact_long_conversation(
                 turns,
                 verbatim_tail=10,
-                max_summary_chars=max(1200, min(2400, self._max_chars // 2)),
-                max_verbatim_chars=max(2000, self._max_chars),
+                max_summary_chars=max(1200, min(2400, self.max_chars // 2)),
+                max_verbatim_chars=max(2000, self.max_chars),
             )
             return str(compacted["rendered"])
         return "\n".join(f"{turn.role}: {turn.content}" for turn in self.fit(turns))

@@ -1351,6 +1351,74 @@ class RequestPipeline:
                 },
             )
 
+        # Live Installed Plugins fast-path (answered directly from live PluginRegistry)
+        conv_brain = getattr(self, "_conversation_brain", None)
+        plugin_reg = getattr(conv_brain, "_plugins", None) if conv_brain is not None else None
+        if (
+            not response_instruction
+            and plugin_reg is not None
+            and re.search(r"\b(?:what\s+plugins|installed\s+plugins|list\s+(?:my\s+|all\s+)?plugins|available\s+plugins)\b", request.message, re.IGNORECASE)
+        ):
+            plugins_list = plugin_reg.list_plugins()
+            lines = [f"- **{p.get('name', p.get('id'))}** (`{p.get('id')}`) — {p.get('description', '')}" for p in plugins_list]
+            msg = f"### Installed OMNIS Plugins ({len(plugins_list)})\n" + "\n".join(lines)
+            if on_token is not None:
+                on_token(msg)
+            return AgentResponse(
+                request.id,
+                Intent.QUESTION,
+                "ANSWERED",
+                msg,
+                {
+                    "model": "OMNIS Plugin Registry",
+                    "confidence": 1.0,
+                    "plugins": plugins_list,
+                    "verification": {
+                        "verification_passed": True,
+                        "verification_result": "verified",
+                        "risk_level": "low",
+                        "source": "capability_registry",
+                        "confidence": 1.0,
+                    },
+                },
+            )
+
+        # Live Active Mission fast-path (answered directly from live MissionService)
+        missions_svc = getattr(self, "_missions", None) or (getattr(conv_brain, "_missions", None) if conv_brain is not None else None)
+        if (
+            not response_instruction
+            and missions_svc is not None
+            and re.match(r"^(?:please\s+)?(?:what\s+(?:is|are)\s+my\s+(?:active|current)\s+missions?|show\s+my\s+(?:active|current)\s+missions?|list\s+(?:my\s+)?missions?)[?!.\s]*$", request.message.strip(), re.IGNORECASE)
+        ):
+            m_list = missions_svc.list(request.user_id) if hasattr(missions_svc, "list") else []
+            if m_list:
+                lines = [
+                    f"- **{getattr(m, 'title', None) or (m.get('title') if isinstance(m, dict) else 'Mission')}** (`{getattr(m, 'status', None) or (m.get('status') if isinstance(m, dict) else 'active')}`)"
+                    for m in m_list[:8]
+                ]
+                msg = f"### Active OMNIS Missions ({len(m_list)})\n" + "\n".join(lines)
+            else:
+                msg = "You currently have **0 active missions** registered."
+            if on_token is not None:
+                on_token(msg)
+            return AgentResponse(
+                request.id,
+                Intent.QUESTION,
+                "ANSWERED",
+                msg,
+                {
+                    "model": "OMNIS Mission Registry",
+                    "confidence": 1.0,
+                    "verification": {
+                        "verification_passed": True,
+                        "verification_result": "verified",
+                        "risk_level": "low",
+                        "source": "capability_registry",
+                        "confidence": 1.0,
+                    },
+                },
+            )
+
         # ------------------------------------------------------------------
         # DOMAIN 7: WORKFLOW STUDIO (Autonomous & Unified Orchestration)
         # Only wakes when Workflow Studio is an active routed domain!
@@ -2465,6 +2533,13 @@ class AgentCoordinator:
                 ),
                 conversation_history=conversation_history,
             )
+            ev_after = result.data.get("evidence_insight")
+            if (
+                result.status == "ANSWERED"
+                and isinstance(ev_after, dict)
+                and isinstance(ev_after.get("calibrated_confidence"), (int, float))
+            ):
+                result.data["confidence"] = round(float(ev_after["calibrated_confidence"]), 3)
         result.data["explainability"] = self._explainability.build(
             request.id, result.message, report.as_dict(), reflection, result.data,
         )

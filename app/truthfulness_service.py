@@ -189,10 +189,10 @@ class TruthfulnessService:
             )
             effective_confidence = (
                 max(confidence, 0.92)
-                if web_grounded_verified
+                if (web_grounded_verified and not has_calibrated_evidence)
                 else (
                     max(confidence, review_conf, 0.78)
-                    if general_knowledge_verified and review_conf >= 0.7
+                    if (general_knowledge_verified and review_conf >= 0.7 and not has_calibrated_evidence)
                     else (
                         max(confidence, 0.75)
                         if has_calibrated_evidence and (identity_verified or claim_verified)

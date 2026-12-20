@@ -1034,13 +1034,26 @@ class GoogleWorkspaceIntelligenceService:
             pass
         omnis_tasks_list: list[dict[str, Any]] = []
         try:
-            for t in self._tasks.list_tasks(user_id)[:30]:
-                omnis_tasks_list.append({
-                    "id": str(getattr(t, "id", "")),
-                    "title": str(getattr(t, "title", "")),
-                    "status": str(getattr(t, "status", "open")),
-                    "priority": str(getattr(t, "priority", "normal")),
-                })
+            raw_omnis_tasks = (
+                self._tasks.list(user_id)
+                if hasattr(self._tasks, "list")
+                else self._tasks.list_tasks(user_id)
+            )
+            for t in raw_omnis_tasks[:30]:
+                if isinstance(t, dict):
+                    omnis_tasks_list.append({
+                        "id": str(t.get("id", "")),
+                        "title": str(t.get("title", "")),
+                        "status": str(t.get("status", "open")),
+                        "priority": str(t.get("priority", "normal")),
+                    })
+                else:
+                    omnis_tasks_list.append({
+                        "id": str(getattr(t, "id", "")),
+                        "title": str(getattr(t, "title", "")),
+                        "status": str(getattr(t, "status", "open")),
+                        "priority": str(getattr(t, "priority", "normal")),
+                    })
         except Exception:  # noqa: BLE001, S110
             pass
 
@@ -2830,7 +2843,7 @@ class GoogleWorkspaceIntelligenceService:
     # -------------------------------------------------------------------------
     _GOOGLE_COMMAND_PATTERNS: tuple[re.Pattern[str], ...] = (
         re.compile(r"\bgoogle\s+(?:calendar|maps?|gmail|drive|docs?|sheets?|tasks?|workspace|suite|tools?|sync|account)\b", re.IGNORECASE),
-        re.compile(r"\b(?:on\s+(?:my\s+)?calendar|my\s+(?:calendar|schedule|agenda|meetings?)|(?:today(?:'s)?|tomorrow(?:'s)?|this\s+week(?:'s)?)\s+(?:calendar|schedule|agenda|meetings?|events?)|(?:check|show|list|read|summarize|what(?:'s|\s+is)|anything|do\s+i\s+have|are\s+there|how\s+many)\s+(?:on\s+)?(?:my\s+)?(?:any\s+)?(?:upcoming\s+|today(?:'s)?\s+)?(?:calendar|schedule|agenda|meetings?|events?|appointments?)|upcoming\s+(?:meetings?|events?)|meetings?\s+(?:today|tomorrow|this\s+week)|(?:schedule|reschedule|cancel)\s+(?:a\s+)?(?:meeting|event|call))\b", re.IGNORECASE),
+        re.compile(r"\b(?:on\s+(?:my\s+)?calendar|my\s+(?:calendar|schedule|agenda|meetings?)|(?:today(?:'s)?|tomorrow(?:'s)?|this\s+week(?:'s)?)\s+(?:calendar|schedule|agenda|meetings?|events?)|(?:check|show|list|read|summarize|what(?:'s|\s+is)|anything|do\s+i\s+have|are\s+there|how\s+many)\s+(?:on\s+)?(?:my\s+)?(?:any\s+)?(?:upcoming\s+|today(?:'s)?\s+)?(?:calendar|schedule|agenda|meetings?|events?|appointments?)|what\s+(?:meetings?|events?|appointments?|calls?)\s+do\s+i\s+have|upcoming\s+(?:meetings?|events?)|meetings?\s+(?:today|tomorrow|this\s+week)|(?:schedule|reschedule|cancel)\s+(?:a\s+)?(?:meeting|event|call))\b", re.IGNORECASE),
         re.compile(r"\breschedule\s+(?:(?:a\s+)?(?:meeting|event|call)\s+)?['\"][^'\"]+['\"]", re.IGNORECASE),
         re.compile(r"\b(?:traffic\s+to|route\s+from|commute\s+to|when\s+should\s+i\s+leave|how\s+long\s+to\s+drive)\b", re.IGNORECASE),
         re.compile(r"\b(?:check\s+(?:my\s+)?(?:gmail|inbox|e?mails?)|(?:do\s+i\s+have|how\s+many|any)\s+(?:unread\s+|new\s+|important\s+)?e?mails?|urgent\s+e?mails?|unread\s+e?mails?|(?:send|draft)\s+(?:an?\s+)?e?mail\s+to)\b", re.IGNORECASE),

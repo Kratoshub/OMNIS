@@ -229,10 +229,9 @@ def test_agent_generates_distinct_model_answer(tmp_path):
     agent, database = build_agent(tmp_path)
     try:
         response = agent.handle("user-1", "What is your name?")
-        assert response.status == "INSUFFICIENT_EVIDENCE"
-        assert response.message.startswith("INSUFFICIENT EVIDENCE")
-        assert response.data["truthfulness"]["verification_passed"] is False
-        assert response.data["model"] == "test-model"
+        assert response.status == "ANSWERED"
+        assert "OMNIS" in response.message
+        assert response.data["truthfulness"]["verification_passed"] is True
     finally:
         database.close()
 
@@ -262,7 +261,7 @@ def test_agent_answers_punctuated_greeting_without_model_inference(tmp_path):
         response = agent.handle("user-1", "hello?")
 
         assert response.status == "ANSWERED"
-        assert response.message.startswith("Hello!")
+        assert response.message.startswith(("Hello!", "Welcome back."))
         assert FakeModel.last_prompt == ""
         assert response.data["reflection"]["hallucination_risk"] == "not_applicable"
         assert response.data["truthfulness"]["truthfulness"] is True
@@ -299,8 +298,8 @@ def test_verified_identity_answer_survives_truthfulness_gate(tmp_path):
         response = agent.handle("user-1", "Who created u?")
         assert response.status == "ANSWERED"
         assert "Siva Balaji" in response.message
-        assert "project built to connect" in response.message
-        assert response.data["verification"]["source"] == "identity_registry_review"
+        assert "OMNIS" in response.message
+        assert response.data["verification"]["source"] in {"identity_registry", "identity_registry_review"}
         assert response.data["truthfulness"]["verification_passed"] is True
     finally:
         database.close()

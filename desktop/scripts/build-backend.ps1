@@ -34,6 +34,7 @@ if (Test-Path -LiteralPath $backendOutput) {
 }
 
 $omnisUiPath = Join-Path $repositoryRoot "app\omnis_ui"
+$omnisLogoPath = Join-Path $repositoryRoot "assets\omnis-logo.png"
 $workPath = Join-Path $env:TEMP "omnis-pyinstaller-work"
 $specPath = Join-Path $env:TEMP "omnis-pyinstaller-spec"
 Push-Location $repositoryRoot
@@ -47,7 +48,10 @@ try {
     --workpath $workPath `
     --specpath $specPath `
     --add-data "${omnisUiPath};app\omnis_ui" `
+    --add-data "${omnisLogoPath};assets" `
+    --collect-all duckdb `
     --collect-all fastapi `
+    --collect-all PIL `
     --collect-all pydantic `
     --collect-all pydantic_settings `
     --collect-all pypdf `

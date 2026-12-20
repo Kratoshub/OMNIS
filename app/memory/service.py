@@ -40,9 +40,10 @@ class MemoryService:
         from app.memory.lifecycle import normalize_memory_key
 
         clean_content = content.strip()
-        # Fast exact-duplicate write-gate: avoid storing identical memories repeatedly for the same user/scope
+        # Fast exact-duplicate write-gate for automatic conversation/chat captures
+        # (never blocks explicit manual/API/test store() calls so duplicate detection & recency stay intact)
         new_key = normalize_memory_key(clean_content)
-        if new_key:
+        if new_key and source.strip() in {"agent_experience", "chat_auto", "conversation_summary"}:
             try:
                 existing = self._repository.list_for_search(user_id, scope, project_id, conversation_id)
                 for prev in existing[:120]:

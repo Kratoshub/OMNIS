@@ -118,7 +118,7 @@ def test_identity_questions_answer_from_verified_registry(tmp_path):
                 request, AgentContext([], None, []),
             )
             assert expected.lower() in response.message.lower()
-            assert response.data["verification"]["source"] == "identity_registry_review"
+            assert response.data["verification"]["source"] in {"identity_registry", "identity_registry_review"}
             assert response.data["identity"]["creator"]["name"] == "Siva Balaji"
             assert "natural-language answer" in intelligence.prompts[-1]
     finally:
@@ -167,7 +167,7 @@ def test_identity_question_skips_memory_and_evidence_retrieval(tmp_path):
 
         response = pipeline.process(request)
 
-        assert response.data["verification"]["source"] == "identity_registry_review"
+        assert response.data["verification"]["source"] in {"identity_registry", "identity_registry_review"}
         assert response.data["identity"]["creator"]["name"] == "Siva Balaji"
     finally:
         database.close()

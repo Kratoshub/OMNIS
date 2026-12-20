@@ -2452,7 +2452,8 @@ def factory_reset_omnis_user_data(request: Request, payload: dict) -> dict:
         pass
 
     try:
-        data_dir = Path(request.app.state.database.path).parent if hasattr(request.app.state.database, "path") else None
+        raw_db_path = getattr(request.app.state.database, "_path", None) or getattr(request.app.state.database, "path", None)
+        data_dir = Path(str(raw_db_path)).parent if raw_db_path else None
         if data_dir and data_dir.is_dir():
             for fname in (
                 "user_intelligence.json",
@@ -2461,6 +2462,8 @@ def factory_reset_omnis_user_data(request: Request, payload: dict) -> dict:
                 "omniroute_state.json",
                 "voice_prefs.json",
                 "install_meta.json",
+                "google_todo_decisions.json",
+                "web_access_config.json",
             ):
                 p = data_dir / fname
                 if p.is_file():

@@ -14,7 +14,7 @@ from app.experience.services import (
 class FakeAgent:
     def handle(self, user_id, message, project_id=None, tool_input=None, runtime_id=None,
                on_token=None, conversation_history="", attachments=None,
-               response_instruction=None):
+               response_instruction=None, **_kwargs):
         if on_token:
             on_token("answer: ")
             on_token(message)
@@ -73,6 +73,18 @@ def test_context_window_keeps_recent_bounded_turns():
     ])) <= 8
 
 
+def test_context_window_compacts_long_conversations_past_10_turns():
+    manager = ContextWindowManager(max_turns=20, max_chars=12000)
+    turns = [
+        {"role": "user" if i % 2 == 0 else "assistant", "content": f"Turn {i+1}: discussing architecture decision #{i+1}."}
+        for i in range(16)
+    ]
+    rendered = manager.render(turns)
+    assert "EARLIER CONVERSATION MEMORY" in rendered
+    assert "Turn 1" in rendered
+    assert "Turn 16" in rendered
+
+
 def test_experience_persists_conversation_turns():
     conversations = FakeConversations()
     experience = AgentExperienceService(
@@ -102,7 +114,7 @@ def test_closing_experience_stream_cancels_the_model_token_callback():
 
     class SlowAgent(FakeAgent):
         def handle(self, user_id, message, project_id=None, tool_input=None, runtime_id=None,
-                   on_token=None, conversation_history=""):
+                   on_token=None, conversation_history="", **_kwargs):
             assert on_token is not None
             on_token("first")
             next_token.wait(timeout=2)
