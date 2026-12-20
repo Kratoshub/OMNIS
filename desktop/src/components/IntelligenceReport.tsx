@@ -386,6 +386,8 @@ export function parseIntelligenceReport(
     const firstParaSec = sections.find((s) => s.paragraphs.length > 0);
     if (firstParaSec) {
       summary = firstParaSec.paragraphs[0];
+      // Avoid duplicating the exact same Executive Summary paragraph inside the first section
+      firstParaSec.paragraphs = firstParaSec.paragraphs.slice(1);
     } else {
       const meaningfulItems = sections
         .flatMap((s) => s.items)
@@ -411,12 +413,19 @@ export function parseIntelligenceReport(
     insights.push({ kind, label, detail });
   };
 
-  // First pass: high-signal non-boilerplate items
+  // First pass: high-signal non-boilerplate items with diverse labels (never repeat the same fallback section title 4x)
+  const seenFallbackTitles = new Set<string>();
   for (const sec of sections) {
     for (const item of sec.items) {
       if (insights.length >= 4) break;
+      const hasExplicitLabel = Boolean(item.label && item.label.trim());
       const lbl = item.label || sec.title;
       if (isTrivialMetaLabel(lbl)) continue;
+      if (!hasExplicitLabel) {
+        const fbKey = lbl.toLowerCase();
+        if (seenFallbackTitles.has(fbKey)) continue;
+        seenFallbackTitles.add(fbKey);
+      }
       const det = item.text.length > 110 ? `${item.text.slice(0, 107)}…` : item.text;
       pushInsight(item.kind ?? "finding", lbl, det);
     }

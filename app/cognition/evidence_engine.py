@@ -830,10 +830,21 @@ class RelevanceEngine:
         proj_tokens = _tokenize(active_project_name) if proj_low else set()
         others_low = [n.strip().lower() for n in (other_project_names or []) if len(n.strip()) >= 3 and n.strip().lower() != proj_low]
 
-        # Strict project isolation applies whenever an active project is in scope
-        strict_project_scope = bool(proj_low) and not (
-            len(packages) == 1 and packages[0].source == "google_workspace" and proj_low not in message.lower()
+        # Detect multi-domain personal/environment queries (e.g., Google Workspace + Project Brain + Memory together)
+        active_source_names = {p.source for p in packages}
+        msg_low = message.lower()
+        is_multi_domain_personal = len(active_source_names) >= 2 and (
+            "google_workspace" in active_source_names or "second_brain_memory" in active_source_names
+        ) and bool(re.search(
+            r"\b(?:environment|attention\s+right\s+now|priorit(?:y|ies)|google\s+workspace|gmail|calendar|tasks?|memor(?:y|ies)|what\s+deserves|across\s+(?:my|all))\b",
+            msg_low,
+        ))
+
+        # Strict project isolation applies only when focused narrowly on the active project
+        strict_project_scope = bool(proj_low) and not is_multi_domain_personal and not (
+            len(packages) == 1 and packages[0].source == "google_workspace" and proj_low not in msg_low
         )
+        effective_max_items = max(max_items, 15) if is_multi_domain_personal else max_items
 
         scored: list[ScoredEvidenceItem] = []
         excluded_contaminated = 0
@@ -869,7 +880,7 @@ class RelevanceEngine:
                 reasons: list[str] = []
                 score = 0.0
 
-                # 1. Project Match (0.38)
+                # 1. Domain Authority & Project Match (0.38)
                 if pkg.source == "project_brain" or kind in {"project", "requirement", "document"}:
                     score += 0.36
                     project_owner = active_project_name or "active_project"
@@ -880,6 +891,12 @@ class RelevanceEngine:
                     project_owner = active_project_name
                     project_conf = 0.94
                     reasons.append(f"matches active project '{active_project_name}'")
+                elif is_multi_domain_personal and pkg.source in {"google_workspace", "second_brain_memory", "workflow_studio"}:
+                    # Equal footing for real Gmail, Calendar, Tasks & Second Brain memories in unified personal queries
+                    score += 0.30
+                    project_owner = "personal_workspace"
+                    project_conf = 0.88
+                    reasons.append(f"authoritative {pkg.label} ({kind}) record")
                 else:
                     project_owner = "general"
                     project_conf = 0.45 if strict_project_scope else 0.72
@@ -908,7 +925,7 @@ class RelevanceEngine:
                     score += 0.05
 
                 # Threshold gate: drop low-signal noise when strict project scope is active
-                threshold = 0.32 if strict_project_scope else 0.20
+                threshold = 0.32 if strict_project_scope else 0.16
                 if score < threshold:
                     excluded_contaminated += 1
                     continue
@@ -928,20 +945,43 @@ class RelevanceEngine:
                     freshness=pkg.freshness,
                 ))
 
-        # Sort by relevance desc, ensuring balanced representation across active domains
-        scored.sort(key=lambda x: (-x.relevance_score, x.source, x.title))
-        selected: list[ScoredEvidenceItem] = []
-        per_source_cap = max(4, max_items // max(1, len({s.source for s in scored})) + 2)
-        per_source_count: dict[str, int] = {}
+        # Sort within each source by relevance desc, then select via round-robin across active domains
+        # so Project Brain can NEVER starve Google Workspace (Gmail/Calendar/Tasks) or Second Brain Memory!
+        by_source: dict[str, list[ScoredEvidenceItem]] = {}
+        for item in sorted(scored, key=lambda x: (-x.relevance_score, x.source, x.title)):
+            by_source.setdefault(item.source, []).append(item)
 
-        for item in scored:
-            if len(selected) >= max_items:
-                break
-            c = per_source_count.get(item.source, 0)
-            if c >= per_source_cap:
-                continue
-            per_source_count[item.source] = c + 1
-            selected.append(item)
+        selected: list[ScoredEvidenceItem] = []
+        if is_multi_domain_personal and len(by_source) >= 2:
+            # Priority order for unified personal intelligence: Google Workspace, Project Brain, Memory, Workflow
+            ordered_sources = [
+                s for s in ("google_workspace", "project_brain", "second_brain_memory", "workflow_studio", "document_context")
+                if s in by_source
+            ] + [s for s in by_source if s not in {"google_workspace", "project_brain", "second_brain_memory", "workflow_studio", "document_context"}]
+            per_source_cap = max(4, effective_max_items // len(ordered_sources) + 1)
+            indices = {s: 0 for s in ordered_sources}
+            while len(selected) < effective_max_items:
+                progressed = False
+                for s in ordered_sources:
+                    idx = indices[s]
+                    if idx < len(by_source[s]) and idx < per_source_cap and len(selected) < effective_max_items:
+                        selected.append(by_source[s][idx])
+                        indices[s] = idx + 1
+                        progressed = True
+                if not progressed:
+                    break
+        else:
+            scored.sort(key=lambda x: (-x.relevance_score, x.source, x.title))
+            per_source_cap = max(4, effective_max_items // max(1, len(by_source)) + 2)
+            per_source_count: dict[str, int] = {}
+            for item in scored:
+                if len(selected) >= effective_max_items:
+                    break
+                c = per_source_count.get(item.source, 0)
+                if c >= per_source_cap:
+                    continue
+                per_source_count[item.source] = c + 1
+                selected.append(item)
 
         return (selected, excluded_contaminated)
 
@@ -1313,16 +1353,27 @@ class InsightEngine:
             f"Freshness: {unified.overall_freshness} | Calibrated Confidence: {conf_pct}%",
             "",
             "MANDATORY INSIGHT QUALITY RULES (STRICT):",
-            "1. Produce INSIGHTS (patterns, conflicts, risks, untracked decisions, prioritized recommendations) — DO NOT merely dump or summarize raw emails/documents unless explicitly asked.",
-            "2. Reason ONLY from the verified relevant evidence below. Never invent facts or claim lack of access.",
-            "3. Highlight every detected conflict and explain why each recommendation matters (Why, Evidence Used, Expected Impact, Priority).",
-            "4. Explicitly list any missing or unverifiable information.",
+            "1. Answer the USER'S EXACT QUESTION directly across ALL retrieved domains below — NEVER narrow a multi-domain personal priority question into a single-project review.",
+            "2. Reason ONLY from the verified evidence below. Cite the exact source label, item type, and item title (e.g., `[Google Workspace · tasks · 'for learning KUNG FU']`, `[Project Brain · Gym on]`, `[Second Brain Memory]`) and give a confidence level for each key conclusion.",
+            "3. Clearly distinguish Verified Facts, Reasonable Inferences, and Unavailable/Empty Sources (check [Per-Source Coverage] below).",
+            "4. Highlight every detected conflict and explain why each recommended action matters (Priority, Evidence Used, Why, Next Step). Never execute mutations without explicit user approval.",
             "",
-            "[Top Relevant Evidence Set]",
+            "[Per-Source Coverage & Availability]",
         ]
-        for idx, item in enumerate(unified.relevant_items[:12], start=1):
+        for pkg in unified.packages:
+            selected_from_pkg = sum(1 for it in unified.relevant_items if it.source == pkg.source)
+            note_str = f" · Notes: {'; '.join(pkg.missing_notes)}" if pkg.missing_notes else ""
             lines.append(
-                f"{idx}. [{item.source_label} | score={item.relevance_score:.2f} | {item.justification}] "
+                f"- {pkg.label} (`{pkg.source}`): {selected_from_pkg} selected / {len(pkg.items)} retrieved · freshness=`{pkg.freshness}`{note_str}"
+            )
+
+        lines.append("")
+        lines.append("[Top Relevant Evidence Set]")
+        for idx, item in enumerate(unified.relevant_items[:15], start=1):
+            sub_tag = f" · {item.subtitle}" if item.subtitle else ""
+            status_tag = f" · status={item.status}" if item.status else ""
+            lines.append(
+                f"{idx}. [{item.source_label} · {item.kind}{status_tag}{sub_tag} | freshness={item.freshness} | score={item.relevance_score:.2f}] "
                 f"{item.title}: {item.detail}"
             )
 
