@@ -854,6 +854,7 @@ def generate_google_smart_reply(request: Request, payload: dict) -> dict:
         tone=str(payload.get("tone") or "professional"),
         custom_instruction=str(payload.get("custom_instruction") or ""),
         use_llm=bool(payload.get("use_llm", True)),
+        inference_manager=getattr(request.app.state, "intelligence", None),
     )
 
 

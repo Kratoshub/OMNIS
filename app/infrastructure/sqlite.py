@@ -4787,10 +4787,11 @@ class SQLiteDatabase:
         if cached is not None:
             return [dict(item) for item in cached]
         if service:
+            order_dir = "ASC" if service == "calendar" else "DESC"
             rows = self._db().execute(
-                """SELECT * FROM google_suite_items
-                   WHERE user_id=? AND service=?
-                   ORDER BY COALESCE(scheduled_at, updated_at) ASC, rowid DESC""",
+                f"""SELECT * FROM google_suite_items
+                    WHERE user_id=? AND service=?
+                    ORDER BY COALESCE(scheduled_at, updated_at) {order_dir}, rowid DESC""",
                 (user_id, service),
             ).fetchall()
         else:

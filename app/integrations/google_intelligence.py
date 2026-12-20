@@ -236,6 +236,7 @@ def analyze_email_intelligence(
             "sender_email": sender_email,
             "is_automated": is_automated,
             "received_at": msg.get("scheduled_at") or msg.get("updated_at"),
+            "received_ms": int((msg.get("metadata") or {}).get("internal_date_ms") or 0),
             "unread": unread,
             "status": str(msg.get("status") or "read"),
             "intent": intent,
@@ -253,8 +254,13 @@ def analyze_email_intelligence(
             "confidence": round(conf, 2),
         })
 
-    rank = {"critical": 0, "high": 1, "normal": 2, "low": 3}
-    out.sort(key=lambda e: (rank.get(e["priority"], 2), 0 if e["unread"] else 1))
+    # Always show latest emails first (strict newest-first chronological ordering)
+    def _recency_key(e: dict[str, Any]) -> tuple[int, str]:
+        ms = int(e.get("received_ms") or 0)
+        ts = str(e.get("received_at") or "")
+        return (ms, ts)
+
+    out.sort(key=_recency_key, reverse=True)
     return out
 
 
