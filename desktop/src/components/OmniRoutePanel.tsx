@@ -1142,6 +1142,9 @@ export function OmniRoutePanel() {
                       </span>
                       <span className="mono">{state.token_budget.reset_in_label}</span>
                     </div>
+                    <div style={{ fontSize: 10, color: "rgba(200,214,234,0.52)", lineHeight: 1.35 }}>
+                      Estimated soft allowance across {state.token_budget.providers_count} connected provider(s) — never hard-blocks; OMNIS auto-rotates providers and only falls back to Local Ollama on a real upstream 429 limit.
+                    </div>
                   </div>
                 )}
 

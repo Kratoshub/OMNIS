@@ -1901,7 +1901,8 @@ export function GoogleWorkspacePage() {
                                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                                   <button
                                     type="button"
-                                    className="btn-primary btn-xs"
+                                    className="btn-gold"
+                                    style={{ padding: "5px 11px", fontSize: 11.5 }}
                                     disabled={busy}
                                     onClick={() => void handleApproveMailProposal(p)}
                                   >
@@ -1909,7 +1910,8 @@ export function GoogleWorkspacePage() {
                                   </button>
                                   <button
                                     type="button"
-                                    className="btn-ghost btn-xs"
+                                    className="btn-glass"
+                                    style={{ padding: "5px 10px", fontSize: 11.5 }}
                                     disabled={busy}
                                     onClick={() => void handleDismissMailProposal(emailId)}
                                   >
@@ -1973,25 +1975,37 @@ export function GoogleWorkspacePage() {
                                       {String(t.source_label ?? "Task")}{t.due ? ` · Due ${formatShortDate(t.due)}` : ""}
                                     </div>
                                   </div>
-                                  <div style={{ display: "flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
+                                  <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
                                     <button
                                       type="button"
-                                      className="btn-ghost btn-xs"
+                                      className="btn-glass"
+                                      style={{
+                                        padding: "4px 10px",
+                                        fontSize: 11,
+                                        borderColor: expanded ? "rgba(56, 232, 255, 0.42)" : undefined,
+                                        color: expanded ? "var(--cyan)" : undefined,
+                                      }}
                                       title="How to complete this task"
                                       onClick={() => setExpandedTaskIds((prev) => ({ ...prev, [tid]: !prev[tid] }))}
                                     >
-                                      {expanded ? "Hide Tips" : "✦ How to Complete"}
+                                      {expanded ? "Hide Plan" : "✦ How to Complete"}
                                     </button>
                                     {canDelete && (
                                       <button
                                         type="button"
-                                        className="btn-ghost btn-xs"
-                                        style={{ color: "#f87171" }}
+                                        className="btn-glass"
+                                        style={{
+                                          padding: "4px 9px",
+                                          fontSize: 11,
+                                          color: "#f87171",
+                                          borderColor: "rgba(248, 113, 113, 0.28)",
+                                          background: "rgba(248, 113, 113, 0.08)",
+                                        }}
                                         title="Delete task"
                                         disabled={isDeleting}
                                         onClick={() => void handleDeleteTodoTask(t)}
                                       >
-                                        {isDeleting ? "…" : "🗑"}
+                                        {isDeleting ? "…" : "Delete"}
                                       </button>
                                     )}
                                   </div>
@@ -2016,7 +2030,8 @@ export function GoogleWorkspacePage() {
                                       <div style={{ display: "flex", gap: 6 }}>
                                         <button
                                           type="button"
-                                          className="btn-ghost btn-xs"
+                                          className="btn-glass"
+                                          style={{ padding: "3px 9px", fontSize: 10.5 }}
                                           disabled={isLoadingTips}
                                           onClick={() => void handleRefreshTaskTips(t)}
                                         >
@@ -2024,8 +2039,8 @@ export function GoogleWorkspacePage() {
                                         </button>
                                         <button
                                           type="button"
-                                          className="btn-ghost btn-xs"
-                                          style={{ color: "var(--gold-bright)" }}
+                                          className="btn-gold"
+                                          style={{ padding: "3px 10px", fontSize: 10.5 }}
                                           onClick={() => handleWorkTaskInChat(t)}
                                         >
                                           Work in Chat →
