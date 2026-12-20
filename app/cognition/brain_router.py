@@ -606,10 +606,34 @@ class BrainIntentRouter:
             )
 
         # Detect all candidate domains for Single-Domain vs Multi-Domain Bridge
-        mentions_named_project = any(
-            len(str(name or "").strip()) >= 3 and str(name).strip().lower() in low
-            for name in (project_names or [])
-        )
+        # Guard against everyday consumer/brand/shopping queries (e.g. "best Vivo phone under 30000 on amazon")
+        # accidentally matching a user's project named "Amazon", "Portfolio", "Store", etc.!
+        _GENERIC_BRAND_NAMES = frozenset({
+            "amazon", "flipkart", "google", "apple", "netflix", "spotify", "youtube",
+            "uber", "airbnb", "tesla", "twitter", "instagram", "whatsapp", "slack",
+            "portfolio", "hospital", "store", "shop", "app", "website", "blog", "chat",
+            "gym", "fitness", "crm", "dashboard", "tracker", "notes", "music", "news",
+        })
+        is_shopping_or_web_lookup = bool(re.search(
+            r"\b(?:on\s+amazon|from\s+amazon|on\s+flipkart|under\s+\d+|budget|price\s+of|best\s+[a-z0-9\s]{2,30}\s+(?:under|for|in|to\s+buy)|"
+            r"buy\s+(?:a|an)?|smartphone|phone|laptop|earbuds|headphones|camera|watch|tv|give\s+me\s+links?)\b",
+            low,
+        ))
+        has_explicit_project_cue = bool(re.search(
+            r"\b(?:project|repo|repository|codebase|code|files?|stack|architecture|backend|frontend|workflow|build|launch|app|site|my\s+amazon|amazon\s+project)\b",
+            low,
+        ))
+        mentions_named_project = False
+        for name in (project_names or []):
+            nm = str(name or "").strip().lower()
+            if len(nm) < 3:
+                continue
+            if not re.search(rf"\b{re.escape(nm)}\b", low):
+                continue
+            if (nm in _GENERIC_BRAND_NAMES or is_shopping_or_web_lookup) and not has_explicit_project_cue:
+                continue
+            mentions_named_project = True
+            break
         is_doc = self._matches_any(raw, self._DOCUMENT_PATTERNS)
         is_google = self._matches_any(raw, self._GOOGLE_PATTERNS)
         is_project = self._matches_any(raw, self._PROJECT_PATTERNS) or mentions_named_project
