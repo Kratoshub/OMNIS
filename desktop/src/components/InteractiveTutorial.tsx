@@ -208,16 +208,19 @@ export function InteractiveTutorial() {
   useEffect(() => {
     measureTarget();
     if (phase !== "tour") return;
+    const targetEl = document.querySelector<HTMLElement>(currentStep.selector);
+    targetEl?.classList.add("omnis-tutorial-target-active");
     const onRelayout = () => measureTarget();
     window.addEventListener("resize", onRelayout);
     window.addEventListener("scroll", onRelayout, true);
     const raf = window.requestAnimationFrame(measureTarget);
     return () => {
+      targetEl?.classList.remove("omnis-tutorial-target-active");
       window.cancelAnimationFrame(raf);
       window.removeEventListener("resize", onRelayout);
       window.removeEventListener("scroll", onRelayout, true);
     };
-  }, [phase, stepIndex, measureTarget]);
+  }, [phase, stepIndex, currentStep.selector, measureTarget]);
 
   const finishAndClose = useCallback(() => {
     try {
@@ -293,7 +296,7 @@ export function InteractiveTutorial() {
       {phase !== "closed" && (
         <motion.div
           key="omnis-tutorial-overlay"
-          className="omnis-tutorial-backdrop"
+          className={`omnis-tutorial-backdrop ${phase === "tour" && targetRect ? "is-spotlight-tour" : ""}`}
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}

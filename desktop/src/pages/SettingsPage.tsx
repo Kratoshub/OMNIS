@@ -1012,6 +1012,10 @@ export function SettingsPage() {
                   <kbd className="badge badge-cyan mono">Esc</kbd>
                 </div>
                 <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                  <span className="muted">Fast Reload OMNIS Environment</span>
+                  <kbd className="badge badge-cyan mono">Ctrl + Shift + R</kbd>
+                </div>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
                   <span className="muted">Emergency Core Stabilize / Panic Stop</span>
                   <kbd className="badge badge-gold mono">Ctrl + Shift + Esc</kbd>
                 </div>

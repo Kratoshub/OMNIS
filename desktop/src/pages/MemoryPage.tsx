@@ -366,7 +366,7 @@ export function MemoryPage() {
 
       {/* VIEW 1: Living Memory Clusters + Recent Insights + Connected Records */}
       {view === "clusters" && (
-        <div style={{ display: "grid", gap: 16 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 16, minWidth: 0 }}>
           {/* Visual Cluster Cards */}
           <div className="omnis-grid-4">
             <button
@@ -453,16 +453,21 @@ export function MemoryPage() {
               </p>
             </div>
           ) : (
-            <div style={{ display: "grid", gap: 12 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 12, minWidth: 0 }}>
               {displayed.map((m) => {
                 const pinned = Boolean((m.provenance as Record<string, unknown> | undefined)?.pinned);
                 const isEditing = editingId === m.id;
                 const confPct = Math.round((m.confidence ?? 0.85) * 100);
+                const cleanText = String(m.content ?? "")
+                  .replace(/^#{1,6}\s+/gm, "")
+                  .replace(/\*\*([^*]+)\*\*/g, "$1")
+                  .replace(/`([^`]+)`/g, "$1")
+                  .trim();
                 return (
                   <motion.article
                     key={m.id}
                     className={`glass-panel ${pinned ? "glass-panel-gold" : ""}`}
-                    style={{ padding: 18 }}
+                    style={{ padding: 18, minWidth: 0, overflow: "hidden" }}
                     variants={glassCardVariants}
                     initial="initial"
                     animate="animate"
@@ -526,7 +531,18 @@ export function MemoryPage() {
                         </button>
                       </div>
                     ) : (
-                      <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.58 }}>{m.content}</p>
+                      <p
+                        style={{
+                          margin: 0,
+                          fontSize: 13.5,
+                          lineHeight: 1.58,
+                          overflowWrap: "anywhere",
+                          wordBreak: "break-word",
+                          whiteSpace: "pre-wrap",
+                        }}
+                      >
+                        {cleanText}
+                      </p>
                     )}
                   </motion.article>
                 );

@@ -425,7 +425,7 @@ class BrainIntentRouter:
     _WORKFLOW_PATTERNS: tuple[re.Pattern[str], ...] = (
         re.compile(r"^(?:please\s+)?(?:build|create|generate|develop|make|scaffold|launch)\s+(?:a|an|me\s+a|me\s+an)?\s*(?:full[- ]?stack\s+)?(?:[\w-]+\s+){0,4}(?:app|application|website|web\s+app|platform|crm|dashboard|portal|store|saas|system|tool|workflow|game|tracker)\b", re.IGNORECASE),
         re.compile(r"\b(?:help\s+me\s+(?:build|launch|start|create)\s+(?:my|a|an)\s+(?:startup|company|business|product|saas|app|project))\b", re.IGNORECASE),
-        re.compile(r"\b(?:workflow\s+studio|workflows?|9[- ]stage|autonomous\s+workflow|update\s+our\s+plan|step[- ]by[- ]step\s+(?:engineering\s+)?plan|create\s+an\s+implementation\s+plan)\b", re.IGNORECASE),
+        re.compile(r"\b(?:workflow\s+studio|workflows?|9[- ]stage|autonomous\s+workflow|update\s+our\s+plan|step[- ]by[- ]step\s+(?:engineering|implementation|build|development|project)\s+plan|create\s+an\s+implementation\s+plan)\b", re.IGNORECASE),
     )
 
     # Explicit human / contact / relationship triggers for Entity Graph (ONLY these may wake Entity Graph!)
@@ -438,7 +438,7 @@ class BrainIntentRouter:
     # Short ambiguous follow-up patterns (including back-reference pronouns like "used for it", "why did it fail")
     _FOLLOWUP_PATTERNS: tuple[re.Pattern[str], ...] = (
         re.compile(r"^(?:and\s+)?(?:what\s+about|what\s+are\s+the\s+(?:biggest\s+)?(?:risks?|gaps?|next\s+steps?|trade-?offs?)|which\s+(?:risk|issue|item|one)\s+should|explain\s+(?:that|this|point|more)|go\s+deeper|tell\s+me\s+more|summarize\s+(?:that|this|it)|turn\s+(?:that|this)\s+into|extract\s+action\s+items|identify\s+key\s+risks)\b", re.IGNORECASE),
-        re.compile(r"\b(?:(?:used|built|made|written)\s+for\s+(?:it|that|this)|(?:tech\s*stack|technology\s+stack|stack|architecture|files?|status|errors?|reason|framework|language|database|backend|frontend)\s+(?:of|for|in)\s+(?:it|that|this)|its\s+(?:tech\s*stack|stack|architecture|files?|status|errors?|code|framework|language|database|backend|frontend)|why\s+did\s+(?:it|that)\s+fail|how\s+does\s+(?:it|that)\s+work|what(?:'s|\s+is)\s+(?:in|wrong\s+with)\s+(?:it|that)|can\s+(?:you|u)\s+(?:fix|run|launch|open|explain|inspect)\s+(?:it|that))\b", re.IGNORECASE),
+        re.compile(r"\b(?:based\s+on\s+(?:this|that|the\s+above)\s+(?:analysis|answer|summary|report|info)|(?:used|built|made|written)\s+for\s+(?:it|that|this)|(?:tech\s*stack|technology\s+stack|stack|architecture|files?|status|errors?|reason|framework|language|database|backend|frontend)\s+(?:of|for|in)\s+(?:it|that|this)|its\s+(?:tech\s*stack|stack|architecture|files?|status|errors?|code|framework|language|database|backend|frontend)|why\s+did\s+(?:it|that)\s+fail|how\s+does\s+(?:it|that)\s+work|what(?:'s|\s+is)\s+(?:in|wrong\s+with)\s+(?:it|that)|can\s+(?:you|u)\s+(?:fix|run|launch|open|explain|inspect)\s+(?:it|that))\b", re.IGNORECASE),
     )
 
     def __init__(self, identity_service=None) -> None:

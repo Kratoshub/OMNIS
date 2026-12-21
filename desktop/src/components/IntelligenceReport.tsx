@@ -234,13 +234,11 @@ export function parseIntelligenceReport(
     || /(^|\n)\s*([-*•]|\d+\.)\s+/m.test(trimmed)
     || /(^|\n)\*\*[^*\n]{2,64}\*\*:?\s*$/m.test(trimmed);
 
-  // Fluid conversational & coaching mode:
-  // General/identity chat replies without explicit ### report headings or code blocks
-  // render as clean, natural Obsidian Markdown (no blocky Intelligence Report / Executive Summary / repeating Key Findings).
+  // Fluid conversational, web-search, coding & identity mode:
+  // General/identity answers render as clean, open Obsidian Editorial Markdown (with headings, lists, links & code blocks)
+  // — never trapped in blocky report cards or dim nested boxes.
   const isFluidGeneralChat =
     (domain === "general" || domain === "identity")
-    && !hasRichReportStructure
-    && !trace.evidence_insight
     && !trace.conflicts;
 
   if (isFluidGeneralChat || (domain !== "briefing" && !hasStructure && trimmed.length < 130)) {
@@ -559,12 +557,20 @@ export function IntelligenceReport({
           { id: "act-br-gws", label: "Check Google Workspace", prompt: "Check my Google Workspace for recent emails and docs" },
           { id: "act-br-studio", label: "Workflow Studio →", to: "/workflows" },
         ];
-      default:
+      default: {
+        const cleanTopic = (parsed.title || "").replace(/…$/, "").trim();
         return [
-          { id: "act-gen-plan", label: "Turn into an action plan", prompt: "Create a step-by-step plan based on this analysis" },
+          {
+            id: "act-gen-plan",
+            label: "Turn into an action plan",
+            prompt: cleanTopic
+              ? `Create a clear step-by-step action plan based on your previous answer about: ${cleanTopic}`
+              : "Create a clear step-by-step action plan based on this analysis",
+          },
         ];
+      }
     }
-  }, [parsed.domain]);
+  }, [parsed.domain, parsed.title]);
 
   const toggleSection = (id: string) => {
     setCollapsedSections((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -595,14 +601,32 @@ export function IntelligenceReport({
     );
   }
 
-  // Fluid conversational / coaching view (clean Obsidian Markdown with clickable links & lists)
+  // Fluid editorial Markdown view (clean, bright, non-blocky prose, headings, lists, links & copyable code blocks)
   if (parsed.compact) {
     const renderFluidInline = (line: string) => {
-      const parts = line.split(/(\*\*[^*]+\*\*|\[[^\]]+\]\(https?:\/\/[^\s)]+\)|https?:\/\/[^\s)]+)/g);
+      const parts = line.split(/(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^\s)]+\)|https?:\/\/[^\s)]+)/g);
       return parts.map((part, idx) => {
         if (!part) return null;
         const boldM = part.match(/^\*\*([^*]+)\*\*$/);
-        if (boldM) return <strong key={idx}>{boldM[1]}</strong>;
+        if (boldM) return <strong key={idx} style={{ color: "var(--text-primary)", fontWeight: 600 }}>{boldM[1]}</strong>;
+        const codeM = part.match(/^`([^`]+)`$/);
+        if (codeM) {
+          return (
+            <code
+              key={idx}
+              className="mono"
+              style={{
+                padding: "1px 5px",
+                borderRadius: 5,
+                fontSize: "0.9em",
+                background: "rgba(56, 232, 255, 0.09)",
+                color: "var(--cyan)",
+              }}
+            >
+              {codeM[1]}
+            </code>
+          );
+        }
         const mdLink = part.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/);
         if (mdLink) {
           return (
@@ -630,32 +654,90 @@ export function IntelligenceReport({
             </a>
           );
         }
-        return <span key={idx}>{part.replace(/`([^`]+)`/g, "$1")}</span>;
+        return <span key={idx}>{part}</span>;
       });
     };
 
-    const fluidLines = parsed.summary.split(/\r?\n/);
+    // Split into text segments and fenced code blocks cleanly
+    const segments: Array<{ kind: "text"; text: string } | { kind: "code"; lang: string; code: string }> = [];
+    const fenceRe = /```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g;
+    let lastIdx = 0;
+    let m: RegExpExecArray | null;
+    while ((m = fenceRe.exec(parsed.summary)) !== null) {
+      if (m.index > lastIdx) {
+        segments.push({ kind: "text", text: parsed.summary.slice(lastIdx, m.index) });
+      }
+      segments.push({ kind: "code", lang: (m[1] || "code").trim(), code: m[2].trimEnd() });
+      lastIdx = m.index + m[0].length;
+    }
+    if (lastIdx < parsed.summary.length) {
+      segments.push({ kind: "text", text: parsed.summary.slice(lastIdx) });
+    }
+
     return (
       <div
         className="omnis-ir-compact"
         data-testid="intelligence-report-compact"
-        style={{ display: "grid", gap: 6, lineHeight: 1.6 }}
+        style={{ display: "grid", gap: 8, lineHeight: 1.66, color: "var(--text-primary)" }}
       >
-        {fluidLines.map((rawLine, idx) => {
-          const ln = rawLine.trim();
-          if (!ln) return null;
-          const bulletM = ln.match(/^([-*•]|\d+\.)\s+(.+)$/);
-          if (bulletM) {
+        {segments.map((seg, sIdx) => {
+          if (seg.kind === "code") {
+            const codeKey = `fluid-code-${sIdx}`;
             return (
-              <div key={idx} style={{ display: "flex", gap: 8, paddingLeft: 4 }}>
-                <span style={{ color: "var(--gold-bright)", fontWeight: 600, flexShrink: 0 }}>
-                  {/^\d+\./.test(bulletM[1]) ? bulletM[1] : "•"}
-                </span>
-                <span>{renderFluidInline(bulletM[2])}</span>
+              <div key={codeKey} className="omnis-ir-code-card" style={{ margin: "4px 0" }}>
+                <div className="omnis-ir-code-head">
+                  <span className="mono">{seg.lang}</span>
+                  <button
+                    type="button"
+                    className="omnis-ir-raw-btn"
+                    onClick={() => handleCopyCode(codeKey, seg.code)}
+                  >
+                    {copiedCodeKey === codeKey ? "✓ Copied" : "Copy"}
+                  </button>
+                </div>
+                <pre className="omnis-ir-code-pre"><code>{seg.code}</code></pre>
               </div>
             );
           }
-          return <div key={idx}>{renderFluidInline(ln)}</div>;
+
+          const fluidLines = seg.text.split(/\r?\n/);
+          return (
+            <div key={`text-${sIdx}`} style={{ display: "grid", gap: 6 }}>
+              {fluidLines.map((rawLine, idx) => {
+                const ln = rawLine.trim();
+                if (!ln || /^[-*_]{3,}$/.test(ln)) return null;
+                const headingM = ln.match(/^#{1,4}\s+(.+)$/);
+                if (headingM) {
+                  return (
+                    <h4
+                      key={idx}
+                      style={{
+                        margin: idx === 0 ? "0 0 2px" : "8px 0 2px",
+                        fontSize: 14.5,
+                        fontWeight: 650,
+                        color: "var(--gold-bright)",
+                        letterSpacing: "-0.01em",
+                      }}
+                    >
+                      {stripInlineMarkdown(headingM[1])}
+                    </h4>
+                  );
+                }
+                const bulletM = ln.match(/^([-*•]|\d+\.)\s+(.+)$/);
+                if (bulletM) {
+                  return (
+                    <div key={idx} style={{ display: "flex", gap: 9, paddingLeft: 2 }}>
+                      <span style={{ color: "var(--gold-bright)", fontWeight: 600, flexShrink: 0 }}>
+                        {/^\d+\./.test(bulletM[1]) ? bulletM[1] : "•"}
+                      </span>
+                      <span style={{ color: "var(--text-primary)" }}>{renderFluidInline(bulletM[2])}</span>
+                    </div>
+                  );
+                }
+                return <div key={idx} style={{ color: "var(--text-primary)" }}>{renderFluidInline(ln)}</div>;
+              })}
+            </div>
+          );
         })}
       </div>
     );
@@ -776,7 +858,7 @@ export function IntelligenceReport({
         </section>
       )}
 
-      {parsed.insights.length > 0 && (
+      {parsed.insights.length > 0 && (parsed.sections.length === 0 || parsed.domain === "briefing") && (
         <div className="omnis-ir-insights-grid omnis-ir-stage-2">
           {parsed.insights.slice(0, showAnalysis ? 4 : 3).map((ins, idx) => (
             <div key={`${ins.label}-${idx}`} className={`omnis-ir-insight-chip is-${ins.kind}`}>
@@ -792,11 +874,11 @@ export function IntelligenceReport({
         </div>
       )}
 
-      {/* STAGE 3: COLLAPSIBLE KNOWLEDGE SECTIONS (Disclosed in Analysis / Investigation Mode) */}
-      {showAnalysis && parsed.sections.length > 0 && (
+      {/* STAGE 3: OPEN EDITORIAL KNOWLEDGE SECTIONS (Always visible — never hide the main answer!) */}
+      {parsed.sections.length > 0 && (
         <div className="omnis-ir-sections omnis-ir-stage-3">
           {parsed.sections.map((sec, sIdx) => {
-            const isCollapsed = collapsedSections[sec.id] ?? sIdx >= 3;
+            const isCollapsed = collapsedSections[sec.id] ?? sIdx >= 5;
             const totalUnits = sec.items.length + sec.codeBlocks.length;
             return (
               <section key={sec.id} className="omnis-ir-section-card">

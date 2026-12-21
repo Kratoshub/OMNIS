@@ -4593,10 +4593,11 @@ html[data-theme="alabaster"] .omnis-btn-subtle {
 
 /* Executive Summary Card */
 .omnis-ir-summary-card {
-  padding: 12px 14px;
-  border-radius: 12px;
-  border: 1px solid rgba(216, 184, 99, 0.22);
-  background: linear-gradient(135deg, rgba(216, 184, 99, 0.07), rgba(11, 15, 20, 0.52) 65%);
+  padding: 10px 14px;
+  border-radius: 6px;
+  border: 0;
+  border-left: 2.5px solid var(--gold-bright);
+  background: linear-gradient(90deg, rgba(216, 184, 99, 0.08), transparent 85%);
 }
 
 .omnis-ir-section-eyebrow {
@@ -4701,10 +4702,12 @@ html[data-theme="alabaster"] .omnis-btn-subtle {
 }
 
 .omnis-ir-section-card {
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(8, 11, 17, 0.52);
-  overflow: hidden;
+  border-radius: 0;
+  border: 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  background: transparent;
+  overflow: visible;
+  padding-top: 6px;
 }
 
 .omnis-ir-section-head {
@@ -4713,17 +4716,17 @@ html[data-theme="alabaster"] .omnis-btn-subtle {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 10px 13px;
+  padding: 6px 2px;
   border: 0;
   background: transparent;
   color: var(--text-primary);
   cursor: pointer;
   text-align: left;
-  transition: background 150ms ease;
+  transition: opacity 150ms ease;
 }
 
 .omnis-ir-section-head:hover {
-  background: rgba(255, 255, 255, 0.03);
+  opacity: 0.9;
 }
 
 .omnis-ir-section-head-left {
@@ -4763,19 +4766,17 @@ html[data-theme="alabaster"] .omnis-btn-subtle {
 }
 
 .omnis-ir-section-body {
-  padding: 0 13px 12px;
+  padding: 4px 2px 8px;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  border-top: 1px solid rgba(255, 255, 255, 0.05);
-  padding-top: 10px;
 }
 
 .omnis-ir-section-para {
   margin: 0;
-  font-size: 13px;
-  line-height: 1.56;
-  color: var(--text-secondary);
+  font-size: 13.6px;
+  line-height: 1.64;
+  color: var(--text-primary);
 }
 
 .omnis-ir-items-list {
@@ -4787,11 +4788,11 @@ html[data-theme="alabaster"] .omnis-btn-subtle {
 .omnis-ir-item-row {
   display: flex;
   align-items: flex-start;
-  gap: 9px;
-  padding: 8px 10px;
-  border-radius: 9px;
-  background: rgba(255, 255, 255, 0.025);
-  border: 1px solid rgba(255, 255, 255, 0.05);
+  gap: 10px;
+  padding: 4px 2px;
+  border-radius: 0;
+  background: transparent;
+  border: 0;
 }
 
 .omnis-ir-item-indicator {
@@ -4816,15 +4817,15 @@ html[data-theme="alabaster"] .omnis-btn-subtle {
 }
 
 .omnis-ir-item-label {
-  font-size: 12.6px;
+  font-size: 13.4px;
   font-weight: 600;
   color: var(--text-primary);
 }
 
 .omnis-ir-item-text {
-  font-size: 12.6px;
-  line-height: 1.5;
-  color: var(--text-secondary);
+  font-size: 13.4px;
+  line-height: 1.58;
+  color: var(--text-primary);
 }
 
 .omnis-ir-item-tag {
@@ -4982,6 +4983,11 @@ html[data-theme="alabaster"] .omnis-ir-raw-pre {
   place-items: center;
 }
 
+.omnis-tutorial-backdrop.is-spotlight-tour {
+  background: transparent;
+  backdrop-filter: none;
+}
+
 .omnis-tutorial-modal {
   width: min(460px, 92vw);
   padding: 26px 24px;
@@ -4996,11 +5002,27 @@ html[data-theme="alabaster"] .omnis-ir-raw-pre {
   position: fixed;
   border-radius: 16px;
   border: 2px solid var(--gold-bright);
+  background: transparent;
   box-shadow:
-    0 0 0 4px rgba(236, 210, 137, 0.16),
-    0 0 24px rgba(56, 232, 255, 0.36);
+    0 0 0 9999px rgba(3, 5, 10, 0.68),
+    0 0 0 3px rgba(236, 210, 137, 0.28),
+    0 0 24px rgba(56, 232, 255, 0.42);
   pointer-events: none;
   z-index: 121;
+}
+
+.omnis-tutorial-target-active {
+  color: var(--gold-bright) !important;
+  background: rgba(236, 210, 137, 0.12) !important;
+  filter: brightness(1.25);
+  transition: color 200ms ease, background 200ms ease, filter 200ms ease;
+}
+
+html[data-theme="alabaster"] .omnis-tutorial-spotlight {
+  box-shadow:
+    0 0 0 9999px rgba(15, 23, 36, 0.42),
+    0 0 0 3px rgba(156, 117, 30, 0.32),
+    0 0 20px rgba(8, 137, 163, 0.34);
 }
 
 .omnis-tutorial-card {

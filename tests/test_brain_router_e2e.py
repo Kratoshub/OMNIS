@@ -268,3 +268,39 @@ def test_all_8_brain_domains_isolation_bridge_continuity_and_latency(tmp_path: P
         assert by_id["project_brain"]["route_count"] >= 2
         assert by_id["google_workspace"]["route_count"] >= 2
         assert by_id["general_intelligence"]["route_count"] >= 1
+
+
+def test_action_plan_followup_after_general_query_stays_in_general_domain() -> None:
+    """Clicking 'Turn into an action plan' after a general/web answer must NOT hijack into Workflow/Project Brain."""
+    from app.cognition.brain_router import BrainIntentRouter
+
+    router = BrainIntentRouter()
+    conv_id = "conv-iit-courses"
+
+    first = router.route(
+        "Search for IIT madras Free certifications courses and tell me how to apply it",
+        user_id="desktop-user",
+        conversation_id=conv_id,
+        project_names=["Gym on"],
+    )
+    assert first.primary_domain == BrainDomain.GENERAL_INTELLIGENCE
+
+    followup = router.route(
+        "Create a step-by-step plan based on this analysis",
+        user_id="desktop-user",
+        conversation_id=conv_id,
+        project_names=["Gym on"],
+    )
+    assert followup.primary_domain == BrainDomain.GENERAL_INTELLIGENCE
+    assert BrainDomain.WORKFLOW_STUDIO not in followup.secondary_domains
+    assert BrainDomain.PROJECT_BRAIN not in followup.secondary_domains
+
+    # Explicit engineering/project plans MUST still route to Workflow Studio + Project Brain
+    eng_plan = router.route(
+        "Create a step-by-step engineering plan for this project",
+        user_id="desktop-user",
+        conversation_id="conv-eng-plan",
+        project_names=["Gym on"],
+    )
+    assert eng_plan.primary_domain == BrainDomain.WORKFLOW_STUDIO
+    assert BrainDomain.PROJECT_BRAIN in eng_plan.secondary_domains
