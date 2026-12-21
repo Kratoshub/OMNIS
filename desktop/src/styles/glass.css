@@ -833,12 +833,12 @@ html,
 }
 
 .omnis-dock-core-slot {
-  width: 48px;
+  width: 52px;
   height: auto;
   display: grid;
   place-items: center;
   margin-bottom: 4px;
-  padding: 2px 0 10px;
+  padding: 4px 0 10px;
   border-bottom: 1px solid var(--border);
 }
 
@@ -1045,6 +1045,16 @@ html,
 .omnis-core-btn.dock {
   width: 42px;
   height: 42px;
+  border-radius: 50%;
+  transition: transform 220ms var(--ease-spatial), box-shadow 260ms var(--ease-spatial);
+}
+
+.omnis-core-btn.dock:hover {
+  transform: scale(1.04);
+}
+
+.omnis-core-btn.dock .omnis-core-labyrinth {
+  filter: none;
 }
 
 .omnis-core-btn.boot {
@@ -3368,7 +3378,15 @@ html[data-theme="alabaster"] .omnis-gws-revoke-confirm div {
 
 .omnis-dock-core-slot.is-observing .omnis-core-btn.dock {
   border-radius: 50%;
-  box-shadow: 0 0 16px rgba(56, 232, 255, 0.26), 0 0 6px rgba(216, 184, 99, 0.2);
+  box-shadow:
+    0 0 0 1px rgba(236, 210, 137, 0.26),
+    0 0 8px rgba(56, 232, 255, 0.14);
+}
+
+[data-theme="alabaster"] .omnis-dock-core-slot.is-observing .omnis-core-btn.dock {
+  box-shadow:
+    0 0 0 1px rgba(156, 117, 30, 0.3),
+    0 0 7px rgba(8, 137, 163, 0.14);
 }
 
 /* ==========================================================================
@@ -4949,4 +4967,107 @@ html[data-theme="alabaster"] .omnis-ir-code-card,
 html[data-theme="alabaster"] .omnis-ir-raw-pre {
   background: rgba(15, 23, 36, 0.05);
   border-color: rgba(15, 23, 36, 0.12);
+}
+
+/* ==========================================================================
+   OMNIS INTERACTIVE ARROW-GUIDED SPOTLIGHT TUTORIAL
+   ========================================================================== */
+.omnis-tutorial-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  background: rgba(3, 5, 10, 0.62);
+  backdrop-filter: blur(2px);
+  display: grid;
+  place-items: center;
+}
+
+.omnis-tutorial-modal {
+  width: min(460px, 92vw);
+  padding: 26px 24px;
+  display: grid;
+  gap: 10px;
+  box-shadow:
+    0 28px 80px rgba(0, 0, 0, 0.8),
+    0 0 32px rgba(236, 210, 137, 0.14);
+}
+
+.omnis-tutorial-spotlight {
+  position: fixed;
+  border-radius: 16px;
+  border: 2px solid var(--gold-bright);
+  box-shadow:
+    0 0 0 4px rgba(236, 210, 137, 0.16),
+    0 0 24px rgba(56, 232, 255, 0.36);
+  pointer-events: none;
+  z-index: 121;
+}
+
+.omnis-tutorial-card {
+  position: fixed;
+  z-index: 122;
+  padding: 18px 20px;
+  display: grid;
+  gap: 10px;
+  box-shadow:
+    0 24px 68px rgba(0, 0, 0, 0.82),
+    0 0 28px rgba(56, 232, 255, 0.14);
+}
+
+.omnis-tutorial-arrow {
+  position: absolute;
+  pointer-events: none;
+  filter: drop-shadow(0 0 8px rgba(56, 232, 255, 0.45));
+}
+
+.omnis-tutorial-arrow-left {
+  left: -52px;
+  animation: omnis-tut-nudge-left 1.6s ease-in-out infinite;
+}
+
+.omnis-tutorial-arrow-up {
+  top: -50px;
+  animation: omnis-tut-nudge-up 1.6s ease-in-out infinite;
+}
+
+@keyframes omnis-tut-nudge-left {
+  0%, 100% { transform: translateX(0); }
+  50% { transform: translateX(-5px); }
+}
+
+@keyframes omnis-tut-nudge-up {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-5px); }
+}
+
+.omnis-tutorial-dots {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  padding: 2px 0;
+}
+
+.omnis-tutorial-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  transition: width 220ms var(--ease-spatial), background 220ms var(--ease-spatial);
+}
+
+.omnis-tutorial-dot.done {
+  background: rgba(56, 232, 255, 0.65);
+}
+
+.omnis-tutorial-dot.active {
+  width: 18px;
+  background: var(--gold-bright);
+}
+
+html[data-theme="alabaster"] .omnis-tutorial-backdrop {
+  background: rgba(15, 23, 36, 0.36);
+}
+
+html[data-theme="alabaster"] .omnis-tutorial-dot {
+  background: rgba(15, 23, 36, 0.18);
 }

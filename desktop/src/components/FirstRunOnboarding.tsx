@@ -63,20 +63,28 @@ const TIER_DESCRIPTIONS: Record<string, { title: string; subtitle: string }> = {
 
 const V2_CAPABILITIES = [
   {
-    title: "✦ Living Intelligence Core",
-    detail: "Real-time visual state: Cyan (Ready & Reasoning), Gold (Memory & Sync), Emerald (Verified), Amber (Approval Needed), Crimson (Attention).",
+    title: "✦ Living Core & Focus Mode",
+    detail: "Calm Obsidian & Alabaster workspace with live core telemetry: Cyan (Ready & Reasoning), Gold (Memory & Sync), Emerald (Verified), Amber (Approval), Crimson (Attention).",
   },
   {
-    title: "◈ Project Brain & 9-Stage Studio",
-    detail: "Import existing repositories to map architecture & health, or generate, test, repair, and run full-stack applications locally.",
+    title: "◈ 8-Domain Evidence Router",
+    detail: "BrainIntentRouter routes every query to the exact domain with relevance filtering, conflict detection, and verified citations.",
   },
   {
-    title: "◉ Second Brain & Google Workspace",
-    detail: "Encrypted local long-term memory plus optional 1-click DPAPI-encrypted Gmail, Docs, Sheets, Forms, Calendar & Tasks with zero auto-send.",
+    title: "⬡ Project Brain & Live App Runner",
+    detail: "Import any repo for AST dependency graphs, blast-radius checks, surgical diff approvals, and 1-click local app launching.",
   },
   {
-    title: "⬡ Local-First Privacy & Hybrid Routing",
-    detail: "Runs 100% offline on Ollama by default. Switch to Hybrid or Online mode anytime with automatic PII redaction.",
+    title: "⚡ Workflow Studio & Data Analysis",
+    detail: "9-stage autonomous full-stack App Builder plus Data Analysis for CSV/Excel/JSON/Parquet with verified NL-to-SQL and branded PDF reports.",
+  },
+  {
+    title: "◉ 9-Service Google Intelligence",
+    detail: "DPAPI-encrypted Gmail, Calendar, Drive, Docs, Sheets, Tasks, Contacts, Meet & Forms with Mail-to-To-Do proposals and zero auto-send.",
+  },
+  {
+    title: "🛡 3-Mode AI, Live Web & Air-Gap",
+    detail: "100% Local Ollama by default, Free Online Frontier (OmniRoute) or Hybrid BYOK anytime, Live Web Search, built-in local Voice, and 1-click Air-Gap lock.",
   },
 ];
 
@@ -462,8 +470,11 @@ export function FirstRunOnboarding({ initialStatus, onClose }: Props) {
         selectedTier,
         selectedTier === "custom" ? customModels : undefined,
       );
+      const finalOwnerName = displayName.trim() || "Owner";
       try {
         localStorage.setItem("omnis.onboarding_dismissed", "1");
+        localStorage.setItem("omnis.owner_name", finalOwnerName);
+        localStorage.removeItem("omnis.tutorial_completed");
       } catch {
         // ignore storage errors
       }
@@ -473,6 +484,15 @@ export function FirstRunOnboarding({ initialStatus, onClose }: Props) {
       }
       onClose();
       navigate(result.redirect_url || "/chat", { replace: true });
+      if (import.meta.env.MODE !== "test") {
+        window.setTimeout(() => {
+          window.dispatchEvent(
+            new CustomEvent("omnis:prompt-tutorial", {
+              detail: { ownerName: finalOwnerName },
+            }),
+          );
+        }, 320);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Workspace initialization failed.");
     } finally {
@@ -1004,9 +1024,9 @@ export function FirstRunOnboarding({ initialStatus, onClose }: Props) {
                 <small>{ollamaReachable ? "Local Ollama Verified" : "Configurable in Models"}</small>
               </div>
               <div className="omnis-onboard-v2-stat">
-                <span>Privacy & Control</span>
-                <strong>100% Local-First</strong>
-                <small>DPAPI Vault · Approval Gates</small>
+                <span>Privacy & Ownership</span>
+                <strong>100% Permanent & Local</strong>
+                <small>Your System · DPAPI Vault · Air-Gap</small>
               </div>
             </div>
 

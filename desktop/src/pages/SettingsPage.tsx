@@ -12,7 +12,7 @@ import {
   useCoreStore,
 } from "../state/core-store";
 
-type SettingsTab = "appearance" | "profile" | "workspace" | "google" | "plugins" | "privacy";
+type SettingsTab = "appearance" | "profile" | "workspace" | "google" | "plugins" | "privacy" | "guide";
 
 export function SettingsPage() {
   const refresh = useAppStore((s) => s.refresh);
@@ -20,6 +20,22 @@ export function SettingsPage() {
   const [googleDash, setGoogleDash] = useState<Json | null>(null);
   const [plugins, setPlugins] = useState<Json[]>([]);
   const [profileInfo, setProfileInfo] = useState<Record<string, unknown> | null>(null);
+  const [ownerMeta, setOwnerMeta] = useState<{
+    primary_role: string;
+    communication_style: string;
+    preferred_title: string;
+    primary_focus: string;
+    timezone: string;
+  }>({
+    primary_role: "general",
+    communication_style: "balanced",
+    preferred_title: "",
+    primary_focus: "",
+    timezone: "",
+  });
+  const [editingOwnerName, setEditingOwnerName] = useState(false);
+  const [ownerNameDraft, setOwnerNameDraft] = useState("");
+  const [savingOwnerName, setSavingOwnerName] = useState(false);
   const [firewallInfo, setFirewallInfo] = useState<Record<string, unknown> | null>(null);
   const [scanInput, setScanInput] = useState("");
   const [scanUrl, setScanUrl] = useState("");
@@ -46,7 +62,27 @@ export function SettingsPage() {
 
   useEffect(() => {
     if (tab === "profile") {
-      void api.profileOverview?.().then((p) => setProfileInfo(p as Record<string, unknown>)).catch(() => setProfileInfo(null));
+      void api.profileOverview?.().then((p) => {
+        const rec = p as Record<string, unknown>;
+        setProfileInfo(rec);
+        setOwnerNameDraft(String(rec?.owner_name ?? ""));
+      }).catch(() => setProfileInfo(null));
+      void api.onboardingStatus?.().then((ob) => {
+        if (ob?.owner_profile) {
+          setOwnerMeta({
+            primary_role: ob.owner_profile.primary_role || "general",
+            communication_style: ob.owner_profile.communication_style || "balanced",
+            preferred_title: ob.owner_profile.preferred_title || "",
+            primary_focus: ob.owner_profile.primary_focus || "",
+            timezone: ob.owner_profile.timezone || "",
+          });
+        }
+      }).catch(() => {});
+    } else if (tab === "guide" && !profileInfo) {
+      void api.profileOverview?.().then((p) => {
+        const rec = p as Record<string, unknown>;
+        setProfileInfo(rec);
+      }).catch(() => {});
     } else if (tab === "workspace") {
       void api.notificationPreferences?.().then((p) => setNotifPrefs(p as Record<string, unknown>)).catch(() => {});
       void api.voiceStatus?.().then((v) => setVoicePrefs(v as Record<string, unknown>)).catch(() => {});
@@ -58,6 +94,36 @@ export function SettingsPage() {
       void api.firewallStatus?.().then((f) => setFirewallInfo(f as Record<string, unknown>)).catch(() => setFirewallInfo(null));
     }
   }, [tab]);
+
+  const handleSaveOwnerName = async () => {
+    const trimmed = ownerNameDraft.trim();
+    if (!trimmed || savingOwnerName) return;
+    setSavingOwnerName(true);
+    setNotice("");
+    try {
+      await api.saveOnboardingOwner({
+        display_name: trimmed,
+        primary_role: ownerMeta.primary_role,
+        communication_style: ownerMeta.communication_style,
+        preferred_title: ownerMeta.preferred_title,
+        primary_focus: ownerMeta.primary_focus,
+        timezone: ownerMeta.timezone,
+      });
+      try {
+        localStorage.setItem("omnis.owner_name", trimmed);
+      } catch {
+        // ignore storage errors
+      }
+      setProfileInfo((prev) => ({ ...(prev ?? {}), owner_name: trimmed }));
+      setEditingOwnerName(false);
+      window.dispatchEvent(new CustomEvent("omnis:owner-updated", { detail: { displayName: trimmed } }));
+      setNotice(`Display name updated to "${trimmed}".`);
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Could not update display name.");
+    } finally {
+      setSavingOwnerName(false);
+    }
+  };
 
   const handleDeleteOmnisData = async () => {
     if (resetBusy || deleteConfirm.trim().toUpperCase() !== "DELETE OMNIS DATA") return;
@@ -167,6 +233,7 @@ export function SettingsPage() {
             ["google", "Google Suite Sign-In"],
             ["plugins", "Plugins & Automation"],
             ["privacy", "Firewall & Trust"],
+            ["guide", "Guide"],
           ] as Array<[SettingsTab, string]>
         ).map(([id, label]) => (
           <button
@@ -576,9 +643,67 @@ export function SettingsPage() {
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
               <div>
                 <p className="eyebrow">PERSONAL INTELLIGENCE PROFILE</p>
-                <h2 style={{ margin: "0 0 4px", fontSize: 20 }}>
-                  {String(profileInfo?.owner_name ?? "OMNIS Owner")}
-                </h2>
+                {editingOwnerName ? (
+                  <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", margin: "4px 0 6px" }}>
+                    <input
+                      className="glass-input"
+                      aria-label="Edit display name"
+                      data-testid="profile-owner-name-input"
+                      value={ownerNameDraft}
+                      onChange={(e) => setOwnerNameDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") void handleSaveOwnerName();
+                        if (e.key === "Escape") {
+                          setEditingOwnerName(false);
+                          setOwnerNameDraft(String(profileInfo?.owner_name ?? ""));
+                        }
+                      }}
+                      placeholder="Enter your display name"
+                      style={{ minWidth: 210, padding: "6px 10px", fontSize: 14 }}
+                      autoFocus
+                    />
+                    <button
+                      type="button"
+                      className="btn-gold"
+                      data-testid="profile-save-name-btn"
+                      disabled={savingOwnerName || !ownerNameDraft.trim()}
+                      onClick={() => void handleSaveOwnerName()}
+                      style={{ padding: "6px 12px", fontSize: 12 }}
+                    >
+                      {savingOwnerName ? "Saving…" : "Save Name"}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-glass"
+                      disabled={savingOwnerName}
+                      onClick={() => {
+                        setEditingOwnerName(false);
+                        setOwnerNameDraft(String(profileInfo?.owner_name ?? ""));
+                      }}
+                      style={{ padding: "6px 10px", fontSize: 12 }}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 4 }}>
+                    <h2 style={{ margin: 0, fontSize: 20 }} data-testid="profile-owner-name-heading">
+                      {String(profileInfo?.owner_name ?? "OMNIS Owner")}
+                    </h2>
+                    <button
+                      type="button"
+                      className="btn-glass"
+                      data-testid="profile-edit-name-btn"
+                      onClick={() => {
+                        setOwnerNameDraft(String(profileInfo?.owner_name ?? ""));
+                        setEditingOwnerName(true);
+                      }}
+                      style={{ padding: "4px 10px", fontSize: 11.5 }}
+                    >
+                      ✎ Edit Name
+                    </button>
+                  </div>
+                )}
                 <span className="muted mono" style={{ fontSize: 11.5 }}>
                   Installed: {String((profileInfo?.install as Record<string, unknown> | undefined)?.installed_date ?? "Today")} ·{" "}
                   {String((profileInfo?.install as Record<string, unknown> | undefined)?.days_active ?? 0)} day(s) active
@@ -742,6 +867,157 @@ export function SettingsPage() {
               <Link to="/world" className="btn-glass">Open World Awareness →</Link>
             </div>
           </section>
+        </div>
+      )}
+
+      {tab === "guide" && (
+        <div style={{ display: "grid", gap: 16 }} data-testid="settings-guide-section">
+          <section className="glass-panel glass-panel-gold" style={{ padding: 22, display: "grid", gap: 12 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
+              <div>
+                <p className="eyebrow">OMNIS V2.0 · PERSONAL INTELLIGENCE USER GUIDE</p>
+                <h2 style={{ margin: "0 0 4px", fontSize: 20 }}>How to Get the Most Out of OMNIS</h2>
+                <p className="muted" style={{ margin: 0, maxWidth: 640, fontSize: 12.5, lineHeight: 1.5 }}>
+                  OMNIS lives permanently on your machine — your projects, memory, workspace, and AI models in one
+                  private local-first OS. Replay the interactive arrow-guided tour anytime below.
+                </p>
+              </div>
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  className="btn-gold"
+                  data-testid="settings-start-tutorial-btn"
+                  onClick={() => {
+                    let storedName = String(profileInfo?.owner_name ?? "");
+                    if (!storedName) {
+                      try {
+                        storedName = localStorage.getItem("omnis.owner_name") ?? "Owner";
+                      } catch {
+                        storedName = "Owner";
+                      }
+                    }
+                    window.dispatchEvent(
+                      new CustomEvent("omnis:start-tutorial", {
+                        detail: { ownerName: storedName || "Owner" },
+                      }),
+                    );
+                  }}
+                >
+                  ✦ Start Interactive Tutorial
+                </button>
+                <button
+                  type="button"
+                  className="btn-glass"
+                  onClick={() => window.dispatchEvent(new Event("omnis:open-onboarding"))}
+                >
+                  Re-open Setup Wizard
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <div className="omnis-grid-2" style={{ gap: 14 }}>
+            <section className="glass-panel" style={{ padding: 18, display: "grid", gap: 8 }}>
+              <p className="eyebrow" style={{ margin: 0 }}>01 · CHAT &amp; EVIDENCE-FIRST ROUTING</p>
+              <h3 style={{ margin: 0, fontSize: 15 }}>Universal AI Workspace</h3>
+              <p className="muted" style={{ margin: 0, fontSize: 12.5, lineHeight: 1.55 }}>
+                Ask naturally in your own words. OMNIS&apos;s 8-domain <strong>BrainIntentRouter</strong> routes each
+                question to the exact context it needs — whether general knowledge, coding, live web search, Project
+                Brain, or Google Workspace. Attach PDFs, CSVs, Word docs, or images, or click the mic for local Voice
+                input &amp; spoken replies.
+              </p>
+              <Link to="/workspace" className="btn-glass" style={{ justifySelf: "start", padding: "5px 12px", fontSize: 11.5 }}>
+                Open Chat →
+              </Link>
+            </section>
+
+            <section className="glass-panel" style={{ padding: 18, display: "grid", gap: 8 }}>
+              <p className="eyebrow" style={{ margin: 0 }}>02 · SKILLS: APP BUILDER &amp; DATA ANALYSIS</p>
+              <h3 style={{ margin: 0, fontSize: 15 }}>Workflow Studio</h3>
+              <p className="muted" style={{ margin: 0, fontSize: 12.5, lineHeight: 1.55 }}>
+                Switch between two built-in Skills: <strong>Application Builder</strong> (9-stage autonomous full-stack
+                engineering with pause/resume, upgrades, and 1-click Live App Runner) and{" "}
+                <strong>Data Analysis</strong> (upload CSV, Excel, JSON, or Parquet datasets, ask questions in plain
+                English with verified read-only SQL, and export 200-DPI OMNIS-branded PDFs).
+              </p>
+              <Link to="/workflows" className="btn-glass" style={{ justifySelf: "start", padding: "5px 12px", fontSize: 11.5 }}>
+                Open Workflow Studio →
+              </Link>
+            </section>
+
+            <section className="glass-panel" style={{ padding: 18, display: "grid", gap: 8 }}>
+              <p className="eyebrow" style={{ margin: 0 }}>03 · REPOSITORY ARCHITECTURE</p>
+              <h3 style={{ margin: 0, fontSize: 15 }}>Project Brain &amp; Live App Runner</h3>
+              <p className="muted" style={{ margin: 0, fontSize: 12.5, lineHeight: 1.55 }}>
+                Import any local Git repository to map AST symbols, dependencies, blast radius, and technical debt.
+                Every project stays isolated with its own memory. Review surgical diffs behind approval gates and
+                launch FastAPI, Flask, Vite, React, Next.js, Streamlit, or Express apps in 1 click.
+              </p>
+              <Link to="/projects" className="btn-glass" style={{ justifySelf: "start", padding: "5px 12px", fontSize: 11.5 }}>
+                Open Project Brain →
+              </Link>
+            </section>
+
+            <section className="glass-panel" style={{ padding: 18, display: "grid", gap: 8 }}>
+              <p className="eyebrow" style={{ margin: 0 }}>04 · 3-MODE AI &amp; 1-CLICK AIR-GAP</p>
+              <h3 style={{ margin: 0, fontSize: 15 }}>Model Manager &amp; Privacy Controls</h3>
+              <p className="muted" style={{ margin: 0, fontSize: 12.5, lineHeight: 1.55 }}>
+                Run <strong>100% Local (Ollama)</strong>, <strong>Online (Free Frontier via OmniRoute)</strong>, or{" "}
+                <strong>Hybrid (BYOK encrypted keys)</strong>. Live Web Search works even in Local mode when you have
+                internet — or click <strong>Internet · Web ON</strong> in the Topbar to instantly lock OMNIS into
+                strict <strong>Air-Gapped</strong> mode with zero outbound calls.
+              </p>
+              <Link to="/models" className="btn-glass" style={{ justifySelf: "start", padding: "5px 12px", fontSize: 11.5 }}>
+                Open Model Manager →
+              </Link>
+            </section>
+
+            <section className="glass-panel" style={{ padding: 18, display: "grid", gap: 8 }}>
+              <p className="eyebrow" style={{ margin: 0 }}>05 · GOOGLE WORKSPACE &amp; SECOND BRAIN</p>
+              <h3 style={{ margin: 0, fontSize: 15 }}>Approval-Gated Sync &amp; Self-Maintaining Memory</h3>
+              <p className="muted" style={{ margin: 0, fontSize: 12.5, lineHeight: 1.55 }}>
+                Connect Gmail, Calendar, Drive, Docs, Sheets, Tasks, Contacts, Meet &amp; Forms with DPAPI-encrypted
+                tokens. OMNIS extracts Mail-to-To-Do proposals and drafts contextual replies —{" "}
+                <strong>never sending an email or modifying data without your explicit approval</strong>. Your Second
+                Brain auto-compacts and deduplicates safely in local SQLite.
+              </p>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <Link to="/google" className="btn-glass" style={{ padding: "5px 12px", fontSize: 11.5 }}>
+                  Google Workspace →
+                </Link>
+                <Link to="/memory" className="btn-glass" style={{ padding: "5px 12px", fontSize: 11.5 }}>
+                  Memory Bank →
+                </Link>
+              </div>
+            </section>
+
+            <section className="glass-panel" style={{ padding: 18, display: "grid", gap: 8 }}>
+              <p className="eyebrow" style={{ margin: 0 }}>06 · KEYBOARD SHORTCUTS &amp; SAFETY</p>
+              <h3 style={{ margin: 0, fontSize: 15 }}>Fast Navigation &amp; Panic Button</h3>
+              <div style={{ display: "grid", gap: 6, fontSize: 12 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                  <span className="muted">Open Universal Command Palette</span>
+                  <kbd className="badge badge-cyan mono">Ctrl + K</kbd>
+                </div>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                  <span className="muted">Switch Focus / Builder / Research Mode</span>
+                  <kbd className="badge badge-cyan mono">Ctrl + 1 / 2 / 3</kbd>
+                </div>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                  <span className="muted">Focus Chat Composer Immediately</span>
+                  <kbd className="badge badge-cyan mono">/</kbd>
+                </div>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                  <span className="muted">Dismiss Drawers, Modals, or Tutorial</span>
+                  <kbd className="badge badge-cyan mono">Esc</kbd>
+                </div>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                  <span className="muted">Emergency Core Stabilize / Panic Stop</span>
+                  <kbd className="badge badge-gold mono">Ctrl + Shift + Esc</kbd>
+                </div>
+              </div>
+            </section>
+          </div>
         </div>
       )}
     </div>

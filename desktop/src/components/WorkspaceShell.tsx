@@ -16,6 +16,7 @@ import { CorePresenceHud } from "./CorePresenceHud";
 import { AmbientIntelligenceField } from "./AmbientIntelligenceField";
 import { ProjectBrainDrawer } from "./ProjectBrainDrawer";
 import { CommandPalette } from "./CommandPalette";
+import { InteractiveTutorial } from "./InteractiveTutorial";
 import { StabilizationRecoveryModal, StabilizePanicButton } from "./StabilizationController";
 
 export function timeOfDayGreeting(date = new Date()): string {
@@ -1107,6 +1108,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
         )}
 
         <CommandPalette />
+        <InteractiveTutorial />
         <StabilizationRecoveryModal />
 
         <AnimatePresence>
