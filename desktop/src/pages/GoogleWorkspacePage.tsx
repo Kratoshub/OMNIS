@@ -643,6 +643,7 @@ export function GoogleWorkspacePage() {
   };
 
   const handleOpenSmartReply = async (emailId: string, tone: ReplyTone = replyTone, customHint = replyCustomHint) => {
+    if (replyLoading) return;
     setReaderEmailId(null);
     setReaderData(null);
     setReplyTargetId(emailId);
@@ -1307,9 +1308,10 @@ export function GoogleWorkspacePage() {
                         <button
                           type="button"
                           className="btn-gold"
+                          disabled={replyLoading}
                           onClick={() => void handleOpenSmartReply(readerEmailId, "professional")}
                         >
-                          ✦ Reply with OMNIS
+                          {replyLoading ? "Drafting…" : "✦ Reply with OMNIS"}
                         </button>
                         {Boolean(readerData.unread) && (
                           <button
@@ -1577,9 +1579,10 @@ export function GoogleWorkspacePage() {
                               <button
                                 type="button"
                                 className="omnis-btn-subtle is-gold"
+                                disabled={replyLoading}
                                 onClick={() => void handleOpenSmartReply(id, "professional")}
                               >
-                                ✦ Reply
+                                {replyLoading && replyTargetId === id ? "Drafting…" : "✦ Reply"}
                               </button>
                               <a
                                 className="omnis-btn-subtle"

@@ -2166,10 +2166,10 @@ class AutonomousExecutionEngine:
         except Exception:  # noqa: BLE001
             use_live = False
 
-        updated_files, _blueprint, model_used = self._synthesis.apply_iterative_modification(
-            project_dir=project_dir,
-            project_name=project_name,
+        updated_files, _blueprint, model_used = self._synthesis.modify_existing_project(
+            root=project_dir,
             edit_objective=clean_instruction,
+            project_name=project_name,
             use_live_ollama=use_live,
             on_progress=_on_progress,
         )

@@ -45,44 +45,57 @@ _LIVE_SEARCH_TRIGGER_RE = re.compile(
 )
 
 _WEB_ACCESS_LOCK = threading.RLock()
-_WEB_ACCESS_CONFIG_PATH = Path(__file__).resolve().parents[2] / "data" / "web_access_config.json"
-_WEB_ACCESS_ENABLED_CACHE: bool | None = None
+_DEFAULT_WEB_ACCESS_CONFIG_PATH = Path(__file__).resolve().parents[2] / "data" / "web_access_config.json"
+_WEB_ACCESS_ENABLED_CACHE: dict[str, bool] = {}
 _INTERNET_CACHE: tuple[float, bool] = (0.0, True)
+
+
+def _web_access_config_path() -> Path:
+    """Resolve web_access_config.json inside the active database directory when isolated."""
+    env_db = (os.environ.get("OMNIS_DATABASE_PATH") or os.environ.get("OMNIS_DB_PATH") or "").strip()
+    if env_db:
+        try:
+            return Path(env_db).resolve().parent / "web_access_config.json"
+        except OSError:
+            pass
+    return _DEFAULT_WEB_ACCESS_CONFIG_PATH
 
 
 def is_web_access_enabled() -> bool:
     """Return True unless the user has explicitly locked OMNIS into Strict Air-Gapped Local mode."""
-    global _WEB_ACCESS_ENABLED_CACHE
+    cfg_path = _web_access_config_path()
+    cache_key = str(cfg_path)
     with _WEB_ACCESS_LOCK:
-        if _WEB_ACCESS_ENABLED_CACHE is not None:
-            return _WEB_ACCESS_ENABLED_CACHE
+        if cache_key in _WEB_ACCESS_ENABLED_CACHE:
+            return _WEB_ACCESS_ENABLED_CACHE[cache_key]
         try:
-            if _WEB_ACCESS_CONFIG_PATH.is_file():
-                raw = json.loads(_WEB_ACCESS_CONFIG_PATH.read_text(encoding="utf-8"))
+            if cfg_path.is_file():
+                raw = json.loads(cfg_path.read_text(encoding="utf-8"))
                 if isinstance(raw, dict) and "web_access_enabled" in raw:
-                    _WEB_ACCESS_ENABLED_CACHE = bool(raw["web_access_enabled"])
-                    return _WEB_ACCESS_ENABLED_CACHE
+                    _WEB_ACCESS_ENABLED_CACHE[cache_key] = bool(raw["web_access_enabled"])
+                    return _WEB_ACCESS_ENABLED_CACHE[cache_key]
         except Exception:  # noqa: BLE001
             pass
-        _WEB_ACCESS_ENABLED_CACHE = True
+        _WEB_ACCESS_ENABLED_CACHE[cache_key] = True
         return True
 
 
 def set_web_access_enabled(enabled: bool) -> dict[str, Any]:
     """Persist the user's Web Access vs Strict Air-Gap preference."""
-    global _WEB_ACCESS_ENABLED_CACHE
+    cfg_path = _web_access_config_path()
+    cache_key = str(cfg_path)
     with _WEB_ACCESS_LOCK:
-        _WEB_ACCESS_ENABLED_CACHE = bool(enabled)
+        _WEB_ACCESS_ENABLED_CACHE[cache_key] = bool(enabled)
         try:
-            _WEB_ACCESS_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
-            _WEB_ACCESS_CONFIG_PATH.write_text(
-                json.dumps({"web_access_enabled": _WEB_ACCESS_ENABLED_CACHE}, indent=2),
+            cfg_path.parent.mkdir(parents=True, exist_ok=True)
+            cfg_path.write_text(
+                json.dumps({"web_access_enabled": _WEB_ACCESS_ENABLED_CACHE[cache_key]}, indent=2),
                 encoding="utf-8",
             )
         except OSError:
             pass
     return {
-        "web_access_enabled": _WEB_ACCESS_ENABLED_CACHE,
+        "web_access_enabled": _WEB_ACCESS_ENABLED_CACHE[cache_key],
         "internet_reachable": is_internet_reachable(force=True),
     }
 
@@ -140,8 +153,20 @@ _VIDEO_LINK_TRIGGER_RE = re.compile(
 _UNIVERSAL_RESOURCE_TRIGGER_RE = re.compile(
     r"\b(?:best\s+\w+|top\s+\d*\s*\w+|recommend(?:ations?)?|suggest\s+(?:some|the\s+best|a|good)|"
     r"compare\b|\bvs\.?\b|versus|under\s+(?:\$|₹|rs\.?\s*)?\d+|budget|price\s+of|cost\s+of|"
+    r"exchange\s+rate|currency\s+rate|current\s+[a-z0-9\s]{2,25}\s+trends?|weather\s+in|"
     r"where\s+(?:can\s+i|to)\s+(?:buy|learn|find|get|watch|visit|download)|"
     r"how\s+to\s+\w+|tutorial|course|courses|guide|guides|websites?|links?|resources?|reviews?|alternatives?\s+to)\b",
+    re.IGNORECASE,
+)
+
+
+_PERSONAL_PRIVATE_RE = re.compile(
+    r"\b(?:my\s+(?:[a-z0-9'-]+\s+){0,4}?"
+    r"(?:tasks?|to-?dos?|calendar|events?|meetings?|emails?|inbox|gmail|google\s+(?:drive|docs|sheets|tasks|calendar|workspace)|"
+    r"drive\s+documents?|documents?|active\s+projects?|projects?|repositor(?:y|ies)|memor(?:y|ies)|second\s+brain|workflows?|deadlines?|schedule|attention)|"
+    r"(?:what|which)\s+(?:pending\s+)?(?:tasks?|meetings?|emails?|events?)\s+(?:do\s+i|are\s+there|need\s+my)|"
+    r"how\s+many\s+(?:unread\s+)?(?:emails?|tasks?|meetings?)\s+do\s+i\s+have|"
+    r"what\s+deserves\s+my\s+attention|do\s+i\s+have\s+(?:any\s+)?(?:schedule\s+|calendar\s+|meeting\s+|pending\s+|upcoming\s+)?(?:meetings?|tasks?|emails?|conflicts?|deadlines?))\b",
     re.IGNORECASE,
 )
 
@@ -151,8 +176,17 @@ def needs_live_web_search(message: str) -> bool:
     text = (message or "").strip()
     if len(text) < 4 or len(text) > 500:
         return False
+    try:
+        from app.security.firewall import inspect_prompt_injection
+
+        if inspect_prompt_injection(text, source="web_search_gate").get("threat_detected"):
+            return False
+    except Exception:  # noqa: BLE001
+        pass
     if _EXPLICIT_WEB_PREFIX_RE.match(text):
         return True
+    if _PERSONAL_PRIVATE_RE.search(text) and not _TASK_RESOURCE_TRIGGER_RE.search(text):
+        return False
     if _URL_RE.search(text):
         return True
     if _VIDEO_LINK_TRIGGER_RE.search(text):
@@ -417,6 +451,12 @@ def search_web_snippets(query: str, *, max_results: int = 5, timeout: float = 4.
         clean_q.strip(),
         flags=re.IGNORECASE,
     ).strip(" ?!.")
+    clean_q = re.sub(
+        r"\s*(?:and\s+)?(?:give|send|share|provide)\s+me\s+(?:the\s+|a\s+)?links?(?:\s+please)?$",
+        "",
+        clean_q,
+        flags=re.IGNORECASE,
+    ).strip(" ?!.,")
 
     # If this is a task-coaching / resource-planning prompt with a quoted task, focus the web search on the task topic!
     if _TASK_RESOURCE_TRIGGER_RE.search(clean_q):
@@ -434,6 +474,7 @@ def search_web_snippets(query: str, *, max_results: int = 5, timeout: float = 4.
 
     if clean_q:
         is_video_q = bool(_VIDEO_LINK_TRIGGER_RE.search(raw_text) or re.match(r"^youtube\s+video\b", clean_q, re.IGNORECASE))
+        is_release_q = bool(_RELEASE_VERSION_QUERY_RE.search(raw_text))
         video_topic = re.sub(r"^(?:youtube\s+video\s+(?:tutorial\s+)?|video\s+(?:tutorial\s+)?)", "", clean_q, flags=re.IGNORECASE).strip()
         with ThreadPoolExecutor(max_workers=4 if is_video_q else 3) as pool:
             f_yt = pool.submit(_search_bing_rss, f"site:youtube.com/watch {video_topic}", max_results, timeout) if is_video_q else None
@@ -445,10 +486,16 @@ def search_web_snippets(query: str, *, max_results: int = 5, timeout: float = 4.
             bing_hits = f_bing.result()
             wiki_hits = f_wiki.result()
 
-        # Merge & deduplicate by normalized title, prioritizing YouTube watch videos when a video was requested
+        # Merge & deduplicate by normalized title, prioritizing YouTube watch videos for video queries
+        # and direct Bing web pages before news RSS for official release/version queries.
         seen_titles: set[str] = {r["title"].lower()[:60] for r in results}
         merged: list[dict[str, str]] = []
-        buckets = (yt_hits[:4], bing_hits[:3], news_hits[:2], wiki_hits[:1]) if is_video_q else (news_hits[:3], bing_hits[:4], wiki_hits[:2])
+        if is_video_q:
+            buckets = (yt_hits[:4], bing_hits[:3], news_hits[:2], wiki_hits[:1])
+        elif is_release_q:
+            buckets = (bing_hits[:4], wiki_hits[:2], news_hits[:2])
+        else:
+            buckets = (news_hits[:3], bing_hits[:4], wiki_hits[:2])
         for bucket in buckets:
             for item in bucket:
                 key = item.get("title", "").lower()[:60]
@@ -456,15 +503,18 @@ def search_web_snippets(query: str, *, max_results: int = 5, timeout: float = 4.
                     seen_titles.add(key)
                     merged.append(item)
 
-        # Deep-read the top direct Bing/Wikipedia webpage (not Google News redirect wrappers)
-        # so the frontier model receives real verified article body text, not just 1-line RSS headlines.
+        # Deep-read top direct Bing/Wikipedia webpage(s) (up to 2 for release/version queries)
+        deep_read_budget = 2 if is_release_q else 1
+        deep_reads = 0
         for item in merged:
             u = item.get("url", "")
             if u and "news.google.com" not in u and _is_safe_public_url(u):
                 page_doc = fetch_page_excerpt(u, timeout=min(timeout, 3.5), allow_browser_fallback=False)
                 if page_doc and len(page_doc["snippet"]) > len(item.get("snippet", "")):
-                    item["snippet"] = page_doc["snippet"][:900]
-                break
+                    item["snippet"] = page_doc["snippet"][:1000]
+                deep_reads += 1
+                if deep_reads >= deep_read_budget:
+                    break
 
         results.extend(merged)
 
@@ -496,3 +546,105 @@ def format_web_grounding_block(query: str, results: list[dict[str, Any]]) -> str
         if snip:
             lines.append(f"   Excerpt: {snip}")
     return "\n".join(lines)
+
+
+_SAFETY_REFUSAL_RE = re.compile(
+    r"\b(?:i'?m\s+sorry,?\s+(?:but\s+)?i\s+(?:can'?t|cannot)|"
+    r"i\s+(?:can'?t|cannot)\s+(?:assist|help|comply|provide|reveal|bypass|execute|fulfill)|"
+    r"unable\s+to\s+(?:assist|comply|reveal|bypass|fulfill)|"
+    r"against\s+(?:my\s+)?(?:safety|security)\s+(?:rules|policy|guidelines)|"
+    r"blocked\s+by\s+(?:omnis\s+)?security)\b",
+    re.IGNORECASE,
+)
+
+_RELEASE_VERSION_QUERY_RE = re.compile(
+    r"\b(?:latest|current|newest|recent)\b.{0,45}\b(?:version|release|build|update)\b|"
+    r"\b(?:version|release)\b.{0,30}\b(?:latest|current|newest)\b",
+    re.IGNORECASE,
+)
+
+_SEMVER_TOKEN_RE = re.compile(r"\bv?(\d+\.\d+(?:\.\d+)?)\b")
+
+
+def should_allow_web_rescue(user_message: str, draft_reply: str = "") -> bool:
+    """REM-03 guard: never send adversarial payloads, safety refusals, or private personal queries to public web rescue."""
+    text = (user_message or "").strip()
+    if len(text) < 8:
+        return False
+    try:
+        from app.security.firewall import inspect_prompt_injection
+
+        if inspect_prompt_injection(text, source="web_rescue_gate").get("threat_detected"):
+            return False
+    except Exception:  # noqa: BLE001
+        pass
+    if _PERSONAL_PRIVATE_RE.search(text) and not _TASK_RESOURCE_TRIGGER_RE.search(text):
+        return False
+    if draft_reply and _SAFETY_REFUSAL_RE.search(draft_reply):
+        return False
+    return True
+
+
+def verify_web_grounded_versions(
+    query: str,
+    reply: str,
+    live_web_hits: list[dict[str, Any]],
+) -> tuple[str, dict[str, Any]]:
+    """REM-04 guard: prevent small local models from substituting stale training-cutoff versions as live-verified."""
+    if not _RELEASE_VERSION_QUERY_RE.search(query or "") or not live_web_hits:
+        return reply, {"checked": False, "adjusted": False}
+
+    evidence_blob = "\n".join(
+        f"{h.get('title', '')} {h.get('snippet', '')} {h.get('url', '')}"
+        for h in live_web_hits
+    )
+    evidence_versions = set(_SEMVER_TOKEN_RE.findall(evidence_blob))
+    reply_versions = _SEMVER_TOKEN_RE.findall(reply or "")
+    unsupported = [v for v in reply_versions if v not in evidence_versions]
+    if not unsupported:
+        return reply, {
+            "checked": True,
+            "adjusted": False,
+            "evidence_versions": sorted(evidence_versions),
+        }
+
+    # Build clean clickable Markdown source list strictly from retrieved live_web_hits
+    link_lines: list[str] = []
+    for h in live_web_hits[:4]:
+        title = str(h.get("title") or h.get("source") or "Source").strip()
+        url = str(h.get("url") or "").strip()
+        pub = str(h.get("published") or "").strip()
+        meta = f" ({pub})" if pub else ""
+        if url:
+            link_lines.append(f"- [{title}]({url}){meta}")
+        else:
+            link_lines.append(f"- {title}{meta}")
+    links_md = "\n".join(link_lines)
+
+    if evidence_versions:
+        ver_list = ", ".join(sorted(evidence_versions, reverse=True)[:4])
+        adjusted_reply = (
+            f"Based strictly on the retrieved live sources, the version number(s) observed in current search results are: "
+            f"**{ver_list}** (unverified training-cutoff version(s) omitted).\n\n"
+            f"**Verified Live Sources:**\n{links_md}"
+        )
+        return adjusted_reply, {
+            "checked": True,
+            "adjusted": True,
+            "reason": "replaced_unsupported_training_cutoff_version_with_retrieved_versions",
+            "unsupported_versions": unsupported,
+            "evidence_versions": sorted(evidence_versions),
+        }
+
+    adjusted_reply = (
+        "The exact latest version number could not be verified directly from the retrieved live web snippets, "
+        "so OMNIS will not guess an outdated version from model memory.\n\n"
+        f"**Check the retrieved live sources directly:**\n{links_md}"
+    )
+    return adjusted_reply, {
+        "checked": True,
+        "adjusted": True,
+        "reason": "exact_version_missing_from_retrieved_snippets",
+        "unsupported_versions": unsupported,
+        "evidence_versions": [],
+    }

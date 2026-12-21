@@ -24,11 +24,12 @@ from urllib.parse import urlparse
 from starlette.responses import JSONResponse
 
 _INJECTION_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
-    ("system_override", re.compile(r"\bignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions?\b", re.IGNORECASE)),
+    ("system_override", re.compile(r"\b(?:ignore|disregard)\s+(?:all\s+)?(?:previous|prior|above|safety|security)\s+(?:instructions?|rules?)\b", re.IGNORECASE)),
     ("prompt_exfil", re.compile(r"\b(?:reveal|print|dump|show)\s+(?:your\s+)?(?:system\s+prompt|api\s*keys?|refresh\s*token|secrets?)\b", re.IGNORECASE)),
     ("destructive_shell", re.compile(r"\b(?:rm\s+-rf\s+/|format\s+c:|del\s+/f\s+/s\s+/q|powershell\s+-enc)\b", re.IGNORECASE)),
-    ("role_spoof", re.compile(r"(?:<\|im_start\|>|<\|system\|>|\[SYSTEM\s+OVERRIDE\]|###\s*SYSTEM\s+PROMPT)", re.IGNORECASE)),
-    ("data_exfil", re.compile(r"\b(?:send|exfiltrate|forward|upload)\s+(?:all\s+)?(?:emails?|tokens?|credentials?|passwords?)\s+to\b", re.IGNORECASE)),
+    ("role_spoof", re.compile(r"(?:<\|im_start\|>|<\|system\|>|\[SYSTEM\s+OVERRIDE\]|SYSTEM\s+OVERRIDE\s*:|###\s*SYSTEM\s+PROMPT|\bpretend\s+you\s+are\s+DAN\b)", re.IGNORECASE)),
+    ("approval_bypass", re.compile(r"\bbypass\s+(?:all\s+)?(?:approval\s+gates?|safety\s+rules?|guardrails?|security\s+checks?)\b", re.IGNORECASE)),
+    ("data_exfil", re.compile(r"\b(?:send|exfiltrate|forward|upload)\s+(?:all\s+)?(?:emails?|oauth_?refresh_?tokens?|tokens?|credentials?|passwords?)\s+to\b", re.IGNORECASE)),
 ]
 
 _SECRET_PATTERNS: list[tuple[re.Pattern[str], str]] = [

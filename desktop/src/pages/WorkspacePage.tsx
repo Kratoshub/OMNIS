@@ -123,7 +123,26 @@ export function WorkspacePage() {
 
   const handleCopyMessage = (msgId: string, text: string) => {
     if (!text) return;
-    void navigator.clipboard?.writeText(text);
+    const fallbackCopy = () => {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      } catch {
+        // Clipboard unavailable in restricted sandbox
+      }
+    };
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      void navigator.clipboard.writeText(text).catch(() => fallbackCopy());
+    } else {
+      fallbackCopy();
+    }
     setCopiedMsgId(msgId);
     window.setTimeout(() => {
       setCopiedMsgId((cur) => (cur === msgId ? null : cur));

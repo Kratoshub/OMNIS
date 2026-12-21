@@ -96,20 +96,20 @@ export function ActivityPage() {
         )}
       </header>
 
-      <div className="omnis-tabs" role="tablist">
-        <button type="button" className={`omnis-tab ${tab === "feed" ? "active" : ""}`} onClick={() => setTab("feed")}>
+      <div className="omnis-tabs" role="tablist" aria-label="Activity sections">
+        <button type="button" role="tab" aria-selected={tab === "feed"} className={`omnis-tab ${tab === "feed" ? "active" : ""}`} onClick={() => setTab("feed")}>
           Activity Feed ({notifications.length})
         </button>
-        <button type="button" className={`omnis-tab ${tab === "analytics" ? "active" : ""}`} onClick={() => setTab("analytics")}>
+        <button type="button" role="tab" aria-selected={tab === "analytics"} className={`omnis-tab ${tab === "analytics" ? "active" : ""}`} onClick={() => setTab("analytics")}>
           Analytic Intelligence
         </button>
-        <button type="button" className={`omnis-tab ${tab === "approvals" ? "active" : ""}`} onClick={() => setTab("approvals")}>
+        <button type="button" role="tab" aria-selected={tab === "approvals"} className={`omnis-tab ${tab === "approvals" ? "active" : ""}`} onClick={() => setTab("approvals")}>
           Approvals ({approvals.length})
         </button>
-        <button type="button" className={`omnis-tab ${tab === "tasks" ? "active" : ""}`} onClick={() => setTab("tasks")}>
+        <button type="button" role="tab" aria-selected={tab === "tasks"} className={`omnis-tab ${tab === "tasks" ? "active" : ""}`} onClick={() => setTab("tasks")}>
           Tasks ({tasks.length})
         </button>
-        <button type="button" className={`omnis-tab ${tab === "executions" ? "active" : ""}`} onClick={() => setTab("executions")}>
+        <button type="button" role="tab" aria-selected={tab === "executions"} className={`omnis-tab ${tab === "executions" ? "active" : ""}`} onClick={() => setTab("executions")}>
           Terminal Runs ({terminalRuns.length})
         </button>
       </div>

@@ -2,6 +2,24 @@
 
 All notable changes to **OMNIS** are documented in this file.
 
+## [2.0.0] — 2026-12-25 (OMNIS V2 — Christmas Public Release · Local-First Personal Intelligence OS)
+### Major Architecture & Experience Overhaul
+- **Living Intelligence OS & Dual-Theme Design System:** Rebuilt the Electron + React desktop experience around the **Living Core** (3D WebGL + 2D Lite, 10 reactive states including `STABILIZING`), **Obsidian Black + Brushed Gold + Intelligence Cyan** dark mode and **Alabaster Light** theme, Focus/Builder/Research workspace modes, frameless Home ambient HUDs with morphing topbar clock, `Ctrl+K` Command Palette, and seamless awakening/sleep transitions.
+- **8-Domain `BrainIntentRouter` & Evidence-First Intelligence Engine:** Routes every request across OMNIS Identity, Session & Briefing, Document Context, Project Brain, Google Workspace, Second Brain Memory, Workflow Studio, and General Intelligence — applying relevance filtering, cross-domain conflict detection, calibrated confidence scoring, and multi-domain guardrails before synthesis.
+- **3-Mode AI Routing (`Local` · `Online OmniRoute` · `Hybrid BYOK`):** Seamlessly runs on 100% offline Ollama models, zero-dashboard 1-click OAuth free frontier models via local OmniRoute gateway (`:20128`), or user BYOK API keys (DPAPI-encrypted) with Ponytail token compression, PII redaction, soft token allowance tracking, and canonical shared context handoff.
+- **Project Brain & Surgical Code Intelligence:** Multi-language AST and dependency analysis, strict cross-project memory isolation, surgical edit proposals with diff previews, mandatory approval gates, automatic rollback, and 1-click **Live App Runner**.
+- **Workflow Studio (`SKILLS` Bar) & Frontier Data Analysis Skill:** Top-level **`Application Builder`** (pause/resume, deletion, live telemetry, bespoke unchained Frontier UI generation, post-completion `Upgrade / Edit`) and **`Data Analysis`** skill (pure-stdlib CSV/TSV/JSON/Excel `.xlsx`/Parquet profiling, verified read-only NL-to-SQL with row slicing, executive AI analysis, and 200-DPI multi-page OMNIS-branded PDF reports).
+- **9-Service Google Workspace Intelligence:** 1-click PKCE OAuth with DPAPI encryption covering Gmail (newest-first parallel sync, context-aware AI Smart Reply with bounded cold-load timeout & mandatory approval gate, approval-gated Mail-to-To-Do proposals), Calendar (1-hour pre-meeting OS alerts), Google Tasks unified with local OMNIS tasks, Drive, Docs, Sheets, Forms, Contacts, and Meet.
+- **Universal Live Web Search, Video Discovery & 1-Click Air-Gap Mode:** Zero-API-key live web and YouTube tutorial grounding across Local, Online, and Hybrid modes with an animated Web Radar card, clickable citations, authoritative release-version verification (blocks stale training-cutoff fabrication), strict personal-query privacy blocking, and a 1-click topbar **Air-Gap** toggle.
+- **Self-Maintaining Second Brain & Long-Chat Auto-Compaction:** Write-gate noise filtering, deduplication, pinned memory protection, `Compact & Clean Memory` + SQLite `VACUUM`, and rolling long-chat compaction (`ContextWindowManager`).
+- **Built-In Native Voice & Real-Time OS Notifications:** Local Windows Speech-to-Text (`POST /system/voice/listen`), local SAPI TTS, native Electron Windows notifications (`com.omnis.desktop`), System Tray menu, and Quiet Hours.
+- **Security Firewall & Clean Factory Reset:** Pure-ASGI localhost CSRF/origin firewall, hardened prompt-injection detection (DAN/approval-bypass/token-exfiltration), SSRF & path-traversal blocks, IPC main-frame & relative-path guards, SHA-256 tamper-evident audit logs, and phrase-confirmed `DELETE OMNIS DATA` factory reset.
+
+### Hardening & Verification Baseline (`v2.0.0`)
+- Verified **538/538** backend pytest tests, **34/34** desktop Vitest tests, **90/91** real Native Electron desktop E2E checks (`17/17` native OS/IPC checks, `0` failures), **3/3** WCAG 2.2 AA route checks (`0` critical violations), **220/220** conversational intelligence benchmark prompts, **12/12** sample workflows, **10/10** multi-format attachments, and live read-only Google Workspace validation (`0` unintended writes, `0` public search leaks).
+
+---
+
 ## [1.3.0] — 2026-12-11 (Final Pre-v2 Security, Correctness & UX Hardening)
 ### Security & Data Integrity
 - **Terminal Allowlist & Process-Tree Cleanup (`app/terminal/service.py`):** Validates resolved executable paths against trusted directories (rejecting arbitrary paths even with allowlisted filenames) and terminates full parent+child process trees on cancel/timeout.

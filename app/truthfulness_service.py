@@ -243,7 +243,21 @@ class TruthfulnessService:
             and isinstance(verification, dict)
             and verification.get("source") == "identity_registry_review"
         )
-        if question_type == QuestionType.GENERAL_KNOWLEDGE or identity_review:
+        ev_insight_final = response.data.get("evidence_insight") if isinstance(response.data, dict) else None
+        missing_notes = (
+            [str(n).strip() for n in (ev_insight_final.get("missing_notes") or []) if str(n).strip()]
+            if isinstance(ev_insight_final, dict)
+            else []
+        )
+        if missing_notes:
+            answer_status = "INSUFFICIENT_EVIDENCE"
+            bullets = "\n".join(f"- {note}" for note in missing_notes)
+            answer_message = (
+                "I couldn't retrieve live data for all requested sources yet:\n\n"
+                f"{bullets}\n\n"
+                "Once connected or registered, ask again and OMNIS will synthesize them together."
+            )
+        elif question_type == QuestionType.GENERAL_KNOWLEDGE or identity_review:
             answer_status = "UNVERIFIED"
             answer_message = (
                 "I couldn't verify a reliable answer for that yet. "

@@ -105,10 +105,11 @@ class OllamaModelProvider:
             return False, None, str(exc)
 
     async def embed(self, model: str, text: str) -> list[float]:
+        safe_text = str(text or "")[:1500]
         async with httpx.AsyncClient(timeout=min(self._timeout, 10.0)) as client:
             response = await client.post(
                 f"{self._base_url}/api/embed",
-                json={"model": model, "input": text},
+                json={"model": model, "input": safe_text},
             )
             response.raise_for_status()
             data = response.json()
@@ -128,10 +129,11 @@ class OllamaModelProvider:
     def embed_many_sync(self, model: str, texts: Sequence[str]) -> list[list[float]]:
         if not texts:
             return []
+        safe_texts = [str(t or "")[:1500] for t in texts]
         with httpx.Client(timeout=min(self._timeout, 10.0)) as client:
             response = client.post(
                 f"{self._base_url}/api/embed",
-                json={"model": model, "input": list(texts)},
+                json={"model": model, "input": safe_texts},
             )
             response.raise_for_status()
             data = response.json()

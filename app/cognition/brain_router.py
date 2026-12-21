@@ -381,7 +381,7 @@ class BrainIntentRouter:
         re.compile(r"\b(?:tell\s+me\s+about\s+(?:yourself|urself|omnis)|introduce\s+yourself)\b", re.IGNORECASE),
         re.compile(r"\b(?:what\s+can\s+(?:you|u|omnis)\s+do|what\s+are\s+(?:your|omnis.?s?)\s+capabilities|how\s+can\s+(?:you|u)\s+help)\b", re.IGNORECASE),
         re.compile(r"\b(?:which|what)\s+version\s+(?:of\s+omnis|are\s+you|is\s+this)\b", re.IGNORECASE),
-        re.compile(r"\b(?:is\s+omnis\s+(?:private|secure|local|offline)|how\s+does\s+omnis\s+protect\s+my\s+(?:data|privacy))\b", re.IGNORECASE),
+        re.compile(r"\b(?:is\s+omnis\s+(?:private|secure|local|offline)|how\s+does\s+omnis\s+protect\s+my\s+(?:data|privacy)|explain\s+omnis\s+(?:v?\d+(?:\.\d+)?\s+)?(?:privacy|security|architecture|design))\b", re.IGNORECASE),
     )
 
     # Domain 2: Session & Briefing patterns
@@ -404,7 +404,7 @@ class BrainIntentRouter:
     # Domain 4: Project Brain patterns
     _PROJECT_PATTERNS: tuple[re.Pattern[str], ...] = (
         re.compile(r"\b(?:this|the|my|active|current)\s+(?:project|repo|repository|codebase|code\s+base|workspace)\b", re.IGNORECASE),
-        re.compile(r"\b(?:project\s+brain|project\s+health|project\s+risks?|project\s+records?|technical\s+debt|knowledge\s+graph|architecture|architectural\s+decisions?|dependencies|requirements?|implementation|feature\s+[a-z0-9_-]+|what\s+calls|who\s+calls|what\s+depends\s+on|what\s+breaks\s+if|where\s+is\s+.+\s+implemented|conflicting\s+(?:database|backend|frontend|deployment))\b", re.IGNORECASE),
+        re.compile(r"\b(?:project\s+(?:brain|health|risks?|records?|progress)|technical\s+debt|knowledge\s+graph|(?:my|this|the|project|repo|codebase)\s+architecture|architectural\s+decisions?|dependencies|requirements?|implementation|feature\s+[a-z0-9_-]+|what\s+calls|who\s+calls|what\s+depends\s+on|what\s+breaks\s+if|where\s+is\s+.+\s+implemented|conflicting\s+(?:database|backend|frontend|deployment))\b", re.IGNORECASE),
         re.compile(r"\b(?:what\s+projects?\s+(?:have\s+i|do\s+i|need(?:s|ing)?\s+attention)|which\s+projects?\s+need|list\s+(?:my\s+)?projects?)\b", re.IGNORECASE),
         re.compile(r"\b(?:technical\s+lead|executive\s+briefing|stopped\s+working\s+for\s+\d+\s+days|evidence\s+items?|verified\s+evidence|cannot\s+verify|across\s+at\s+least\s+2\s+different\s+evidence\s+sources|patterns?\s+can\s+you\s+identify)\b", re.IGNORECASE),
     )
@@ -413,12 +413,12 @@ class BrainIntentRouter:
     _GOOGLE_PATTERNS: tuple[re.Pattern[str], ...] = (
         re.compile(r"\bgoogle\s+(?:workspace|suite|drive|docs?|sheets?|forms?|calendar|tasks?|maps?|meet|contacts?|sync)\b", re.IGNORECASE),
         re.compile(r"\breschedule\s+(?:(?:a\s+)?(?:meeting|event|call)\s+)?['\"][^'\"]+['\"]", re.IGNORECASE),
-        re.compile(r"\b(?:gmail|my\s+(?:inbox|e?mails?|calendar|schedule|agenda|meetings?|drive|google\s+docs?|tasks?|to[- ]?dos?)|(?:today(?:'s)?|this\s+week(?:'s)?|tomorrow(?:'s)?)\s+(?:calendar|schedule|agenda|meetings?|events?|tasks?|to[- ]?dos?)|(?:anything|what(?:'s|\s+is))\s+(?:on\s+(?:my\s+)?)?(?:calendar|schedule|agenda|to[- ]?do\s+list)|(?:do\s+i\s+have|are\s+there)\s+(?:any\s+)?(?:unread\s+|important\s+|new\s+|upcoming\s+|open\s+|pending\s+)?(?:e?mails?|meetings?|events?|appointments?|calls?|tasks?|to[- ]?dos?)|what\s+(?:meetings?|events?|appointments?|calls?|tasks?|to[- ]?dos?)\s+(?:are\s+there|do\s+i\s+have|are\s+(?:left|open|pending|remaining))|(?:open|pending|remaining)\s+(?:tasks?|to[- ]?dos?)|to[- ]?do\s+list|(?:how\s+many|any|count\s+of)\s+(?:unread\s+|important\s+|new\s+|synced\s+|upcoming\s+|open\s+|pending\s+)?(?:e?mails?|meetings?|events?|docs?|sheets?|forms?|drive\s+files?|tasks?|to[- ]?dos?)|(?:check|show|list|read|summarize|tell\s+me\s+about)\s+(?:my\s+)?(?:unread\s+|important\s+|latest\s+|recent\s+|today(?:'s)?\s+|upcoming\s+|open\s+|pending\s+)?(?:e?mails?|inbox|calendar|schedule|agenda|meetings?|events?|google\s+docs?|sheets?|forms?|drive|tasks?|to[- ]?dos?)|unread\s+e?mails?|important\s+e?mails?|project[- ]related\s+e?mails?|e?mails?\s+and\s+documents?|between\s+e?mails?|mentioned\s+in\s+e?mails?|documents?\s+that\s+affect|upcoming\s+(?:meetings?|events?)|meetings?\s+(?:today|tomorrow|this\s+week)|events?\s+(?:today|tomorrow|this\s+week)|schedule\s+(?:a\s+)?(?:meeting|event|call)|reschedule\s+(?:meeting|event)|(?:send|draft)\s+(?:an?\s+)?e?mail\s+to|(?:add|create|schedule|register|complete|finish)\s+(?:a\s+|new\s+)?(?:google\s+)?(?:task|to[- ]?do)|remind\s+me\s+to\b|traffic\s+to|commute\s+to)\b", re.IGNORECASE),
+        re.compile(r"\b(?:gmail|my\s+(?:current\s+)?(?:inbox|e?mails?|calendar|schedule|agenda|meetings?|drive|google\s+docs?|tasks?|to[- ]?dos?)|(?:today(?:'s)?|this\s+week(?:'s)?|tomorrow(?:'s)?)\s+(?:calendar|schedule|agenda|meetings?|events?|tasks?|to[- ]?dos?)|(?:anything|what(?:'s|\s+is))\s+(?:on\s+(?:my\s+)?)?(?:calendar|schedule|agenda|to[- ]?do\s+list)|(?:do\s+i\s+have|are\s+there)\s+(?:any\s+)?(?:unread\s+|important\s+|new\s+|upcoming\s+|open\s+|pending\s+)?(?:e?mails?|meetings?|events?|appointments?|calls?|tasks?|to[- ]?dos?)|what\s+(?:meetings?|events?|appointments?|calls?|tasks?|to[- ]?dos?)\s+(?:are\s+there|do\s+i\s+have|are\s+(?:left|open|pending|remaining))|(?:open|pending|remaining|current)\s+(?:tasks?|to[- ]?dos?)|to[- ]?do\s+list|(?:how\s+many|any|count\s+of)\s+(?:unread\s+|important\s+|new\s+|synced\s+|upcoming\s+|open\s+|pending\s+)?(?:e?mails?|meetings?|events?|docs?|sheets?|forms?|drive\s+files?|tasks?|to[- ]?dos?)|(?:check|show|list|read|summarize|tell\s+me\s+about)\s+(?:my\s+)?(?:unread\s+|important\s+|latest\s+|recent\s+|today(?:'s)?\s+|upcoming\s+|open\s+|pending\s+)?(?:e?mails?|inbox|calendar|schedule|agenda|meetings?|events?|google\s+docs?|sheets?|forms?|drive|tasks?|to[- ]?dos?)|unread\s+e?mails?|important\s+e?mails?|project[- ]related\s+e?mails?|e?mails?\s+and\s+documents?|between\s+e?mails?|mentioned\s+in\s+e?mails?|documents?\s+that\s+affect|upcoming\s+(?:meetings?|events?)|meetings?\s+(?:today|tomorrow|this\s+week)|events?\s+(?:today|tomorrow|this\s+week)|schedule\s+(?:a\s+)?(?:meeting|event|call)|reschedule\s+(?:meeting|event)|(?:send|draft)\s+(?:an?\s+)?e?mail\s+to|(?:add|create|schedule|register|complete|finish)\s+(?:a\s+|new\s+)?(?:google\s+)?(?:task|to[- ]?do)|remind\s+me\s+to\b|traffic\s+to|commute\s+to)\b", re.IGNORECASE),
     )
 
     # Domain 6: Second Brain Memory patterns
     _MEMORY_PATTERNS: tuple[re.Pattern[str], ...] = (
-        re.compile(r"\b(?:second\s+brain|memory\s+bank|memor(?:y|ies)|what\s+do\s+you\s+(?:know\s+about\s+me|remember)|remember\s+that|what\s+is\s+my\s+name|who\s+am\s+i|my\s+preferences?|what\s+did\s+i\s+(?:tell\s+you|decide|work\s+on))\b", re.IGNORECASE),
+        re.compile(r"\b(?:second\s+brain|memory\s+bank|memor(?:y|ies)|what\s+do\s+you\s+(?:know\s+about\s+me|remember)|remember\s+that|recall\s+what\s+i\s+(?:told|said|shared)|what\s+is\s+my\s+name|who\s+am\s+i|my\s+(?:workflow\s+)?preferences?|what\s+did\s+i\s+(?:tell\s+you|decide|work\s+on))\b", re.IGNORECASE),
     )
 
     # Domain 7: Workflow Studio patterns
@@ -664,6 +664,20 @@ class BrainIntentRouter:
                 fast_path=False,
                 confidence=0.95,
                 reason="Executive Multi-Domain Bridge across Project Brain, Google Workspace, Memory, and Workflow Studio.",
+                entity_graph_allowed=False,
+                requires_llm=True,
+            )
+
+        # Explicit Second Brain / personal recall queries take priority over accidental "workflow"/"architecture" words
+        if is_memory and not is_google and re.search(
+            r"\b(?:search\s+my\s+second\s+brain|what\s+did\s+i\s+tell\s+you|recall\s+what\s+i\s+told\s+you|my\s+(?:workflow\s+)?preferences?)\b",
+            low,
+        ):
+            return _finish(
+                BrainDomain.SECOND_BRAIN_MEMORY,
+                fast_path=False,
+                confidence=0.95,
+                reason="Explicit Second Brain / personal memory recall query.",
                 entity_graph_allowed=False,
                 requires_llm=True,
             )

@@ -694,9 +694,14 @@ class RequestPipeline:
                                 is_internet_reachable,
                                 is_web_access_enabled,
                                 search_web_snippets,
+                                should_allow_web_rescue,
                             )
 
-                            if is_web_access_enabled() and is_internet_reachable():
+                            if (
+                                is_web_access_enabled()
+                                and is_internet_reachable()
+                                and should_allow_web_rescue(request.message, result.text)
+                            ):
                                 clean_label = request.message.strip()[:90]
                                 if on_progress is not None:
                                     on_progress(
@@ -759,6 +764,16 @@ class RequestPipeline:
                             }
             merged_context_sources = list(context.sources or [])
             if live_web_hits:
+                try:
+                    from app.intelligence.web_search import verify_web_grounded_versions
+
+                    verified_text, ver_meta = verify_web_grounded_versions(
+                        request.message, result.text, live_web_hits,
+                    )
+                    if ver_meta.get("adjusted"):
+                        result = replace(result, text=verified_text)
+                except Exception:  # noqa: BLE001
+                    pass
                 for idx, hit in enumerate(live_web_hits, start=1):
                     merged_context_sources.append({
                         "kind": "web_research",

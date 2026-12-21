@@ -571,7 +571,9 @@ export function IntelligenceReport({
   };
 
   const handleCopyCode = (key: string, code: string) => {
-    void navigator.clipboard?.writeText(code);
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      void navigator.clipboard.writeText(code).catch(() => {});
+    }
     setCopiedCodeKey(key);
     window.setTimeout(() => setCopiedCodeKey((cur) => (cur === key ? null : cur)), 1600);
   };

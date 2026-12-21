@@ -1486,7 +1486,7 @@ def enforce_evidence_guardrail(
     unified: UnifiedEvidenceContext,
     user_message: str,
 ) -> tuple[str, bool]:
-    """Guarantees NO model can falsely claim lack of access when verified evidence exists."""
+    """Guarantees NO model can falsely claim lack of access OR collapse a multi-domain synthesis into a shallow single-domain stub."""
     cleaned = (llm_text or "").strip()
     if unified.total_evidence_count <= 0:
         return (cleaned, False)
@@ -1495,4 +1495,19 @@ def enforce_evidence_guardrail(
             InsightEngine.format_structured_intelligence_report(unified, user_message),
             True,
         )
+    # E2E-BUG-10 Guard: when 2+ real domains were retrieved with evidence, never allow a small local LLM
+    # to collapse the answer into a tiny stub (<220 chars) or silently ignore retrieved Google Workspace evidence.
+    if len(unified.domains_used) >= 2 and unified.total_evidence_count >= 3:
+        low = cleaned.lower()
+        has_gws_items = any(it.source == "google_workspace" for it in unified.relevant_items)
+        mentions_gws = any(k in low for k in ("google", "gmail", "email", "inbox", "calendar", "task", "drive", "doc", "meeting"))
+        has_proj_items = any(it.source == "project_brain" for it in unified.relevant_items)
+        mentions_proj = any(k in low for k in ("project", "repo", "code", "workflow", "architecture", "mission"))
+        collapsed_stub = len(cleaned) < 220
+        dropped_domain = (has_gws_items and not mentions_gws) or (has_proj_items and not mentions_proj)
+        if collapsed_stub or dropped_domain:
+            return (
+                InsightEngine.format_structured_intelligence_report(unified, user_message),
+                True,
+            )
     return (cleaned, False)

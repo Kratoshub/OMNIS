@@ -295,6 +295,9 @@ class GoogleWorkspaceIntelligenceService:
         self._online_cache: tuple[float, str, bool] | None = None
         self._dismissed_memory_candidates: dict[str, set[str]] = {}
         self._gmail_detail_cache: dict[tuple[str, str], dict[str, Any]] = {}
+        self._reply_inflight_lock = threading.Lock()
+        self._reply_inflight: dict[tuple[str, str, str, str], threading.Event] = {}
+        self._reply_inflight_results: dict[tuple[str, str, str, str], dict[str, Any]] = {}
         self._http_client = httpx.Client(
             timeout=httpx.Timeout(8.0, connect=3.5),
             limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
@@ -1480,22 +1483,23 @@ class GoogleWorkspaceIntelligenceService:
             def _enrich_sheet(entry: tuple[str, str, str, str, str]) -> None:
                 fid, fname, mime, mod_time, web_link = entry
                 sheet_tabs: list[str] = []
-                try:
-                    sh_resp = client.get(
-                        f"{self._sheets_base()}/v4/spreadsheets/{fid}",
-                        headers=headers,
-                        params={"fields": "properties.title,sheets.properties(title,gridProperties)"},
-                        timeout=4.5,
-                    )
-                    if sh_resp.status_code == 200:
-                        for sh in sh_resp.json().get("sheets", []):
-                            props = sh.get("properties") or {}
-                            gp = props.get("gridProperties") or {}
-                            sheet_tabs.append(
-                                f"{props.get('title', 'Sheet')} ({gp.get('rowCount', 0)}×{gp.get('columnCount', 0)})"
-                            )
-                except Exception:  # noqa: BLE001, S110
-                    pass
+                if mime == "application/vnd.google-apps.spreadsheet":
+                    try:
+                        sh_resp = client.get(
+                            f"{self._sheets_base()}/v4/spreadsheets/{fid}",
+                            headers=headers,
+                            params={"fields": "properties.title,sheets.properties(title,gridProperties)"},
+                            timeout=4.5,
+                        )
+                        if sh_resp.status_code == 200:
+                            for sh in sh_resp.json().get("sheets", []):
+                                props = sh.get("properties") or {}
+                                gp = props.get("gridProperties") or {}
+                                sheet_tabs.append(
+                                    f"{props.get('title', 'Sheet')} ({gp.get('rowCount', 0)}×{gp.get('columnCount', 0)})"
+                                )
+                    except Exception:  # noqa: BLE001, S110
+                        pass
                 self._database.upsert_google_item(
                     user_id=user_id,
                     service="sheets",
@@ -3687,11 +3691,64 @@ class GoogleWorkspaceIntelligenceService:
         custom_instruction: str = "",
         use_llm: bool = True,
         inference_manager: Any = None,
+        timeout_seconds: float = 9.0,
     ) -> dict[str, Any]:
         """'Reply with OMNIS': analyze full thread + Project Brain + Second Brain + Docs + Calendar -> editable draft.
 
         Strictly NEVER sends emails automatically — returns an inspectable draft with Context Used & Reasoning Summary.
+        REM-02: Enforces in-flight duplicate-request deduplication and a bounded cold-load LLM timeout so
+        cold Ollama initialization never stalls the UI beyond ~timeout_seconds.
         """
+        tone_clean = tone.strip().lower() if tone else "professional"
+        if tone_clean not in {"professional", "friendly", "executive", "technical", "custom"}:
+            tone_clean = "professional"
+        dedup_key = (str(user_id), str(email_id), tone_clean, custom_instruction.strip()[:120])
+        existing_evt: threading.Event | None = None
+        own_evt: threading.Event | None = None
+        with self._reply_inflight_lock:
+            if dedup_key in self._reply_inflight:
+                existing_evt = self._reply_inflight[dedup_key]
+            else:
+                own_evt = threading.Event()
+                self._reply_inflight[dedup_key] = own_evt
+
+        if existing_evt is not None:
+            existing_evt.wait(timeout=max(2.0, float(timeout_seconds) + 2.0))
+            with self._reply_inflight_lock:
+                shared = self._reply_inflight_results.get(dedup_key)
+            if isinstance(shared, dict):
+                return {**shared, "deduplicated": True}
+
+        try:
+            res = self._generate_smart_reply_impl(
+                user_id=user_id,
+                email_id=email_id,
+                tone_clean=tone_clean,
+                custom_instruction=custom_instruction,
+                use_llm=use_llm,
+                inference_manager=inference_manager,
+                timeout_seconds=timeout_seconds,
+            )
+            with self._reply_inflight_lock:
+                self._reply_inflight_results[dedup_key] = res
+            return res
+        finally:
+            if own_evt is not None:
+                own_evt.set()
+                with self._reply_inflight_lock:
+                    self._reply_inflight.pop(dedup_key, None)
+
+    def _generate_smart_reply_impl(
+        self,
+        *,
+        user_id: str,
+        email_id: str,
+        tone_clean: str,
+        custom_instruction: str,
+        use_llm: bool,
+        inference_manager: Any,
+        timeout_seconds: float,
+    ) -> dict[str, Any]:
         t0 = time.perf_counter()
         dash = self.dashboard(user_id)
         email_cards = dash.get("email_intelligence") or []
@@ -3717,10 +3774,6 @@ class GoogleWorkspaceIntelligenceService:
                 full_body = str(detail["body"])
         except Exception:  # noqa: BLE001, S110
             pass
-
-        tone_clean = tone.strip().lower() if tone else "professional"
-        if tone_clean not in {"professional", "friendly", "executive", "technical", "custom"}:
-            tone_clean = "professional"
 
         context_used: list[dict[str, str]] = [
             {"source": "Gmail Message", "detail": f"'{card['subject']}' from {card['sender_name']} ({card['intent']})"},
@@ -3816,9 +3869,11 @@ class GoogleWorkspaceIntelligenceService:
 
         draft_body = tone_templates[tone_clean]
         model_used = "omnis-grounded-fast"
+        fallback_reason: str | None = None
+        reply_timeout_s = max(1.5, min(20.0, float(timeout_seconds)))
 
         # Primary AI Draft Engine: use OMNIS's active Frontier / Hybrid / Local InferenceManager
-        # so every email gets a unique, natural, human, context-specific reply (never generic boilerplate).
+        # with a strict wall-clock timeout bound so cold Ollama loads never freeze the UI (>15s).
         if use_llm and os.environ.get("OMNIS_DISABLE_REPLY_LLM") != "1":
             ctx_lines = "\n".join(f"- {c['source']}: {c['detail']}" for c in context_used)
             sys_prompt = (
@@ -3842,25 +3897,38 @@ class GoogleWorkspaceIntelligenceService:
             )
             ai_generated = False
             if inference_manager is not None:
-                try:
+                from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
+
+                def _call_infer() -> Any:
                     from app.intelligence.models import TaskCategory
 
-                    res = inference_manager.infer(
+                    return inference_manager.infer(
                         user_prompt,
                         TaskCategory.GENERAL_CONVERSATION,
                         system=sys_prompt,
                         max_output_tokens=420,
                     )
+
+                pool = ThreadPoolExecutor(max_workers=1)
+                fut = pool.submit(_call_infer)
+                try:
+                    res = fut.result(timeout=reply_timeout_s)
                     gen_text = str(getattr(res, "text", "") or "").strip()
                     gen_text = re.sub(r"^```[a-zA-Z]*\s*|\s*```$", "", gen_text).strip()
                     if len(gen_text) >= 24 and not gen_text.startswith("Offline fallback:"):
                         draft_body = gen_text
                         model_used = str(getattr(res, "model", "") or "omnis-ai")
                         ai_generated = True
+                    else:
+                        fallback_reason = "model_empty_or_offline_fallback"
+                except FuturesTimeoutError:
+                    fut.cancel()
+                    fallback_reason = "model_cold_load_timeout"
                 except Exception:  # noqa: BLE001
-                    pass
-
-            if not ai_generated:
+                    fallback_reason = "model_inference_error"
+                finally:
+                    pool.shutdown(wait=False, cancel_futures=True)
+            else:
                 try:
                     from app.config import get_settings
 
@@ -3878,21 +3946,24 @@ class GoogleWorkspaceIntelligenceService:
                                 {"role": "user", "content": user_prompt},
                             ],
                         },
-                        timeout=25.0,
+                        timeout=min(reply_timeout_s, 8.0),
                     )
                     if llm_resp.status_code == 200:
                         generated = str((llm_resp.json().get("message") or {}).get("content") or "").strip()
                         if len(generated) >= 24:
                             draft_body = generated
                             model_used = model_name
+                            ai_generated = True
+                except httpx.TimeoutException:
+                    fallback_reason = "model_cold_load_timeout"
                 except Exception:  # noqa: BLE001
-                    # Instant deterministic grounded fallback ensures zero crashes if offline without models
-                    pass
+                    fallback_reason = "model_unavailable"
 
         reasoning = (
             f"Classified email intent as '{card['intent']}' ({int(card['confidence'] * 100)}% confidence) "
             f"and tailored a {tone_clean} draft matching {owner_name}'s style using {len(context_used)} verified OMNIS context source(s). "
-            "No email was sent — explicit approval is required."
+            + ("Used instant grounded fallback while local model warmed up. " if fallback_reason == "model_cold_load_timeout" else "")
+            + "No email was sent — explicit approval is required."
         )
         gen_ms = round((time.perf_counter() - t0) * 1000.0, 1)
         self._database.record_google_audit(
@@ -3913,6 +3984,9 @@ class GoogleWorkspaceIntelligenceService:
             "reasoning_summary": reasoning,
             "model_used": model_used,
             "generation_ms": gen_ms,
+            "timeout_seconds": reply_timeout_s,
+            "fallback_reason": fallback_reason,
+            "deduplicated": False,
             "requires_approval": True,
         }
 

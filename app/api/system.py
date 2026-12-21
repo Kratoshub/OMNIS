@@ -1338,7 +1338,8 @@ def get_memory_bank_health(request: Request, user_id: str = "desktop-user") -> d
     from pathlib import Path
     from app.memory.lifecycle import MemoryLifecycleService
 
-    db_path = Path(str(getattr(request.app.state.database, "_path", "data/omnis.db")))
+    db = request.app.state.database
+    db_path = Path(str(getattr(db, "path", None) or getattr(db, "_path", "data/omnis.db")))
     return MemoryLifecycleService().health_report(db_path, user_id)
 
 
@@ -1349,7 +1350,8 @@ def compact_memory_bank(request: Request, payload: dict | None = None) -> dict:
 
     body = payload or {}
     user_id = str(body.get("user_id", "desktop-user"))
-    db_path = Path(str(getattr(request.app.state.database, "_path", "data/omnis.db")))
+    db = request.app.state.database
+    db_path = Path(str(getattr(db, "path", None) or getattr(db, "_path", "data/omnis.db")))
     return MemoryLifecycleService().compact_and_clean(
         db_path,
         user_id,
@@ -2452,7 +2454,9 @@ def factory_reset_omnis_user_data(request: Request, payload: dict) -> dict:
         pass
 
     try:
-        raw_db_path = getattr(request.app.state.database, "_path", None) or getattr(request.app.state.database, "path", None)
+        from pathlib import Path
+
+        raw_db_path = getattr(request.app.state.database, "path", None) or getattr(request.app.state.database, "_path", None)
         data_dir = Path(str(raw_db_path)).parent if raw_db_path else None
         if data_dir and data_dir.is_dir():
             for fname in (

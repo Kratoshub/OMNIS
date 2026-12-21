@@ -374,6 +374,9 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
     const unsubscribeNav = window.omnisDesktop?.onNavigate?.((route) => {
       if (route) navigate(route);
     });
+    const unsubscribeCommandBar = window.omnisDesktop?.onOpenCommandBar?.(() => {
+      toggleCommandPalette(true);
+    });
     const onLiveToast = (ev: Event) => {
       const detail = (ev as CustomEvent<{ title?: string; body?: string; route?: string }>).detail;
       if (!detail?.title) return;
@@ -389,6 +392,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
       window.removeEventListener("omnis:live-alert-toast", onLiveToast);
       unsubscribeSleep?.();
       unsubscribeNav?.();
+      unsubscribeCommandBar?.();
     };
   }, [navigate, setWorkspaceMode, startSleepShutdown]);
 
