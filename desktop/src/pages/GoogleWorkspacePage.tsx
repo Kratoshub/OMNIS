@@ -1184,8 +1184,33 @@ export function GoogleWorkspacePage() {
           </div>
 
           {/* Collapsed Advanced Custom Credentials */}
-          <details className="glass-panel omnis-gws-advanced">
-            <summary>Advanced · Custom Google Cloud OAuth Credentials (Optional)</summary>
+          <details className="glass-panel omnis-gws-advanced" open={!oneClickReady}>
+            <summary>Advanced · Custom Google Cloud OAuth Credentials ({oneClickReady ? "Optional" : "2-Minute Free Setup"})</summary>
+            {!oneClickReady && (
+              <div className="omnis-brain-section" style={{ marginTop: 10, display: "grid", gap: 5, fontSize: 12.2, lineHeight: 1.55 }}>
+                <strong style={{ color: "var(--gold-bright)" }}>Why bring your own free Google Cloud Desktop client?</strong>
+                <span className="muted">
+                  OMNIS runs 100% locally on your machine with zero central server. Creating your own free Desktop OAuth
+                  client keeps your Google data strictly between you and Google — with zero 100-user cap:
+                </span>
+                <ol className="muted" style={{ margin: "2px 0 0", paddingLeft: 18, display: "grid", gap: 3 }}>
+                  <li>
+                    Open{" "}
+                    <a
+                      href="https://console.cloud.google.com/apis/credentials"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ color: "var(--cyan)", textDecoration: "underline" }}
+                    >
+                      Google Cloud Console → APIs &amp; Services → Credentials ↗
+                    </a>{" "}
+                    and create a free <strong>Desktop app</strong> OAuth Client ID.
+                  </li>
+                  <li>Enable Gmail, Calendar, Drive, Docs, Sheets &amp; Tasks APIs in that project, then download the JSON.</li>
+                  <li>Paste the JSON below and click <strong>Save Custom OAuth Credentials</strong> — then click <strong>Connect with Google</strong> above!</li>
+                </ol>
+              </div>
+            )}
             <form onSubmit={(e) => void handleSaveCustomOAuth(e)} className="omnis-stack" style={{ marginTop: 12 }}>
               <textarea
                 className="glass-input"

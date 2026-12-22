@@ -235,11 +235,16 @@ export function HomePage() {
   const openTasks = tasks.filter((t) => String(t.status ?? "") !== "completed");
   const ownerDisplay = formatOwnerName(telemetry.ownerName ?? "");
   const baseGreeting = timeOfDayGreeting();
-  const modelLabel = telemetry.activeModel
-    ? telemetry.activeModel.split(":")[0].replace(/^llama/i, "Llama ").replace(/^qwen/i, "Qwen ")
-    : telemetry.ollamaReachable
-      ? "Local AI"
-      : "Offline";
+  const hasVerifiedLocalModel = telemetry.ollamaReachable && telemetry.installedModels.length > 0;
+  const isOnlineConnected =
+    telemetry.connectivityMode === "online" && telemetry.omniroutePhase === "connected";
+  const modelLabel = isOnlineConnected
+    ? (telemetry.omnirouteActiveModel.split("/").pop() || "Online Frontier")
+    : hasVerifiedLocalModel && telemetry.activeModel
+      ? telemetry.activeModel.split(":")[0].replace(/^llama/i, "Llama ").replace(/^qwen/i, "Qwen ")
+      : telemetry.connectivityMode === "online"
+        ? "Online Mode"
+        : "No Local Model";
 
   // 100%-Real Ambient Intelligence Pulse stream — zero fabricated insights or fake timestamps
   const ambientPulses = useMemo<AmbientPulseItem[]>(() => {
@@ -868,11 +873,13 @@ export function HomePage() {
               title="Switch Local Ollama or Online Multi-API models"
               onClick={() => navigate("/models")}
             >
-              {telemetry.activeModel
-                ? telemetry.activeModel.split(":")[0]
-                : telemetry.connectivityMode === "local"
-                  ? "Local AI"
-                  : "Hybrid AI"}{" "}
+              {isOnlineConnected
+                ? (telemetry.omnirouteActiveModel.split("/").pop()?.slice(0, 14) || "Online")
+                : hasVerifiedLocalModel && telemetry.activeModel
+                  ? telemetry.activeModel.split(":")[0]
+                  : telemetry.connectivityMode === "online"
+                    ? "Online"
+                    : "Setup AI"}{" "}
               ▾
             </button>
             <button

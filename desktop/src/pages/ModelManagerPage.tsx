@@ -50,9 +50,32 @@ export function ModelManagerPage() {
     if (pullState?.active) return;
     const ctrl = new AbortController();
     abortRef.current = ctrl;
-    setPullState({ active: true, model: tier, percent: 0, detail: `Installing ${tier} tier models...` });
-    setCoreState("WORKFLOW_EXECUTION", `Downloading local Ollama ${tier} models...`, 5);
+    setNotice("");
     try {
+      if (!ollamaReady) {
+        setPullState({
+          active: true,
+          model: "Ollama Runtime",
+          percent: 5,
+          detail: "Installing & starting local Ollama engine (one-time)...",
+        });
+        setCoreState("WORKFLOW_EXECUTION", "Installing local Ollama engine...", 5);
+        await api.streamOnboardingOllamaInstall((ev) => {
+          if (ev.event_type === "ollama_status") {
+            const pct = Math.max(5, Math.min(95, Math.round(Number(ev.percent ?? 15))));
+            setPullState({
+              active: true,
+              model: "Ollama Runtime",
+              percent: pct,
+              detail: String(ev.detail ?? "Setting up Ollama runtime..."),
+            });
+            setCoreState("WORKFLOW_EXECUTION", String(ev.detail ?? "Installing Ollama..."), pct);
+          }
+        });
+      }
+
+      setPullState({ active: true, model: `${tier} tier`, percent: 2, detail: `Downloading ${tier} tier models...` });
+      setCoreState("WORKFLOW_EXECUTION", `Downloading local Ollama ${tier} models...`, 5);
       await api.streamOnboardingModelInstall(
         tier,
         undefined,
@@ -79,7 +102,7 @@ export function ModelManagerPage() {
       );
     } catch (err) {
       setPullState(null);
-      setNotice(err instanceof Error ? err.message : "Model pull interrupted.");
+      setNotice(err instanceof Error ? err.message : "Model installation interrupted.");
     }
   };
 
@@ -265,11 +288,11 @@ export function ModelManagerPage() {
                 type="button"
                 className={isRec ? "btn-gold" : "btn-glass"}
                 style={{ width: "100%" }}
-                disabled={Boolean(pullState?.active) || !ollamaReady || (ollamaReady && missing.length === 0 && installed.length > 0)}
+                disabled={Boolean(pullState?.active) || (ollamaReady && missing.length === 0 && installed.length > 0)}
                 onClick={() => void installTier(key)}
               >
                 {!ollamaReady
-                  ? "Ollama Offline — Start Ollama to Install"
+                  ? `Install Ollama & ${TIER_META[key]?.label ?? key}`
                   : missing.length === 0 && installed.length > 0
                     ? "✓ Tier Ready"
                     : `Install ${missing.length || models.length} Missing Model(s)`}
