@@ -958,17 +958,17 @@ export function SettingsPage() {
               </Link>
             </section>
 
-            <section className="glass-panel" style={{ padding: 18, display: "grid", gap: 8 }}>
-              <p className="eyebrow" style={{ margin: 0 }}>04 · 3-MODE AI &amp; 1-CLICK AIR-GAP</p>
-              <h3 style={{ margin: 0, fontSize: 15 }}>Model Manager &amp; Privacy Controls</h3>
-              <p className="muted" style={{ margin: 0, fontSize: 12.5, lineHeight: 1.55 }}>
-                Run <strong>100% Local (Ollama)</strong>, <strong>Online (Free Frontier via OmniRoute)</strong>, or{" "}
-                <strong>Hybrid (BYOK encrypted keys)</strong>. Live Web Search works even in Local mode when you have
-                internet — or click <strong>Internet · Web ON</strong> in the Topbar to instantly lock OMNIS into
-                strict <strong>Air-Gapped</strong> mode with zero outbound calls.
-              </p>
-              <Link to="/models" className="btn-glass" style={{ justifySelf: "start", padding: "5px 12px", fontSize: 11.5 }}>
-                Open Model Manager →
+            <section className="glass-panel glass-panel-gold" style={{ padding: 18, display: "grid", gap: 8 }}>
+              <p className="eyebrow" style={{ margin: 0 }}>04 · HOW TO SET UP OMNIROUTE (FREE FRONTIER AI)</p>
+              <h3 style={{ margin: 0, fontSize: 15 }}>3-Mode AI Routing, OmniRoute &amp; 1-Click Air-Gap</h3>
+              <ol className="muted" style={{ margin: 0, paddingLeft: 18, fontSize: 12.3, lineHeight: 1.6, display: "grid", gap: 4 }}>
+                <li>Open <strong>Models</strong> in the left dock and select <strong>Online (OmniRoute)</strong> or <strong>Hybrid</strong>.</li>
+                <li>Click <strong>Start / Connect OmniRoute</strong> — once configured, OMNIS auto-connects on every future startup.</li>
+                <li>Sign in once to any free frontier provider (OpenAI Codex, GitHub Copilot, Gemini, GLM) and watch your live daily token allowance in the Topbar.</li>
+                <li>Need strict offline privacy? Click <strong>Internet · Web ON</strong> in the Topbar to lock OMNIS into <strong>Air-Gapped Local</strong> mode in 1 click.</li>
+              </ol>
+              <Link to="/models" className="btn-gold" style={{ justifySelf: "start", padding: "5px 12px", fontSize: 11.5 }}>
+                Open Model Manager &amp; OmniRoute →
               </Link>
             </section>
 

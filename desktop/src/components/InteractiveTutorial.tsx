@@ -5,10 +5,12 @@ import { OmnisCore } from "./OmnisCore";
 
 interface TutorialStep {
   id: string;
+  icon: string;
   selector: string;
   title: string;
   eyebrow: string;
   description: string;
+  checklist?: string[];
   tip: string;
   placement: "right" | "bottom";
 }
@@ -16,6 +18,7 @@ interface TutorialStep {
 const TUTORIAL_STEPS: TutorialStep[] = [
   {
     id: "home",
+    icon: "✦",
     selector: 'aside.omnis-dock a[href="/"]',
     eyebrow: "HOME · LIVING CORE HUB",
     title: "Your Calm Command Center",
@@ -26,26 +29,29 @@ const TUTORIAL_STEPS: TutorialStep[] = [
   },
   {
     id: "workspace",
+    icon: "◈",
     selector: 'aside.omnis-dock a[href="/workspace"]',
     eyebrow: "CHAT · UNIVERSAL AI WORKSPACE",
     title: "Evidence-First Conversations",
     description:
       "Talk naturally in your own words. OMNIS routes your question to the exact domain it needs — coding, web search, documents, Project Brain, or Google Workspace.",
-    tip: "Attach PDFs, CSVs, or images, press '/' to focus the composer, or tap the mic for local Voice.",
+    tip: "Attach PDFs, PPTs, CSVs, or images, press '/' to focus the composer, or tap the mic for local Voice.",
     placement: "right",
   },
   {
     id: "workflows",
+    icon: "⚡",
     selector: 'aside.omnis-dock a[href="/workflows"]',
     eyebrow: "STUDIO · SKILLS & AUTOMATION",
     title: "Application Builder & Data Analysis",
     description:
       "Switch between built-in Skills: build and launch full-stack apps autonomously across 9 stages, or upload CSV/Excel/Parquet datasets for verified SQL & branded PDF reports.",
-    tip: "Pause, resume, or upgrade completed apps anytime with full approval safety.",
+    tip: "Attach PRD docs, PPT/PPTX decks, or mockups as references and pause/resume builds anytime.",
     placement: "right",
   },
   {
     id: "projects",
+    icon: "⬡",
     selector: 'aside.omnis-dock a[href="/projects"]',
     eyebrow: "PROJECT BRAIN · REPO INTELLIGENCE",
     title: "Deep Codebase Understanding",
@@ -56,6 +62,7 @@ const TUTORIAL_STEPS: TutorialStep[] = [
   },
   {
     id: "memory",
+    icon: "◉",
     selector: 'aside.omnis-dock a[href="/memory"]',
     eyebrow: "SECOND BRAIN · LONG-TERM MEMORY",
     title: "Permanent, Self-Maintaining Memory",
@@ -66,6 +73,7 @@ const TUTORIAL_STEPS: TutorialStep[] = [
   },
   {
     id: "models",
+    icon: "❖",
     selector: 'aside.omnis-dock a[href="/models"]',
     eyebrow: "MODELS · 3-MODE AI ROUTING",
     title: "Local, Free Online & Hybrid BYOK",
@@ -75,7 +83,24 @@ const TUTORIAL_STEPS: TutorialStep[] = [
     placement: "right",
   },
   {
+    id: "omniroute-setup",
+    icon: "🚀",
+    selector: 'aside.omnis-dock a[href="/models"]',
+    eyebrow: "OMNIROUTE · 3-STEP QUICK SETUP",
+    title: "How to Set Up OmniRoute (Free Frontier AI)",
+    description:
+      "Unlock frontier models (GPT, Claude, Gemini, GLM) in under 60 seconds — even with 0 GB of local models installed:",
+    checklist: [
+      "1. Open Models in the left dock and select Online (OmniRoute) or Hybrid.",
+      "2. Click Start / Connect OmniRoute — OMNIS remembers this and auto-connects on every future launch.",
+      "3. Sign in once to any free frontier provider; OMNIS automatically rotates & tracks your daily token allowance.",
+    ],
+    tip: "If a provider rate-limits or internet drops, Hybrid mode falls back seamlessly to local Ollama.",
+    placement: "right",
+  },
+  {
     id: "google",
+    icon: "◎",
     selector: 'aside.omnis-dock a[href="/google"]',
     eyebrow: "GOOGLE WORKSPACE INTELLIGENCE",
     title: "9 Connected Services, Zero Auto-Send",
@@ -86,6 +111,7 @@ const TUTORIAL_STEPS: TutorialStep[] = [
   },
   {
     id: "world",
+    icon: "🌐",
     selector: 'aside.omnis-dock a[href="/world"]',
     eyebrow: "WORLD AWARENESS · LIVE WEB",
     title: "Verified Real-Time Web Intelligence",
@@ -96,6 +122,7 @@ const TUTORIAL_STEPS: TutorialStep[] = [
   },
   {
     id: "activity",
+    icon: "📈",
     selector: 'aside.omnis-dock a[href="/activity"]',
     eyebrow: "ACTIVITY · APPROVALS & ANALYTICS",
     title: "Full Audit Trail & 7-Day Reports",
@@ -106,16 +133,18 @@ const TUTORIAL_STEPS: TutorialStep[] = [
   },
   {
     id: "topbar",
+    icon: "🛡",
     selector: '[data-testid="topbar-internet-status"]',
     eyebrow: "TOPBAR · AIR-GAP & MODES",
     title: "1-Click Air-Gap & Workspace Modes",
     description:
       "Click 'Internet · Web ON' anytime to lock OMNIS into strict Air-Gapped Local mode. Switch between Focus, Builder, and Research modes or press Ctrl+K for commands.",
-    tip: "Press Ctrl+Shift+Esc anytime for the emergency Core Stabilize panic stop.",
+    tip: "Press Ctrl+Shift+R for a fast environment reload, or Ctrl+Shift+Esc for the emergency Core Stabilize stop.",
     placement: "bottom",
   },
   {
     id: "settings",
+    icon: "⚙",
     selector: 'aside.omnis-dock a[href="/settings"]',
     eyebrow: "SETTINGS · PROFILE, FIREWALL & GUIDE",
     title: "Customize & Replay Anytime",
@@ -435,25 +464,78 @@ export function InteractiveTutorial() {
                   </svg>
                 )}
 
+                {/* Smooth Animated Gold-Cyan Top Progress Bar */}
+                <div
+                  style={{
+                    height: 3,
+                    borderRadius: 999,
+                    background: "rgba(255, 255, 255, 0.08)",
+                    overflow: "hidden",
+                    marginBottom: 2,
+                  }}
+                  aria-hidden="true"
+                >
+                  <motion.div
+                    animate={{ width: `${Math.round(((stepIndex + 1) / TUTORIAL_STEPS.length) * 100)}%` }}
+                    transition={{ duration: 0.3, ease: spatialEase }}
+                    style={{
+                      height: "100%",
+                      background: "linear-gradient(90deg, #ecd289, #38e8ff)",
+                    }}
+                  />
+                </div>
+
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                  <p className="eyebrow" style={{ margin: 0, color: "var(--gold-bright)" }}>
-                    {currentStep.eyebrow}
-                  </p>
+                  <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+                    <span
+                      aria-hidden="true"
+                      style={{
+                        width: 28,
+                        height: 28,
+                        borderRadius: "50%",
+                        display: "grid",
+                        placeItems: "center",
+                        fontSize: 13,
+                        color: "var(--gold-bright)",
+                        background: "rgba(236, 210, 137, 0.12)",
+                        border: "1px solid rgba(236, 210, 137, 0.34)",
+                        flexShrink: 0,
+                      }}
+                    >
+                      {currentStep.icon}
+                    </span>
+                    <p className="eyebrow" style={{ margin: 0, color: "var(--gold-bright)" }}>
+                      {currentStep.eyebrow}
+                    </p>
+                  </div>
                   <span className="badge badge-cyan mono" style={{ fontSize: 10.5 }}>
                     {stepIndex + 1} / {TUTORIAL_STEPS.length}
                   </span>
                 </div>
 
-                <h3 style={{ margin: "2px 0 0", fontSize: 17 }}>{currentStep.title}</h3>
+                <h3 style={{ margin: "2px 0 0", fontSize: 17.5 }}>{currentStep.title}</h3>
                 <p className="muted" style={{ margin: 0, fontSize: 12.8, lineHeight: 1.55 }}>
                   {currentStep.description}
                 </p>
+
+                {currentStep.checklist && currentStep.checklist.length > 0 && (
+                  <div
+                    className="omnis-brain-section"
+                    style={{ padding: "9px 12px", display: "grid", gap: 5, fontSize: 12, lineHeight: 1.5 }}
+                  >
+                    {currentStep.checklist.map((item) => (
+                      <div key={item} style={{ color: "var(--text-primary)" }}>
+                        {item}
+                      </div>
+                    ))}
+                  </div>
+                )}
 
                 <div
                   className="omnis-brain-section"
                   style={{ padding: "8px 11px", fontSize: 11.8, lineHeight: 1.45, color: "var(--text)" }}
                 >
-                  <strong style={{ color: "var(--gold-bright)" }}>Tip:</strong> {currentStep.tip}
+                  <strong style={{ color: "var(--gold-bright)" }}>Pro Tip:</strong> {currentStep.tip}
                 </div>
 
                 {/* Progress Dots */}

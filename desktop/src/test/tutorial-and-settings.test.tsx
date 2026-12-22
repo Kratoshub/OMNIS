@@ -30,13 +30,18 @@ describe("InteractiveTutorial & Settings Profile/Guide Upgrades", () => {
     // Start the tour
     fireEvent.click(screen.getByTestId("tutorial-prompt-start-btn"));
     expect(await screen.findByTestId("omnis-tutorial-card")).toBeInTheDocument();
-    expect(screen.getByText("1 / 11")).toBeInTheDocument();
+    expect(screen.getByText("1 / 12")).toBeInTheDocument();
     expect(screen.getByText(/Your Calm Command Center/i)).toBeInTheDocument();
 
-    // Advance through all 11 steps
-    for (let step = 1; step <= 11; step += 1) {
+    // Advance through all 12 steps (including the OmniRoute 3-Step Quick Setup step)
+    let sawOmniRouteGuide = false;
+    for (let step = 1; step <= 12; step += 1) {
+      if (screen.queryByText(/How to Set Up OmniRoute/i)) {
+        sawOmniRouteGuide = true;
+      }
       fireEvent.click(screen.getByTestId("tutorial-next-btn"));
     }
+    expect(sawOmniRouteGuide).toBe(true);
 
     // Welcome finale screen appears with user's name
     expect(await screen.findByTestId("omnis-tutorial-welcome")).toBeInTheDocument();

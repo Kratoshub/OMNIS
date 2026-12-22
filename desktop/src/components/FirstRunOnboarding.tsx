@@ -53,13 +53,65 @@ const INITIAL_PROBES: ProbeItem[] = [
   { probe: "ollama", label: "Local AI Engine (Ollama)", status: "pending", detail: "Checking local Ollama daemon…" },
 ];
 
-const TIER_DESCRIPTIONS: Record<string, { title: string; subtitle: string }> = {
-  lite: { title: "Lite", subtitle: "8 GB RAM · Fast 1–3B models for chat, memory & quick drafts" },
-  standard: { title: "Standard", subtitle: "16 GB RAM or 6 GB VRAM · 7–8B models for Project Brain & Workflow Studio" },
-  plus: { title: "Plus", subtitle: "32 GB RAM or 12 GB VRAM · 14B models for multi-file full-stack synthesis" },
-  workstation: { title: "Workstation", subtitle: "64 GB RAM / 24 GB+ VRAM · 32B local engineering models" },
-  custom: { title: "Custom", subtitle: "Specify your own local Ollama model tags for each role" },
+const TIER_DESCRIPTIONS: Record<string, { title: string; subtitle: string; diskSpace: string }> = {
+  lite: {
+    title: "Lite",
+    subtitle: "8 GB RAM · Fast 1–3B models for chat, memory & quick drafts",
+    diskSpace: "~4.5 – 6 GB one-time",
+  },
+  standard: {
+    title: "Standard",
+    subtitle: "16 GB RAM or 6 GB VRAM · 7–8B models for Project Brain & Workflow Studio",
+    diskSpace: "~10 – 14 GB one-time",
+  },
+  plus: {
+    title: "Plus",
+    subtitle: "32 GB RAM or 12 GB VRAM · 14B models for multi-file full-stack synthesis",
+    diskSpace: "~18 – 24 GB one-time",
+  },
+  workstation: {
+    title: "Workstation",
+    subtitle: "64 GB RAM / 24 GB+ VRAM · 32B local engineering models",
+    diskSpace: "~30 – 40 GB one-time",
+  },
+  custom: {
+    title: "Custom",
+    subtitle: "Specify your own local Ollama model tags for each role",
+    diskSpace: "Varies by model tags",
+  },
 };
+
+type SetupAiMode = "hybrid" | "online" | "local";
+
+const SETUP_AI_MODES: Array<{
+  id: SetupAiMode;
+  title: string;
+  badge: string;
+  space: string;
+  detail: string;
+}> = [
+  {
+    id: "hybrid",
+    title: "Local + Online (Hybrid)",
+    badge: "Recommended",
+    space: "~0.5 GB app + selected tier",
+    detail: "Best of both worlds: 100% offline Ollama reliability plus OmniRoute Online frontier models whenever connected.",
+  },
+  {
+    id: "online",
+    title: "Online Only (OmniRoute Frontier)",
+    badge: "0 GB Local Models",
+    space: "~0.5 GB total · Zero model downloads",
+    detail: "Skip Ollama & local model downloads completely. Runs directly on OmniRoute frontier models (auto-connects on every launch).",
+  },
+  {
+    id: "local",
+    title: "Local Only (100% Offline)",
+    badge: "Strict Privacy",
+    space: "~0.5 GB app + selected tier",
+    detail: "Runs strictly offline on your machine via Ollama with zero cloud model routing.",
+  },
+];
 
 const V2_CAPABILITIES = [
   {
@@ -150,7 +202,8 @@ export function FirstRunOnboarding({ initialStatus, onClose }: Props) {
   const [recommendation, setRecommendation] = useState<RecommendationPayload | null>(null);
   const [tiers, setTiers] = useState<Record<string, TierOption>>({});
 
-  // Step 4: Model Recommendation, Custom Tier, Auto-Install & Recovery
+  // Step 4: AI Operating Mode + Model Recommendation, Custom Tier, Auto-Install & Recovery
+  const [aiMode, setAiMode] = useState<SetupAiMode>("hybrid");
   const [selectedTier, setSelectedTier] = useState<string>(
     initialStatus.state.selected_tier ?? "standard",
   );
@@ -467,9 +520,13 @@ export function FirstRunOnboarding({ initialStatus, onClose }: Props) {
     setInitializing(true);
     try {
       const result = await api.initializeOnboarding(
-        selectedTier,
-        selectedTier === "custom" ? customModels : undefined,
+        aiMode === "online" ? "lite" : selectedTier,
+        aiMode !== "online" && selectedTier === "custom" ? customModels : undefined,
       );
+      await Promise.allSettled([
+        api.setOmnirouteMode?.(aiMode),
+        api.configureHybrid?.({ online_enabled: aiMode !== "local" }),
+      ]);
       const finalOwnerName = displayName.trim() || "Owner";
       try {
         localStorage.setItem("omnis.onboarding_dismissed", "1");
@@ -744,148 +801,205 @@ export function FirstRunOnboarding({ initialStatus, onClose }: Props) {
           </section>
         )}
 
-        {/* STEP 4: AI MODEL RECOMMENDATION, CUSTOM TIER & AUTO-INSTALL */}
+        {/* STEP 4: AI MODE, DISK SPACE & MODEL PROFILE */}
         {step === "models" && (
           <section>
-            <p className="eyebrow">STEP 4 · LOCAL AI MODELS</p>
-            <h2 style={{ margin: "0 0 6px", fontSize: 22 }}>Choose your model profile</h2>
+            <p className="eyebrow">STEP 4 · AI OPERATING MODE &amp; MODELS</p>
+            <h2 style={{ margin: "0 0 6px", fontSize: 22 }}>Choose how OMNIS runs AI</h2>
             <p className="muted" style={{ margin: 0 }}>
               {recommendation
                 ? recommendation.rationale
-                : "Select a preset hardware tier or specify custom Ollama model tags."}
+                : "Choose Local, Online Only (0 GB local models), or Local + Online Hybrid (Recommended)."}
             </p>
 
-            {recommendation?.warnings?.map((warn) => (
-              <div key={warn} className="notice" style={{ marginTop: 12 }}>
-                {warn}
-              </div>
-            ))}
+            {/* 3-Mode Selector: Hybrid (Recommended) / Online Only / Local Only */}
+            <div
+              className="onboarding-tier-grid"
+              role="radiogroup"
+              aria-label="AI operating mode"
+              data-testid="onboarding-ai-mode-group"
+              style={{ marginTop: 12, marginBottom: 12 }}
+            >
+              {SETUP_AI_MODES.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={aiMode === m.id}
+                  data-testid={`onboarding-mode-${m.id}`}
+                  className={`onboarding-tier-card ${aiMode === m.id ? "selected" : ""}`}
+                  onClick={() => setAiMode(m.id)}
+                  disabled={installing || ollamaInstalling}
+                >
+                  <div className="onboarding-tier-head">
+                    <strong>{m.title}</strong>
+                    <span className="tag">{m.badge}</span>
+                  </div>
+                  <p style={{ marginBottom: 6 }}>{m.detail}</p>
+                  <div className="mono" style={{ fontSize: 11, color: "var(--gold-bright)" }}>
+                    Disk: {m.space}
+                  </div>
+                </button>
+              ))}
+            </div>
 
-            {!ollamaReachable && (
-              <div className="notice" style={{ marginTop: 12 }} data-testid="ollama-guided-setup">
-                <strong>Automatic Local Ollama Setup</strong>
-                <p style={{ margin: "6px 0 8px" }}>
-                  Local Ollama was not detected at <code>127.0.0.1:11434</code>. OMNIS can install
-                  Ollama and download your recommended local models automatically:
+            {aiMode === "online" ? (
+              <div
+                className="notice"
+                role="status"
+                data-testid="onboarding-online-only-notice"
+                style={{ marginTop: 10, display: "grid", gap: 6 }}
+              >
+                <strong>Online-Only Frontier Mode Selected — Zero Local Model Downloads (~0.5 GB total)</strong>
+                <p style={{ margin: 0, fontSize: 12.5, lineHeight: 1.5 }}>
+                  OMNIS will skip Ollama completely and run exclusively on <strong>OmniRoute Frontier Models</strong>.
+                  After launch, open <strong>Models → Online (OmniRoute)</strong>, click <strong>Connect</strong>, and
+                  sign in once to your preferred free provider — OMNIS will auto-connect on every future startup.
                 </p>
-                {ollamaInstalling && (
-                  <div style={{ marginBottom: 10 }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, marginBottom: 4 }}>
-                      <span>{ollamaInstallDetail || "Setting up Ollama..."}</span>
-                      <span>{ollamaInstallPercent}%</span>
+              </div>
+            ) : (
+              <>
+                <p className="muted" style={{ margin: "4px 0 10px", fontSize: 12 }}>
+                  <strong>One-time installation:</strong> Local models are downloaded once, stored permanently on your
+                  drive, and preserved across future OMNIS updates.
+                </p>
+
+                {recommendation?.warnings?.map((warn) => (
+                  <div key={warn} className="notice" style={{ marginTop: 10 }}>
+                    {warn}
+                  </div>
+                ))}
+
+                {!ollamaReachable && (
+                  <div className="notice" style={{ marginTop: 12 }} data-testid="ollama-guided-setup">
+                    <strong>Automatic Local Ollama Setup</strong>
+                    <p style={{ margin: "6px 0 8px" }}>
+                      Local Ollama was not detected at <code>127.0.0.1:11434</code>. OMNIS can install
+                      Ollama and download your recommended local models automatically:
+                    </p>
+                    {ollamaInstalling && (
+                      <div style={{ marginBottom: 10 }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, marginBottom: 4 }}>
+                          <span>{ollamaInstallDetail || "Setting up Ollama..."}</span>
+                          <span>{ollamaInstallPercent}%</span>
+                        </div>
+                        <div className="onboarding-progress-track">
+                          <div
+                            className="onboarding-progress-fill"
+                            style={{ width: `${Math.max(4, Math.min(100, ollamaInstallPercent))}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
+                    {!ollamaInstalling && ollamaInstallStage === "failed" && ollamaInstallDetail && (
+                      <p style={{ margin: "0 0 8px", color: "var(--rose)" }}>
+                        {ollamaInstallDetail}
+                      </p>
+                    )}
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 8 }}>
+                      <button
+                        type="button"
+                        className="primary-button"
+                        disabled={ollamaInstalling}
+                        onClick={() => void handleAutoInstallOllamaAndModels()}
+                      >
+                        {ollamaInstalling
+                          ? "Installing Ollama…"
+                          : "Install Ollama & Download Recommended Models"}
+                      </button>
+                      <button
+                        type="button"
+                        className="secondary-button"
+                        disabled={recheckingOllama || ollamaInstalling}
+                        onClick={() => void handleRecheckOllama()}
+                      >
+                        {recheckingOllama ? "Checking Ollama…" : "Re-check Ollama"}
+                      </button>
                     </div>
-                    <div className="onboarding-progress-track">
-                      <div
-                        className="onboarding-progress-fill"
-                        style={{ width: `${Math.max(4, Math.min(100, ollamaInstallPercent))}%` }}
-                      />
+                    <p style={{ margin: 0, fontSize: 12, color: "var(--muted)" }}>
+                      Prefer manual setup? Download from{" "}
+                      <a
+                        href="https://ollama.com/download"
+                        target="_blank"
+                        rel="noreferrer"
+                        style={{ color: "var(--cyan)" }}
+                      >
+                        ollama.com/download
+                      </a>{" "}
+                      and click <strong>Re-check Ollama</strong>.
+                    </p>
+                  </div>
+                )}
+
+                {ollamaReachable &&
+                  selectedTier !== "custom" &&
+                  tiers[selectedTier] &&
+                  tiers[selectedTier].missing.length === 0 && (
+                    <div className="notice" role="status" style={{ marginTop: 12 }}>
+                      <strong>All models ready locally</strong> — every model in the{" "}
+                      <code>{selectedTier}</code> tier is already installed in Ollama. No download is
+                      needed.
+                    </div>
+                  )}
+
+                <div className="onboarding-tier-grid" role="radiogroup" aria-label="Model tier">
+                  {(["lite", "standard", "plus", "workstation", "custom"] as const).map((tierKey) => {
+                    const copy = TIER_DESCRIPTIONS[tierKey];
+                    const info = tiers[tierKey];
+                    const isRecommended = recommendation?.recommended_tier === tierKey;
+                    return (
+                      <button
+                        key={tierKey}
+                        type="button"
+                        role="radio"
+                        aria-checked={selectedTier === tierKey}
+                        className={`onboarding-tier-card ${selectedTier === tierKey ? "selected" : ""}`}
+                        onClick={() => setSelectedTier(tierKey)}
+                        disabled={installing}
+                      >
+                        <div className="onboarding-tier-head">
+                          <strong>{copy.title}</strong>
+                          {isRecommended && <span className="tag">Recommended</span>}
+                        </div>
+                        <p>{copy.subtitle}</p>
+                        <div className="mono" style={{ fontSize: 11, color: "var(--cyan)", marginBottom: 4 }}>
+                          Storage: {copy.diskSpace}
+                        </div>
+                        {info && tierKey !== "custom" && (
+                          <div className="onboarding-tier-models">
+                            {info.unique_models.map((m) => (
+                              <code key={m}>{m}</code>
+                            ))}
+                          </div>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {selectedTier === "custom" && (
+                  <div className="onboarding-custom-box">
+                    <strong style={{ fontSize: 12 }}>Custom Ollama Model Tags</strong>
+                    <div className="onboarding-custom-grid">
+                      {(["general", "coding", "reasoning", "embeddings"] as const).map((role) => (
+                        <div key={role} className="onboarding-field">
+                          <label htmlFor={`custom-model-${role}`}>{role} model</label>
+                          <input
+                            id={`custom-model-${role}`}
+                            type="text"
+                            value={customModels[role] ?? ""}
+                            disabled={installing}
+                            onChange={(e) =>
+                              setCustomModels((prev) => ({ ...prev, [role]: e.target.value }))
+                            }
+                            placeholder="e.g. qwen2.5:7b"
+                          />
+                        </div>
+                      ))}
                     </div>
                   </div>
                 )}
-                {!ollamaInstalling && ollamaInstallStage === "failed" && ollamaInstallDetail && (
-                  <p style={{ margin: "0 0 8px", color: "var(--rose)" }}>
-                    {ollamaInstallDetail}
-                  </p>
-                )}
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 8 }}>
-                  <button
-                    type="button"
-                    className="primary-button"
-                    disabled={ollamaInstalling}
-                    onClick={() => void handleAutoInstallOllamaAndModels()}
-                  >
-                    {ollamaInstalling
-                      ? "Installing Ollama…"
-                      : "Install Ollama & Download Recommended Models"}
-                  </button>
-                  <button
-                    type="button"
-                    className="secondary-button"
-                    disabled={recheckingOllama || ollamaInstalling}
-                    onClick={() => void handleRecheckOllama()}
-                  >
-                    {recheckingOllama ? "Checking Ollama…" : "Re-check Ollama"}
-                  </button>
-                </div>
-                <p style={{ margin: 0, fontSize: 12, color: "var(--muted)" }}>
-                  Prefer manual setup? Download from{" "}
-                  <a
-                    href="https://ollama.com/download"
-                    target="_blank"
-                    rel="noreferrer"
-                    style={{ color: "var(--cyan)" }}
-                  >
-                    ollama.com/download
-                  </a>{" "}
-                  and click <strong>Re-check Ollama</strong>.
-                </p>
-              </div>
-            )}
-
-            {ollamaReachable &&
-              selectedTier !== "custom" &&
-              tiers[selectedTier] &&
-              tiers[selectedTier].missing.length === 0 && (
-                <div className="notice" role="status" style={{ marginTop: 12 }}>
-                  <strong>All models ready locally</strong> — every model in the{" "}
-                  <code>{selectedTier}</code> tier is already installed in Ollama. No download is
-                  needed.
-                </div>
-              )}
-
-            <div className="onboarding-tier-grid" role="radiogroup" aria-label="Model tier">
-              {(["lite", "standard", "plus", "workstation", "custom"] as const).map((tierKey) => {
-                const copy = TIER_DESCRIPTIONS[tierKey];
-                const info = tiers[tierKey];
-                const isRecommended = recommendation?.recommended_tier === tierKey;
-                return (
-                  <button
-                    key={tierKey}
-                    type="button"
-                    role="radio"
-                    aria-checked={selectedTier === tierKey}
-                    className={`onboarding-tier-card ${selectedTier === tierKey ? "selected" : ""}`}
-                    onClick={() => setSelectedTier(tierKey)}
-                    disabled={installing}
-                  >
-                    <div className="onboarding-tier-head">
-                      <strong>{copy.title}</strong>
-                      {isRecommended && <span className="tag">Recommended</span>}
-                    </div>
-                    <p>{copy.subtitle}</p>
-                    {info && tierKey !== "custom" && (
-                      <div className="onboarding-tier-models">
-                        {info.unique_models.map((m) => (
-                          <code key={m}>{m}</code>
-                        ))}
-                      </div>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-
-            {selectedTier === "custom" && (
-              <div className="onboarding-custom-box">
-                <strong style={{ fontSize: 12 }}>Custom Ollama Model Tags</strong>
-                <div className="onboarding-custom-grid">
-                  {(["general", "coding", "reasoning", "embeddings"] as const).map((role) => (
-                    <div key={role} className="onboarding-field">
-                      <label htmlFor={`custom-model-${role}`}>{role} model</label>
-                      <input
-                        id={`custom-model-${role}`}
-                        type="text"
-                        value={customModels[role] ?? ""}
-                        disabled={installing}
-                        onChange={(e) =>
-                          setCustomModels((prev) => ({ ...prev, [role]: e.target.value }))
-                        }
-                        placeholder="e.g. qwen2.5:7b"
-                      />
-                    </div>
-                  ))}
-                </div>
-              </div>
+              </>
             )}
 
             {downloadJobs.length > 0 && (
@@ -958,7 +1072,8 @@ export function FirstRunOnboarding({ initialStatus, onClose }: Props) {
                     Resume Downloads
                   </button>
                 )}
-                {ollamaReachable &&
+                {aiMode !== "online" &&
+                  ollamaReachable &&
                   !installing &&
                   !installDone &&
                   !(
@@ -982,7 +1097,8 @@ export function FirstRunOnboarding({ initialStatus, onClose }: Props) {
                   disabled={installing}
                   onClick={() => setStep("initialize")}
                 >
-                  {installDone ||
+                  {aiMode === "online" ||
+                  installDone ||
                   (ollamaReachable &&
                     selectedTier !== "custom" &&
                     tiers[selectedTier] &&
@@ -1020,8 +1136,18 @@ export function FirstRunOnboarding({ initialStatus, onClose }: Props) {
               </div>
               <div className="omnis-onboard-v2-stat">
                 <span>AI Engine Profile</span>
-                <strong>{selectedTier.toUpperCase()} Tier</strong>
-                <small>{ollamaReachable ? "Local Ollama Verified" : "Configurable in Models"}</small>
+                <strong>
+                  {aiMode === "online"
+                    ? "ONLINE ONLY"
+                    : `${aiMode.toUpperCase()} · ${selectedTier.toUpperCase()}`}
+                </strong>
+                <small>
+                  {aiMode === "online"
+                    ? "OmniRoute Frontier · 0 GB Local Models"
+                    : ollamaReachable
+                      ? `Local Ollama Verified (${TIER_DESCRIPTIONS[selectedTier]?.diskSpace ?? ""})`
+                      : "Configurable in Models"}
+                </small>
               </div>
               <div className="omnis-onboard-v2-stat">
                 <span>Privacy & Ownership</span>
