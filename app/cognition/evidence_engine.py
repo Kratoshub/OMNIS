@@ -866,7 +866,14 @@ class RelevanceEngine:
                 matched_other = next((o for o in others_low if o in hay), None)
 
                 # Cross-project contamination guard!
-                if strict_project_scope and matched_other and not mentions_active:
+                asks_all_projects = bool(re.search(r"\b(?:all|every|across(?:\s+all|\s+my)?)\s+projects?\b", msg_low))
+                if (
+                    matched_other
+                    and not mentions_active
+                    and matched_other not in msg_low
+                    and not asks_all_projects
+                    and (strict_project_scope or bool(proj_low))
+                ):
                     excluded_contaminated += 1
                     continue
 

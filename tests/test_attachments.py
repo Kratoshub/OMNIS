@@ -114,7 +114,7 @@ def test_rejects_invalid_base64_and_excessive_combined_size(monkeypatch):
 def test_rejects_attachment_above_individual_size_limit(monkeypatch):
     monkeypatch.setattr("app.api.attachments.MAX_ATTACHMENT_BYTES", 2)
 
-    with pytest.raises(ValueError, match="8 MB limit"):
+    with pytest.raises(ValueError, match="25 MB limit"):
         extract_attachments([_encoded("notes.txt", b"abc")])
 
 

@@ -473,8 +473,18 @@ export function WorkflowStudioPage() {
 
             {files.length > 0 && (
               <div className="omnis-chip-row">
-                {files.map((f) => (
-                  <span key={f.name} className="badge badge-gold">{f.name}</span>
+                {files.map((f, idx) => (
+                  <span key={`${f.name}-${idx}`} className="badge badge-gold" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                    {f.name}
+                    <button
+                      type="button"
+                      aria-label={`Remove ${f.name}`}
+                      onClick={() => setFiles((prev) => prev.filter((_, i) => i !== idx))}
+                      style={{ background: "none", border: 0, color: "inherit", cursor: "pointer", padding: 0, lineHeight: 1 }}
+                    >
+                      ×
+                    </button>
+                  </span>
                 ))}
               </div>
             )}
@@ -487,7 +497,7 @@ export function WorkflowStudioPage() {
                 className="btn-glass"
                 onClick={() => fileRef.current?.click()}
               >
-                + Attach PRD / Mockup
+                + Attach PRD / PPT / Mockup
               </button>
               <button
                 type="submit"
