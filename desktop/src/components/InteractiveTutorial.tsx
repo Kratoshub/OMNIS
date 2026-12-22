@@ -3,9 +3,119 @@ import { AnimatePresence, motion } from "framer-motion";
 import { spatialEase } from "../motion";
 import { OmnisCore } from "./OmnisCore";
 
+type TutorialIconKind =
+  | "home"
+  | "workspace"
+  | "workflows"
+  | "projects"
+  | "memory"
+  | "models"
+  | "google"
+  | "world"
+  | "activity"
+  | "shield"
+  | "settings";
+
+function TutorialSectionIcon({ kind }: { kind: TutorialIconKind }) {
+  const props = {
+    width: 15,
+    height: 15,
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.8,
+    strokeLinecap: "round" as const,
+    strokeLinejoin: "round" as const,
+  };
+  switch (kind) {
+    case "home":
+      return (
+        <svg {...props}>
+          <path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1v-9.5Z" />
+        </svg>
+      );
+    case "workspace":
+      return (
+        <svg {...props}>
+          <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v9A2.5 2.5 0 0 1 17.5 17H9l-5 4v-4.5V5.5Z" />
+        </svg>
+      );
+    case "workflows":
+      return (
+        <svg {...props}>
+          <circle cx="6" cy="6" r="2.5" />
+          <circle cx="18" cy="6" r="2.5" />
+          <circle cx="12" cy="18" r="2.5" />
+          <path d="M8.5 6h7M7.2 8.2 10.8 15.8M16.8 8.2 13.2 15.8" />
+        </svg>
+      );
+    case "projects":
+      return (
+        <svg {...props}>
+          <circle cx="12" cy="12" r="2.6" />
+          <circle cx="5.5" cy="6.5" r="1.8" />
+          <circle cx="18.5" cy="6.5" r="1.8" />
+          <circle cx="5.5" cy="17.5" r="1.8" />
+          <circle cx="18.5" cy="17.5" r="1.8" />
+          <path d="M10.1 10.2 6.8 7.7M13.9 10.2l3.3-2.5M10.1 13.8l-3.3 2.5M13.9 13.8l3.3 2.5" />
+        </svg>
+      );
+    case "memory":
+      return (
+        <svg {...props}>
+          <path d="M12 4a4.5 4.5 0 0 0-4.5 4.5v.5A3.5 3.5 0 0 0 5 12.3a3.5 3.5 0 0 0 2.5 3.3V16a4 4 0 0 0 4 4h1a4 4 0 0 0 4-4v-.4a3.5 3.5 0 0 0 2.5-3.3A3.5 3.5 0 0 0 16.5 9v-.5A4.5 4.5 0 0 0 12 4Z" />
+          <path d="M12 4v16" />
+        </svg>
+      );
+    case "models":
+      return (
+        <svg {...props}>
+          <path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z" />
+          <path d="m12 12 8-4.5M12 12v9M12 12 4 7.5" />
+        </svg>
+      );
+    case "google":
+      return (
+        <svg {...props}>
+          <circle cx="12" cy="12" r="8.5" />
+          <path d="M12 12h7.2" />
+          <path d="M15.8 7.5A5.8 5.8 0 1 0 17.5 14" />
+        </svg>
+      );
+    case "world":
+      return (
+        <svg {...props}>
+          <circle cx="12" cy="12" r="9" />
+          <path d="M3.6 9h16.8M3.6 15h16.8" />
+          <path d="M12 3a13.5 13.5 0 0 1 0 18M12 3a13.5 13.5 0 0 0 0 18" />
+        </svg>
+      );
+    case "activity":
+      return (
+        <svg {...props}>
+          <path d="M4 12h4l2.5-6 3 12 2.5-6H20" />
+        </svg>
+      );
+    case "shield":
+      return (
+        <svg {...props}>
+          <path d="M12 3 5 6v6c0 4.5 3 7.8 7 9 4-1.2 7-4.5 7-9V6l-7-3Z" />
+          <path d="m9.5 12 1.8 1.8 3.4-3.6" />
+        </svg>
+      );
+    default:
+      return (
+        <svg {...props}>
+          <circle cx="12" cy="12" r="3" />
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
+        </svg>
+      );
+  }
+}
+
 interface TutorialStep {
   id: string;
-  icon: string;
+  icon: TutorialIconKind;
   selector: string;
   title: string;
   eyebrow: string;
@@ -18,7 +128,7 @@ interface TutorialStep {
 const TUTORIAL_STEPS: TutorialStep[] = [
   {
     id: "home",
-    icon: "✦",
+    icon: "home",
     selector: 'aside.omnis-dock a[href="/"]',
     eyebrow: "HOME · LIVING CORE HUB",
     title: "Your Calm Command Center",
@@ -29,7 +139,7 @@ const TUTORIAL_STEPS: TutorialStep[] = [
   },
   {
     id: "workspace",
-    icon: "◈",
+    icon: "workspace",
     selector: 'aside.omnis-dock a[href="/workspace"]',
     eyebrow: "CHAT · UNIVERSAL AI WORKSPACE",
     title: "Evidence-First Conversations",
@@ -40,7 +150,7 @@ const TUTORIAL_STEPS: TutorialStep[] = [
   },
   {
     id: "workflows",
-    icon: "⚡",
+    icon: "workflows",
     selector: 'aside.omnis-dock a[href="/workflows"]',
     eyebrow: "STUDIO · SKILLS & AUTOMATION",
     title: "Application Builder & Data Analysis",
@@ -51,7 +161,7 @@ const TUTORIAL_STEPS: TutorialStep[] = [
   },
   {
     id: "projects",
-    icon: "⬡",
+    icon: "projects",
     selector: 'aside.omnis-dock a[href="/projects"]',
     eyebrow: "PROJECT BRAIN · REPO INTELLIGENCE",
     title: "Deep Codebase Understanding",
@@ -62,7 +172,7 @@ const TUTORIAL_STEPS: TutorialStep[] = [
   },
   {
     id: "memory",
-    icon: "◉",
+    icon: "memory",
     selector: 'aside.omnis-dock a[href="/memory"]',
     eyebrow: "SECOND BRAIN · LONG-TERM MEMORY",
     title: "Permanent, Self-Maintaining Memory",
@@ -73,7 +183,7 @@ const TUTORIAL_STEPS: TutorialStep[] = [
   },
   {
     id: "models",
-    icon: "❖",
+    icon: "models",
     selector: 'aside.omnis-dock a[href="/models"]',
     eyebrow: "MODELS · 3-MODE AI ROUTING",
     title: "Local, Free Online & Hybrid BYOK",
@@ -84,7 +194,7 @@ const TUTORIAL_STEPS: TutorialStep[] = [
   },
   {
     id: "omniroute-setup",
-    icon: "🚀",
+    icon: "models",
     selector: 'aside.omnis-dock a[href="/models"]',
     eyebrow: "OMNIROUTE · 3-STEP QUICK SETUP",
     title: "How to Set Up OmniRoute (Free Frontier AI)",
@@ -100,7 +210,7 @@ const TUTORIAL_STEPS: TutorialStep[] = [
   },
   {
     id: "google",
-    icon: "◎",
+    icon: "google",
     selector: 'aside.omnis-dock a[href="/google"]',
     eyebrow: "GOOGLE WORKSPACE INTELLIGENCE",
     title: "9 Connected Services, Zero Auto-Send",
@@ -111,7 +221,7 @@ const TUTORIAL_STEPS: TutorialStep[] = [
   },
   {
     id: "world",
-    icon: "🌐",
+    icon: "world",
     selector: 'aside.omnis-dock a[href="/world"]',
     eyebrow: "WORLD AWARENESS · LIVE WEB",
     title: "Verified Real-Time Web Intelligence",
@@ -122,7 +232,7 @@ const TUTORIAL_STEPS: TutorialStep[] = [
   },
   {
     id: "activity",
-    icon: "📈",
+    icon: "activity",
     selector: 'aside.omnis-dock a[href="/activity"]',
     eyebrow: "ACTIVITY · APPROVALS & ANALYTICS",
     title: "Full Audit Trail & 7-Day Reports",
@@ -133,7 +243,7 @@ const TUTORIAL_STEPS: TutorialStep[] = [
   },
   {
     id: "topbar",
-    icon: "🛡",
+    icon: "shield",
     selector: '[data-testid="topbar-internet-status"]',
     eyebrow: "TOPBAR · AIR-GAP & MODES",
     title: "1-Click Air-Gap & Workspace Modes",
@@ -144,7 +254,7 @@ const TUTORIAL_STEPS: TutorialStep[] = [
   },
   {
     id: "settings",
-    icon: "⚙",
+    icon: "settings",
     selector: 'aside.omnis-dock a[href="/settings"]',
     eyebrow: "SETTINGS · PROFILE, FIREWALL & GUIDE",
     title: "Customize & Replay Anytime",
@@ -502,7 +612,7 @@ export function InteractiveTutorial() {
                         flexShrink: 0,
                       }}
                     >
-                      {currentStep.icon}
+                      <TutorialSectionIcon kind={currentStep.icon} />
                     </span>
                     <p className="eyebrow" style={{ margin: 0, color: "var(--gold-bright)" }}>
                       {currentStep.eyebrow}

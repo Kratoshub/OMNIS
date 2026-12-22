@@ -127,7 +127,7 @@ const V2_CAPABILITIES = [
     detail: "Import any repo for AST dependency graphs, blast-radius checks, surgical diff approvals, and 1-click local app launching.",
   },
   {
-    title: "⚡ Workflow Studio & Data Analysis",
+    title: "❖ Workflow Studio & Data Analysis",
     detail: "9-stage autonomous full-stack App Builder plus Data Analysis for CSV/Excel/JSON/Parquet with verified NL-to-SQL and branded PDF reports.",
   },
   {
@@ -135,7 +135,7 @@ const V2_CAPABILITIES = [
     detail: "DPAPI-encrypted Gmail, Calendar, Drive, Docs, Sheets, Tasks, Contacts, Meet & Forms with Mail-to-To-Do proposals and zero auto-send.",
   },
   {
-    title: "🛡 3-Mode AI, Live Web & Air-Gap",
+    title: "◎ 3-Mode AI, Live Web & Air-Gap",
     detail: "100% Local Ollama by default, Free Online Frontier (OmniRoute) or Hybrid BYOK anytime, Live Web Search, built-in local Voice, and 1-click Air-Gap lock.",
   },
 ];

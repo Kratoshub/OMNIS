@@ -12,7 +12,7 @@ import {
   useCoreStore,
 } from "../state/core-store";
 
-type SettingsTab = "appearance" | "profile" | "workspace" | "google" | "plugins" | "privacy" | "guide";
+type SettingsTab = "appearance" | "profile" | "workspace" | "google" | "plugins" | "privacy" | "guide" | "support";
 
 export function SettingsPage() {
   const refresh = useAppStore((s) => s.refresh);
@@ -234,6 +234,7 @@ export function SettingsPage() {
             ["plugins", "Plugins & Automation"],
             ["privacy", "Firewall & Trust"],
             ["guide", "Guide"],
+            ["support", "Contact & Support"],
           ] as Array<[SettingsTab, string]>
         ).map(([id, label]) => (
           <button
@@ -1019,6 +1020,90 @@ export function SettingsPage() {
                   <span className="muted">Emergency Core Stabilize / Panic Stop</span>
                   <kbd className="badge badge-gold mono">Ctrl + Shift + Esc</kbd>
                 </div>
+              </div>
+            </section>
+          </div>
+        </div>
+      )}
+
+      {tab === "support" && (
+        <div style={{ display: "grid", gap: 16 }} data-testid="settings-support-section">
+          <section className="glass-panel glass-panel-gold" style={{ padding: 22, display: "grid", gap: 12 }}>
+            <p className="eyebrow" style={{ margin: 0 }}>ABOUT OMNIS V2.0</p>
+            <h2 style={{ margin: 0, fontSize: 21 }}>Local-First Personal Intelligence Operating System</h2>
+            <p className="muted" style={{ margin: 0, fontSize: 13, lineHeight: 1.65, maxWidth: 760 }}>
+              <strong>OMNIS</strong> is a local-first Personal Intelligence Operating System created by{" "}
+              <strong>Siva Balaji</strong>. It unifies your projects (<strong>Project Brain</strong>), long-term
+              memory (<strong>Second Brain</strong>), autonomous full-stack engineering &amp; verified data analytics
+              (<strong>Workflow Studio</strong>), approval-gated <strong>Google Workspace Intelligence</strong>, and
+              flexible <strong>3-Mode AI Routing</strong> (Local Ollama, Free Online Frontier via OmniRoute, and Hybrid
+              BYOK) inside one permanent, private desktop environment.
+            </p>
+            <div className="omnis-chip-row">
+              <span className="badge badge-gold">Version 2.0.0</span>
+              <span className="badge badge-emerald">100% Local-First Privacy</span>
+              <span className="badge badge-cyan">Your System · Your Rules · Your Intelligence</span>
+            </div>
+          </section>
+
+          <div className="omnis-grid-2" style={{ gap: 14 }}>
+            <section className="glass-panel" style={{ padding: 20, display: "grid", gap: 10 }}>
+              <p className="eyebrow" style={{ margin: 0 }}>DIRECT SUPPORT &amp; FEEDBACK</p>
+              <h3 style={{ margin: 0, fontSize: 16 }}>Contact Support</h3>
+              <p className="muted" style={{ margin: 0, fontSize: 12.6, lineHeight: 1.55 }}>
+                Found a bug, need help setting up OmniRoute or Google Workspace, or have a feature suggestion? Reach out
+                directly to the OMNIS creator &amp; maintainer:
+              </p>
+              <div
+                className="omnis-brain-section"
+                style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}
+              >
+                <a
+                  href="mailto:sivabalajipilla@gmail.com?subject=OMNIS%20V2%20Support"
+                  className="mono"
+                  style={{ color: "var(--cyan)", fontSize: 13, textDecoration: "underline" }}
+                >
+                  sivabalajipilla@gmail.com
+                </a>
+                <button
+                  type="button"
+                  className="btn-gold"
+                  style={{ padding: "5px 12px", fontSize: 11.5 }}
+                  onClick={() => {
+                    void navigator.clipboard?.writeText("sivabalajipilla@gmail.com").catch(() => {});
+                    setNotice("Copied support email: sivabalajipilla@gmail.com");
+                  }}
+                >
+                  Copy Email
+                </button>
+              </div>
+            </section>
+
+            <section className="glass-panel" style={{ padding: 20, display: "grid", gap: 10 }}>
+              <p className="eyebrow" style={{ margin: 0 }}>OPEN-SOURCE COMMUNITY</p>
+              <h3 style={{ margin: 0, fontSize: 16 }}>GitHub Repository &amp; Releases</h3>
+              <p className="muted" style={{ margin: 0, fontSize: 12.6, lineHeight: 1.55 }}>
+                Check release notes, download new versions, open bug reports, or contribute to OMNIS V2 on GitHub.
+              </p>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <a
+                  href="https://github.com/Kratoshub/OMNIS"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn-glass"
+                  style={{ padding: "6px 12px", fontSize: 12 }}
+                >
+                  Open GitHub Repo ↗
+                </a>
+                <a
+                  href="https://github.com/Kratoshub/OMNIS/issues"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn-glass"
+                  style={{ padding: "6px 12px", fontSize: 12 }}
+                >
+                  Report an Issue ↗
+                </a>
               </div>
             </section>
           </div>
