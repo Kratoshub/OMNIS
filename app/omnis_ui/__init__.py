@@ -14,10 +14,17 @@ from __future__ import annotations
 
 import hashlib
 import re
+import sys
 from pathlib import Path
 from typing import Any
 
-ASSETS_DIR = Path(__file__).resolve().parent / "assets"
+_LOCAL_ASSETS_DIR = Path(__file__).resolve().parent / "assets"
+_FROZEN_ASSETS_DIR = (
+    Path(getattr(sys, "_MEIPASS", "")) / "app" / "omnis_ui" / "assets"
+    if getattr(sys, "_MEIPASS", None)
+    else _LOCAL_ASSETS_DIR
+)
+ASSETS_DIR = _LOCAL_ASSETS_DIR if _LOCAL_ASSETS_DIR.is_dir() else _FROZEN_ASSETS_DIR
 
 OMNIS_UI_STYLESHEET = "omnis_ui/omnis-ui.css"
 

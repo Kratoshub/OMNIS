@@ -962,8 +962,23 @@ def _wrap_text(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.ImageFont, 
 
 
 def _paste_official_logo(img: Image.Image, draw: ImageDraw.ImageDraw, x: int, y: int, size: int, gold: tuple[int, int, int]) -> bool:
-    logo_path = Path(__file__).resolve().parents[2] / "assets" / "brand" / "omnis-logo-official-1024.png"
-    if not logo_path.is_file():
+    import sys
+
+    candidates: list[Path] = []
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        base_m = Path(meipass)
+        candidates.extend([
+            base_m / "assets" / "brand" / "omnis-logo-official-1024.png",
+            base_m / "assets" / "omnis-logo.png",
+        ])
+    repo_root = Path(__file__).resolve().parents[2]
+    candidates.extend([
+        repo_root / "assets" / "brand" / "omnis-logo-official-1024.png",
+        repo_root / "assets" / "omnis-logo.png",
+    ])
+    logo_path = next((p for p in candidates if p.is_file()), None)
+    if logo_path is None:
         return False
     try:
         logo = Image.open(logo_path).convert("RGBA").resize((size, size), Image.Resampling.LANCZOS)
