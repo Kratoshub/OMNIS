@@ -1059,19 +1059,19 @@ export function SettingsPage() {
                 style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}
               >
                 <a
-                  href="mailto:sivabalajipilla@gmail.com?subject=OMNIS%20V2%20Support"
+                  href="mailto:omnisossupport@gmail.com?subject=OMNIS%20V2%20Support"
                   className="mono"
                   style={{ color: "var(--cyan)", fontSize: 13, textDecoration: "underline" }}
                 >
-                  sivabalajipilla@gmail.com
+                  omnisossupport@gmail.com
                 </a>
                 <button
                   type="button"
                   className="btn-gold"
                   style={{ padding: "5px 12px", fontSize: 11.5 }}
                   onClick={() => {
-                    void navigator.clipboard?.writeText("sivabalajipilla@gmail.com").catch(() => {});
-                    setNotice("Copied support email: sivabalajipilla@gmail.com");
+                    void navigator.clipboard?.writeText("omnisossupport@gmail.com").catch(() => {});
+                    setNotice("Copied support email: omnisossupport@gmail.com");
                   }}
                 >
                   Copy Email
