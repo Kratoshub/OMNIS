@@ -463,31 +463,8 @@ export function FirstRunOnboarding({ initialStatus, onClose }: Props) {
     }
   };
 
-  // Automatically install Ollama (if missing) or pull remaining recommended models (if 0 or partial installed)
-  useEffect(() => {
-    if (step !== "models" || isAutomatedTest()) return;
-    if (!ollamaReachable) {
-      if (!ollamaInstalling && !autoTriggeredOllamaRef.current) {
-        autoTriggeredOllamaRef.current = true;
-        void handleAutoInstallOllamaAndModels();
-      }
-      return;
-    }
-    if (
-      ollamaReachable &&
-      !installing &&
-      !installDone &&
-      selectedTier !== "custom" &&
-      !autoTriggeredModelsRef.current
-    ) {
-      const missing = tiers[selectedTier]?.missing ?? [];
-      if (missing.length > 0) {
-        autoTriggeredModelsRef.current = true;
-        void handleInstallModels(selectedTier);
-      }
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step, ollamaReachable, selectedTier, tiers]);
+  // Never auto-start Ollama or local model downloads on entering Step 4 —
+  // let the user freely pick Hybrid / Online Only (0 GB) / Local Only and explicitly start any download.
 
   const handlePauseDownloads = async () => {
     try {
