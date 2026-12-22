@@ -131,10 +131,11 @@ export function ModelManagerPage() {
   const hwDetected = Boolean(displayRam);
   const ollamaReady = Boolean(ollama.reachable ?? telemetry.ollamaReachable);
   const hasAnyInstalledModel =
-    installed.length > 0
-    || Object.values(tiers).some(
-      (t) => Array.isArray(t.models) && Array.isArray(t.missing) && t.models.length > t.missing.length,
-    );
+    ollamaReady
+    && (installed.length > 0
+      || Object.values(tiers).some(
+        (t) => Array.isArray(t.models) && Array.isArray(t.missing) && t.models.length > t.missing.length,
+      ));
   const allReady = ollamaReady && hasAnyInstalledModel;
 
   return (
@@ -247,23 +248,31 @@ export function ModelManagerPage() {
               </div>
               <p className="muted" style={{ margin: "0 0 12px", fontSize: 12 }}>{TIER_META[key]?.fit}</p>
               <div style={{ display: "grid", gap: 6, marginBottom: 14 }}>
-                {models.map((m) => (
-                  <div key={m} style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
-                    <code className="mono">{m}</code>
-                    <span style={{ color: missing.includes(m) ? "var(--amber)" : "var(--emerald)" }}>
-                      {missing.includes(m) ? "Missing" : "Installed"}
-                    </span>
-                  </div>
-                ))}
+                {models.map((m) => {
+                  const isMissing = !ollamaReady || missing.includes(m) || (installed.length === 0 && missing.length === 0);
+                  const statusLabel = !ollamaReady ? "Ollama Offline" : isMissing ? "Not Installed" : "Installed";
+                  return (
+                    <div key={m} style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
+                      <code className="mono">{m}</code>
+                      <span style={{ color: isMissing ? "var(--amber)" : "var(--emerald)" }}>
+                        {statusLabel}
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
               <button
                 type="button"
                 className={isRec ? "btn-gold" : "btn-glass"}
                 style={{ width: "100%" }}
-                disabled={Boolean(pullState?.active) || missing.length === 0}
+                disabled={Boolean(pullState?.active) || !ollamaReady || (ollamaReady && missing.length === 0 && installed.length > 0)}
                 onClick={() => void installTier(key)}
               >
-                {missing.length === 0 ? "✓ Tier Ready" : `Install ${missing.length} Missing Model(s)`}
+                {!ollamaReady
+                  ? "Ollama Offline — Start Ollama to Install"
+                  : missing.length === 0 && installed.length > 0
+                    ? "✓ Tier Ready"
+                    : `Install ${missing.length || models.length} Missing Model(s)`}
               </button>
             </section>
           );

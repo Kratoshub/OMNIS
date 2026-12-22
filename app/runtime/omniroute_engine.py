@@ -439,8 +439,21 @@ class OmniRouteEngine:
         return {}
 
     @staticmethod
-    def _find_omniroute_bin() -> str | None:
+    def _managed_node_dir() -> Path:
+        env_db = (os.environ.get("OMNIS_DATABASE_PATH") or os.environ.get("OMNIS_DB_PATH") or "").strip()
+        if env_db:
+            base = Path(env_db).resolve().parent
+        else:
+            appdata = os.environ.get("APPDATA", "").strip()
+            base = (Path(appdata) / "OMNIS") if appdata else Path.home() / ".omnis"
+        return base / "runtime" / "node"
+
+    @classmethod
+    def _find_omniroute_bin(cls) -> str | None:
         if os.name == "nt":
+            managed = cls._managed_node_dir() / "omniroute.cmd"
+            if managed.is_file():
+                return str(managed)
             found = shutil.which("omniroute.cmd") or shutil.which("omniroute")
             if found:
                 return found
@@ -452,11 +465,79 @@ class OmniRouteEngine:
             return None
         return shutil.which("omniroute")
 
-    @staticmethod
-    def _find_npm_bin() -> str | None:
+    @classmethod
+    def _find_npm_bin(cls) -> str | None:
         if os.name == "nt":
+            managed = cls._managed_node_dir() / "npm.cmd"
+            if managed.is_file():
+                return str(managed)
             return shutil.which("npm.cmd") or shutil.which("npm")
         return shutil.which("npm")
+
+    def _ensure_portable_node(self) -> str | None:
+        """Auto-download official portable Node.js LTS zip on Windows when Node/npm is absent (zero admin UAC)."""
+        if os.name != "nt":
+            return None
+        node_dir = self._managed_node_dir()
+        npm_cmd = node_dir / "npm.cmd"
+        if npm_cmd.is_file() and (node_dir / "node.exe").is_file():
+            return str(npm_cmd)
+
+        import zipfile
+
+        node_ver = "v22.14.0"
+        zip_name = f"node-{node_ver}-win-x64.zip"
+        url = f"https://nodejs.org/dist/{node_ver}/{zip_name}"
+        zip_path = node_dir.parent / zip_name
+        node_dir.parent.mkdir(parents=True, exist_ok=True)
+        self._set_progress(
+            active=True,
+            stage="installing_node",
+            status="running",
+            step_index=2,
+            percent=22,
+            message=f"Downloading portable Node.js {node_ver} (~28 MB, one-time)...",
+        )
+        self._append_log(f"Node.js not found on system — downloading portable runtime: {url}")
+        try:
+            with httpx.Client(timeout=180.0, follow_redirects=True) as client:
+                with client.stream("GET", url) as resp:
+                    resp.raise_for_status()
+                    with zip_path.open("wb") as out:
+                        for chunk in resp.iter_bytes(chunk_size=131072):
+                            if chunk:
+                                out.write(chunk)
+            self._set_progress(
+                active=True,
+                stage="installing_node",
+                status="running",
+                step_index=2,
+                percent=26,
+                message="Extracting portable Node.js runtime...",
+            )
+            extract_tmp = node_dir.parent / "_node_extract_tmp"
+            if extract_tmp.exists():
+                shutil.rmtree(extract_tmp, ignore_errors=True)
+            with zipfile.ZipFile(zip_path, "r") as zf:
+                zf.extractall(extract_tmp)
+            inner = next((p for p in extract_tmp.iterdir() if p.is_dir() and (p / "node.exe").is_file()), None)
+            if inner is None:
+                return None
+            if node_dir.exists():
+                shutil.rmtree(node_dir, ignore_errors=True)
+            shutil.move(str(inner), str(node_dir))
+            shutil.rmtree(extract_tmp, ignore_errors=True)
+            try:
+                zip_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            if npm_cmd.is_file():
+                self._append_log(f"Portable Node.js ready at {node_dir}")
+                return str(npm_cmd)
+            return None
+        except Exception as exc:  # noqa: BLE001
+            self._append_log(f"Portable Node.js bootstrap failed: {exc}")
+            return None
 
     def set_api_key(self, api_key: str) -> dict[str, Any]:
         """Store or clear the optional local OmniRoute API key securely and immediately re-probe."""
@@ -1122,7 +1203,9 @@ class OmniRouteEngine:
 
             npm_bin = self._find_npm_bin()
             if not npm_bin:
-                msg = "Node.js / npm is required for 1-click OmniRoute installation. Falling back cleanly to Local Ollama."
+                npm_bin = self._ensure_portable_node()
+            if not npm_bin:
+                msg = "Could not install portable Node.js / npm (check internet connection). Falling back cleanly to Local Ollama."
                 self._set_progress(
                     active=False,
                     stage="npm_missing",
@@ -1139,16 +1222,25 @@ class OmniRouteEngine:
                 stage="installing_cli",
                 status="running",
                 step_index=2,
-                percent=28,
+                percent=30,
                 message="Installing OmniRoute CLI via npm (1-time setup)...",
             )
-            self._append_log("Running: npm install -g omniroute")
+            install_env = dict(os.environ)
+            managed_node = self._managed_node_dir()
+            using_portable = managed_node.is_dir() and str(managed_node).lower() in str(npm_bin).lower()
+            if managed_node.is_dir():
+                install_env["PATH"] = f"{managed_node}{os.pathsep}{install_env.get('PATH', '')}"
+            npm_cmd_args = [npm_bin, "install", "-g", "omniroute"]
+            if using_portable:
+                npm_cmd_args.extend(["--prefix", str(managed_node)])
+            self._append_log("Running: " + " ".join(npm_cmd_args))
             res = subprocess.run(
-                [npm_bin, "install", "-g", "omniroute"],
+                npm_cmd_args,
                 capture_output=True,
                 text=True,
-                timeout=180,
+                timeout=240,
                 check=False,
+                env=install_env,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
             )
             for ln in ((res.stdout or "") + "\n" + (res.stderr or "")).splitlines()[-6:]:
@@ -1200,6 +1292,9 @@ class OmniRouteEngine:
             terminate_process_tree(old_proc, timeout=3.0)
 
         env = dict(os.environ)
+        managed_node = self._managed_node_dir()
+        if managed_node.is_dir():
+            env["PATH"] = f"{managed_node}{os.pathsep}{env.get('PATH', '')}"
         env["OMNIROUTE_SERVER_HOST"] = "127.0.0.1"
         env["HOSTNAME"] = "127.0.0.1"
         env["PORT"] = port
