@@ -1352,8 +1352,14 @@ class AnalyticIntelligenceService:
             try:
                 if hasattr(self._memory_service, "list_all"):
                     memories = list(self._memory_service.list_all(user_id) or [])
-                elif hasattr(self._memory_service, "_repository") and hasattr(self._memory_service._repository, "list"):
-                    memories = list(self._memory_service._repository.list(user_id) or [])
+                elif hasattr(self._memory_service, "list_memories"):
+                    memories = list(self._memory_service.list_memories(user_id) or [])
+                elif hasattr(self._memory_service, "_repository"):
+                    repo = self._memory_service._repository
+                    if hasattr(repo, "list_for_search"):
+                        memories = list(repo.list_for_search(user_id) or [])
+                    elif hasattr(repo, "list"):
+                        memories = list(repo.list(user_id) or [])
             except Exception:  # noqa: BLE001
                 pass
 
@@ -1373,14 +1379,21 @@ class AnalyticIntelligenceService:
         if self._google_suite is not None:
             try:
                 dash = self._google_suite.dashboard(user_id)
-                google_connected = bool(dash.get("connected"))
+                st = dash.get("status") if isinstance(dash.get("status"), dict) else {}
+                google_connected = bool(dash.get("connected") or st.get("signed_in"))
                 summary = dash.get("summary") or {}
-                google_items = (
+                summary_total = (
                     int(summary.get("emails_count") or 0)
                     + int(summary.get("docs_count") or 0)
                     + int(summary.get("meetings_count") or 0)
                     + int(summary.get("tasks_count") or 0)
                 )
+                collection_total = sum(
+                    len(dash.get(k) or [])
+                    for k in ("gmail", "calendar", "docs", "drive", "sheets", "forms", "tasks", "contacts", "meet")
+                    if isinstance(dash.get(k), list)
+                )
+                google_items = max(summary_total, collection_total)
             except Exception:  # noqa: BLE001
                 pass
 
@@ -1487,46 +1500,60 @@ class AnalyticIntelligenceService:
             )
 
         # Render crisp A4 Obsidian-Black luxury page (1654 x 2339 px @ 200 DPI)
+        # Matches the unified OMNIS V2 Data Analysis PDF executive branding palette & full-bleed header.
         W, H = 1654, 2339
-        img = Image.new("RGB", (W, H), (5, 5, 5))
+        bg = (5, 7, 11)
+        header_bg = (11, 15, 23)
+        img = Image.new("RGB", (W, H), bg)
         draw = ImageDraw.Draw(img)
 
         gold = (216, 184, 99)
-        gold_bright = (236, 210, 137)
+        gold_bright = (240, 214, 140)
         cyan = (56, 232, 255)
-        emerald = (34, 197, 94)
-        surface = (14, 18, 25)
-        border = (48, 56, 70)
-        text_primary = (232, 237, 244)
-        text_muted = (152, 165, 185)
+        emerald = (52, 211, 153)
+        surface = (14, 19, 28)
+        border = (44, 54, 72)
+        text_primary = (242, 246, 252)
+        text_muted = (152, 166, 188)
 
         f_title = _load_font(44, bold=True)
-        f_sub = _load_font(22, bold=False)
-        f_eyebrow = _load_font(18, bold=True)
-        f_kpi = _load_font(46, bold=True)
-        f_body = _load_font(22, bold=False)
-        f_small = _load_font(18, bold=False)
+        f_sub = _load_font(21, bold=False)
+        f_eyebrow = _load_font(19, bold=True)
+        f_kpi = _load_font(44, bold=True)
+        f_body = _load_font(21, bold=False)
+        f_small = _load_font(17, bold=False)
 
-        # Top gold hairline & Header card
+        pad = 68
+        # Full-bleed Top Gold Hairline + Luxury Obsidian Executive Header Band (matches Data Analysis PDF)
         draw.rectangle([0, 0, W, 8], fill=gold)
-        draw.rounded_rectangle([72, 64, W - 72, 270], radius=22, fill=surface, outline=gold, width=2)
+        draw.rectangle([0, 8, W, 224], fill=header_bg)
+        draw.line([(0, 224), (W, 224)], fill=gold, width=2)
 
-        # Embed Official OMNIS V2 Logo in circular brushed-gold bezel (fallback to concentric emblem)
-        if not _paste_official_logo(img, draw, 102, 96, 144, gold):
-            cx, cy = 175, 167
-            draw.ellipse([cx - 64, cy - 64, cx + 64, cy + 64], outline=gold, width=5)
-            draw.ellipse([cx - 46, cy - 46, cx + 46, cy + 46], outline=gold_bright, width=4)
-            draw.ellipse([cx - 24, cy - 24, cx + 24, cy + 24], fill=cyan, outline=(160, 246, 255), width=3)
+        tx = pad
+        if _paste_official_logo(img, draw, pad, 46, 132, gold):
+            tx = pad + 158
+        else:
+            cx, cy = pad + 66, 112
+            draw.ellipse([cx - 58, cy - 58, cx + 58, cy + 58], outline=gold, width=5)
+            draw.ellipse([cx - 40, cy - 40, cx + 40, cy + 40], outline=gold_bright, width=4)
+            draw.ellipse([cx - 20, cy - 20, cx + 20, cy + 20], fill=cyan, outline=(160, 246, 255), width=3)
+            tx = pad + 158
 
         now_local = datetime.now().astimezone()
         tz_lbl = now_local.tzname() or "Local"
         ts_local = now_local.strftime("%b %d, %Y · %I:%M %p").replace(" 0", " ") + f" ({tz_lbl})"
-        draw.text((275, 98), "OMNIS V2 ANALYTIC INTELLIGENCE", fill=gold_bright, font=f_title)
-        draw.text((275, 158), f"Personal Intelligence Operating System · Executive Progress Report ({owner_name})", fill=text_primary, font=f_sub)
         dr = snap["date_range"]
+        draw.text((tx, 42), "OMNIS V2  ·  PERSONAL INTELLIGENCE OPERATING SYSTEM", fill=gold_bright, font=f_eyebrow)
+        draw.text((tx, 76), "Executive Progress & Ecosystem Report", fill=text_primary, font=f_title)
         draw.text(
-            (275, 198),
-            f"Range: {dr['start']} to {dr['end']}  ·  Installed: {inst['installed_date']} ({inst['days_active']}d active)  ·  {ts_local}",
+            (tx, 142),
+            f"Owner: {owner_name}  ·  Range: {dr['start']} to {dr['end']}  ·  Generated: {ts_local}",
+            fill=cyan,
+            font=f_small,
+        )
+        draw.text(
+            (tx, 172),
+            f"Installed: {inst['installed_date']} ({inst['days_active']}d active)  ·  Routing: {str(snap['kpis'].get('routing_mode', 'local')).upper()}  ·  Google: {'Connected' if snap['kpis'].get('google_connected') else 'Local-Only'}",
             fill=text_muted,
             font=f_small,
         )
@@ -1535,28 +1562,39 @@ class AnalyticIntelligenceService:
         k = snap["kpis"]
         kpi_cards = [
             ("ACTIVE WORKSPACES", str(k["projects_count"]), gold_bright),
-            ("SECOND BRAIN NODES", str(k["memories_count"]), cyan),
+            ("SECOND BRAIN NODES", f"{int(k['memories_count']):,}", cyan),
             ("WORKFLOWS COMPLETED", f"{k['workflows_completed']}/{k['workflows_total']}", emerald),
-            ("GOOGLE WORKSPACE SYNC", str(k["google_items_synced"]), gold_bright),
-            ("TOKENS SAVED (PONYTAIL)", str(k["ponytail_tokens_saved"]), cyan),
+            ("GOOGLE WORKSPACE SYNC", f"{int(k['google_items_synced']):,}", gold_bright),
+            ("TOKENS SAVED (PONYTAIL)", f"{int(k['ponytail_tokens_saved']):,}", cyan),
             ("CORE STABILIZATIONS", str(k["stabilization_events"]), gold),
         ]
-        card_w = (W - 144 - 48) // 3
-        card_h = 165
+        card_w = (W - pad * 2 - 48) // 3
+        card_h = 152
         for idx, (label, val, accent) in enumerate(kpi_cards):
             col_i = idx % 3
             row_i = idx // 3
-            x0 = 72 + col_i * (card_w + 24)
-            y0 = 310 + row_i * (card_h + 24)
-            draw.rounded_rectangle([x0, y0, x0 + card_w, y0 + card_h], radius=18, fill=surface, outline=border, width=2)
+            x0 = pad + col_i * (card_w + 24)
+            y0 = 256 + row_i * (card_h + 20)
+            draw.rounded_rectangle([x0, y0, x0 + card_w, y0 + card_h], radius=16, fill=surface, outline=border, width=2)
             draw.rectangle([x0, y0, x0 + 8, y0 + card_h], fill=accent)
-            draw.text((x0 + 28, y0 + 24), label, fill=text_muted, font=f_eyebrow)
-            draw.text((x0 + 28, y0 + 68), val, fill=accent, font=f_kpi)
+            draw.text((x0 + 28, y0 + 22), label, fill=text_muted, font=f_eyebrow)
+            draw.text((x0 + 28, y0 + 64), val, fill=accent, font=f_kpi)
+
+        # Executive Intelligence Narrative Strip
+        exec_y = 602
+        draw.rounded_rectangle([pad, exec_y, W - pad, exec_y + 104], radius=16, fill=surface, outline=gold, width=2)
+        draw.text((pad + 28, exec_y + 18), "EXECUTIVE INTELLIGENCE SUMMARY", fill=gold_bright, font=f_eyebrow)
+        exec_line = (
+            f"OMNIS tracked {k['projects_count']} workspace(s), {int(k['memories_count']):,} Second Brain node(s), "
+            f"{k['workflows_completed']}/{k['workflows_total']} completed workflow(s), and {int(k['google_items_synced']):,} "
+            f"Google Workspace record(s) — saving {int(k['ponytail_tokens_saved']):,} tokens via Ponytail compression."
+        )
+        draw.text((pad + 28, exec_y + 52), exec_line[:118], fill=text_primary, font=f_sub)
 
         # Chart 1: Ecosystem Distribution Bar Chart
-        chart_y = 720
-        draw.rounded_rectangle([72, chart_y, W - 72, chart_y + 420], radius=22, fill=surface, outline=border, width=2)
-        draw.text((108, chart_y + 28), "ECOSYSTEM INTELLIGENCE DISTRIBUTION", fill=gold_bright, font=f_eyebrow)
+        chart_y = 730
+        draw.rounded_rectangle([pad, chart_y, W - pad, chart_y + 410], radius=20, fill=surface, outline=border, width=2)
+        draw.text((pad + 34, chart_y + 26), "ECOSYSTEM INTELLIGENCE DISTRIBUTION", fill=gold_bright, font=f_eyebrow)
         bars = snap["domain_breakdown"]
         max_bar = max([b["value"] for b in bars] + [1])
         bx0 = 120
@@ -1565,22 +1603,22 @@ class AnalyticIntelligenceService:
         for idx, b in enumerate(bars):
             bw = min(130, step - 46)
             bx = bx0 + idx * step + (step - bw) // 2
-            bh = int((b["value"] / max_bar) * 230)
-            by = chart_y + 330 - bh
+            bh = int((b["value"] / max_bar) * 220)
+            by = chart_y + 322 - bh
             col = gold_bright if b["accent"] == "gold" else cyan if b["accent"] == "cyan" else emerald
-            draw.rounded_rectangle([bx, max(chart_y + 88, by), bx + bw, chart_y + 330], radius=10, fill=col)
-            draw.text((bx, chart_y + 345), f"{b['label']}", fill=text_primary, font=f_small)
-            draw.text((bx, max(chart_y + 62, by - 28)), str(b["value"]), fill=col, font=f_eyebrow)
+            draw.rounded_rectangle([bx, max(chart_y + 86, by), bx + bw, chart_y + 322], radius=10, fill=col)
+            draw.text((bx, chart_y + 338), f"{b['label']}", fill=text_primary, font=f_small)
+            draw.text((bx, max(chart_y + 60, by - 28)), f"{int(b['value']):,}", fill=col, font=f_eyebrow)
 
         # Chart 2: 7-Day Activity Trend Line Graph
-        trend_y = 1180
-        draw.rounded_rectangle([72, trend_y, W - 72, trend_y + 400], radius=22, fill=surface, outline=border, width=2)
-        draw.text((108, trend_y + 28), "RECENT 7-DAY INTELLIGENCE ACTIVITY TREND", fill=cyan, font=f_eyebrow)
+        trend_y = 1166
+        draw.rounded_rectangle([pad, trend_y, W - pad, trend_y + 390], radius=20, fill=surface, outline=border, width=2)
+        draw.text((pad + 34, trend_y + 26), "RECENT 7-DAY INTELLIGENCE ACTIVITY TREND", fill=cyan, font=f_eyebrow)
         tl = snap["timeline"]
         max_ev = max([t["events"] for t in tl] + [1])
         pts: list[tuple[int, int]] = []
         tx0, tx1 = 140, W - 140
-        ty_bottom, ty_top = trend_y + 315, trend_y + 95
+        ty_bottom, ty_top = trend_y + 305, trend_y + 92
         for idx, t in enumerate(tl):
             px = tx0 + int((idx / max(1, len(tl) - 1)) * (tx1 - tx0))
             py = ty_bottom - int((t["events"] / max_ev) * (ty_bottom - ty_top))
@@ -1590,31 +1628,34 @@ class AnalyticIntelligenceService:
         if len(pts) >= 2:
             draw.line(pts, fill=cyan, width=5)
         for px, py in pts:
-            draw.ellipse([px - 8, py - 8, px + 8, py + 8], fill=gold_bright, outline=(5, 5, 5), width=2)
+            draw.ellipse([px - 8, py - 8, px + 8, py + 8], fill=gold_bright, outline=bg, width=2)
 
         # Registered Workspaces Summary
-        ws_y = 1620
-        draw.rounded_rectangle([72, ws_y, W - 72, ws_y + 520], radius=22, fill=surface, outline=border, width=2)
-        draw.text((108, ws_y + 28), "INDEXED WORKSPACES & PROJECT PROGRESS", fill=gold_bright, font=f_eyebrow)
+        ws_y = 1582
+        draw.rounded_rectangle([pad, ws_y, W - pad, H - 122], radius=20, fill=surface, outline=border, width=2)
+        draw.text((pad + 34, ws_y + 26), "INDEXED WORKSPACES & PROJECT PROGRESS", fill=gold_bright, font=f_eyebrow)
         projs = snap["projects_summary"]
         if projs:
-            for idx, p in enumerate(projs[:8]):
-                ry = ws_y + 82 + idx * 50
+            for idx, p in enumerate(projs[:10]):
+                ry = ws_y + 78 + idx * 50
                 stack = ", ".join((p["languages"] + p["frameworks"])[:5]) or "Indexed Workspace"
-                draw.ellipse([112, ry + 8, 124, ry + 20], fill=cyan)
-                draw.text((140, ry), f"{p['name']}", fill=text_primary, font=f_body)
+                draw.ellipse([pad + 36, ry + 8, pad + 48, ry + 20], fill=cyan)
+                draw.text((pad + 64, ry), f"{p['name']}", fill=text_primary, font=f_body)
                 draw.text((620, ry), f"Stack: {stack}", fill=text_muted, font=f_small)
         else:
-            draw.text((112, ws_y + 90), "No projects registered in this window yet.", fill=text_muted, font=f_body)
+            draw.text((pad + 36, ws_y + 86), "No projects registered in this window yet.", fill=text_muted, font=f_body)
 
-        # Footer
-        draw.line([(72, H - 120), (W - 72, H - 120)], fill=border, width=2)
+        # Luxury Branded Footer (matches Data Analysis PDF)
+        draw.line([(pad, H - 92), (W - pad, H - 92)], fill=border, width=2)
         draw.text(
-            (72, H - 96),
-            "OMNIS V2 Personal Intelligence Environment  ·  100% Local Verified Analytics  ·  Zero Fabricated Metrics",
-            fill=text_muted,
+            (pad, H - 68),
+            "OMNIS V2  ·  Local-First Personal Intelligence OS  ·  100% Verified Local Analytics",
+            fill=gold,
             font=f_small,
         )
+        page_lbl = f"Page 1 of 1  ·  {now_local.strftime('%Y-%m-%d %H:%M')}"
+        pb = draw.textbbox((0, 0), page_lbl, font=f_small)
+        draw.text((W - pad - (pb[2] - pb[0]), H - 68), page_lbl, fill=text_muted, font=f_small)
 
         buf = io.BytesIO()
         img.save(buf, format="PDF", resolution=200.0)

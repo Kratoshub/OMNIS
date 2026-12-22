@@ -371,10 +371,10 @@ class OMNISIdentityPartition:
 class BrainIntentRouter:
     """Front-door cognitive router executing BEFORE ConversationBrain, EntityGraph, Memory, Google, or Ollama."""
 
-    # Domain 1: OMNIS Identity patterns (natural variations including "u", "ur", "yourself")
+    # Domain 1: OMNIS Identity patterns (natural variations including "u", "ur", "yourself", and common typos like "cretor")
     _IDENTITY_PATTERNS: tuple[re.Pattern[str], ...] = (
-        re.compile(r"\bwho\s+(?:is\s+the\s+|was\s+the\s+)?(?:creator|founder|maker|builder|author|inventor|developer)\s+(?:of\s+)?(?:you|u|omnis)\b", re.IGNORECASE),
-        re.compile(r"\bwho\s+(?:created|made|built|founded|developed|designed|invented)\s+(?:you|u|omnis)\b", re.IGNORECASE),
+        re.compile(r"\bwho\s+(?:is\s+(?:the\s+)?|was\s+(?:the\s+)?|are\s+(?:the\s+)?)?(?:cre[ae]?t[eo]?r|founde?r|mak[eo]?r|build[eo]?r|author|invent[eo]?r|develope?r|owner)\s+(?:of\s+)?(?:you|u|ur|your|omnis)\b", re.IGNORECASE),
+        re.compile(r"\bwho\s+(?:cre[ae]?t[eo]?d|made|built|founded|developed|designed|invented|owns)\s+(?:you|u|omnis)\b", re.IGNORECASE),
         re.compile(r"\b(?:who|what)\s+(?:are|r)\s+(?:you|u)\b(?!\s+(?:doing|working|up\s+to|thinking|running|building|analyzing|watching|planning))", re.IGNORECASE),
         re.compile(r"\b(?:what|who)\s+is\s+omnis\b", re.IGNORECASE),
         re.compile(r"\bwhat\s+(?:is\s+your\s+name|does\s+omnis\s+(?:mean|stand\s+for)|is\s+omnis.?\s*(?:mission|vision|origin|meaning|purpose|version|roadmap|architecture|privacy))\b", re.IGNORECASE),

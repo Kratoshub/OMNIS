@@ -304,3 +304,32 @@ def test_action_plan_followup_after_general_query_stays_in_general_domain() -> N
     )
     assert eng_plan.primary_domain == BrainDomain.WORKFLOW_STUDIO
     assert BrainDomain.PROJECT_BRAIN in eng_plan.secondary_domains
+
+
+def test_identity_typo_tolerance_and_boolean_seed_codegen() -> None:
+    """Typo-tolerant identity queries ('who is the cretor of u') must hit OMNIS_IDENTITY, and generated DB seeds must emit valid Python True/False/None."""
+    from app.cognition.brain_router import BrainIntentRouter
+    from app.cognition.relational_synthesis import generate_sqlalchemy_database_py
+
+    router = BrainIntentRouter()
+    for q in ("who is the cretor of u", "who is the creater of you", "who made u", "who founded omnis"):
+        dec = router.route(q, user_id="desktop-user", conversation_id="conv-id-typo")
+        assert dec.primary_domain == BrainDomain.OMNIS_IDENTITY, f"Failed for: {q}"
+
+    code = generate_sqlalchemy_database_py(
+        {
+            "entities": [
+                {
+                    "name": "Warehouse",
+                    "seed": [{"name": "Hub", "is_active": True, "archived": False, "notes": None}],
+                }
+            ]
+        },
+        "Inventra AI",
+    )
+    assert "'is_active': True" in code
+    assert "'archived': False" in code
+    assert "'notes': None" in code
+    assert ": true" not in code
+    assert ": false" not in code
+    assert ": null" not in code

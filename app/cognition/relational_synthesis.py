@@ -1376,11 +1376,13 @@ def generate_sqlalchemy_models_py(schema: dict[str, Any], project_name: str) -> 
 
 def generate_sqlalchemy_database_py(schema: dict[str, Any], project_name: str) -> str:
     """Phase 2: SQLAlchemy 2.0 SQLite engine with PRAGMA foreign_keys=ON and relational seeding."""
+    import pprint
+
     seed_blocks: list[str] = []
     model_imports = ", ".join(e["name"] for e in schema["entities"])
     for ent in schema["entities"]:
         cls = ent["name"]
-        rows_repr = json.dumps(ent.get("seed") or [], indent=12)
+        rows_repr = pprint.pformat(ent.get("seed") or [], indent=4, width=100)
         seed_blocks.append(
             f"        if session.query({cls}).count() == 0:\n"
             f"            for row in {rows_repr}:\n"

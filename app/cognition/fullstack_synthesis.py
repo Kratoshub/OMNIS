@@ -305,8 +305,10 @@ class {singular}Record(BaseModel):
 
 
 def _generate_backend_database_py(plan: dict[str, Any], project_name: str) -> str:
+    import pprint
+
     resource = plan["resource"]
-    seed_json = json.dumps(plan["seed"], indent=4)
+    seed_py = pprint.pformat(plan["seed"], indent=4, width=100)
     return f'''"""SQLite persistence layer for {project_name} ({resource})."""
 from __future__ import annotations
 
@@ -320,7 +322,7 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_DB = Path(__file__).resolve().parent.parent / "data" / "app.db"
-SEED_RECORDS: list[dict[str, Any]] = {seed_json}
+SEED_RECORDS: list[dict[str, Any]] = {seed_py}
 
 
 class AppDatabase:
