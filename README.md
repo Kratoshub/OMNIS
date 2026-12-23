@@ -257,6 +257,7 @@ npm run dev
 ## Documentation & Security
 
 - [ARCHITECTURE_OVERVIEW.md](ARCHITECTURE_OVERVIEW.md) — Detailed system topology & runtime flows
+- [docs/OMNIS_V2_OmniRoute_Setup_Guide.pdf](docs/OMNIS_V2_OmniRoute_Setup_Guide.pdf) — Illustrated 4-page visual guide for 1-click OmniRoute & Free-Tier Gemini/GitHub setup
 - [docs/USER_GUIDE.md](docs/USER_GUIDE.md) — End-user handbook
 - [docs/RECOVERY_GUIDE.md](docs/RECOVERY_GUIDE.md) — Backup, rollback & recovery procedures
 - [SECURITY.md](SECURITY.md) — Threat model, firewall boundaries & vulnerability reporting
