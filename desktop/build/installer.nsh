@@ -37,13 +37,17 @@
     !define MUI_PAGE_CUSTOMFUNCTION_SHOW OmnisDarkWelcomeShow
     !insertmacro MUI_PAGE_WELCOME
   !macroend
-
-  Function OmnisDarkWelcomeShow
-    SetCtlColors $mui.WelcomePage 0xF2F6FC 0x080B12
-    SetCtlColors $mui.WelcomePage.Title 0xF0D68C 0x080B12
-    SetCtlColors $mui.WelcomePage.Text 0xF2F6FC 0x080B12
-  FunctionEnd
 !endif
+
+!macro customHeader
+  !ifndef BUILD_UNINSTALLER
+    Function OmnisDarkWelcomeShow
+      SetCtlColors $mui.WelcomePage 0xF2F6FC 0x080B12
+      SetCtlColors $mui.WelcomePage.Title 0xF0D68C 0x080B12
+      SetCtlColors $mui.WelcomePage.Text 0xF2F6FC 0x080B12
+    FunctionEnd
+  !endif
+!macroend
 
 Function OmnisDarkGuiInit
   ; Paint main NSIS window and header chrome in Obsidian Black (#080B12) + Gold/White text
