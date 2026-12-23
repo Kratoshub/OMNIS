@@ -33,7 +33,7 @@
   !macro customWelcomePage
     !define MUI_WELCOMEPAGE_TITLE "OMNIS V2 — Personal Intelligence OS"
     !define MUI_WELCOMEPAGE_TITLE_3LINES
-    !define MUI_WELCOMEPAGE_TEXT "Welcome to OMNIS V2.0 — your local-first AI operating system.$\r$\n$\r$\n  • Living Core AI — Local Ollama, Free-Tier OmniRoute & Hybrid BYOK$\r$\n  • Project Brain & Autonomous Workflow Studio$\r$\n  • Private Encrypted Second Brain & Analytic Intelligence$\r$\n$\r$\nClick Next to install OMNIS on your PC."
+    !define MUI_WELCOMEPAGE_TEXT "Welcome to OMNIS V2.0 — your local-first AI operating system.$\r$\n$\r$\n  • Living Core AI — Local Ollama, Free-Tier OmniRoute && Hybrid BYOK$\r$\n  • Project Brain && Autonomous Workflow Studio$\r$\n  • Private Encrypted Second Brain && Analytic Intelligence$\r$\n$\r$\nClick Next to install OMNIS on your PC."
     !define MUI_PAGE_CUSTOMFUNCTION_SHOW OmnisDarkWelcomeShow
     !insertmacro MUI_PAGE_WELCOME
   !macroend

@@ -763,10 +763,95 @@ class OmniRouteEngine:
             "provider_usage": [],
         }
 
+    def _read_local_omniroute_sqlite_telemetry(self) -> dict[str, Any] | None:
+        """Read connected providers & usage aggregates directly from ~/.omniroute/storage.sqlite (read-only, <2ms).
+
+        OmniRoute v3.8+ changed CLI flags and can return count=0 for OAuth providers via CLI even when
+        active OAuth connections exist in storage.sqlite. Reading only non-secret status columns directly
+        in read-only SQLite mode is instant, version-proof, and never touches access/refresh tokens.
+        """
+        import sqlite3
+
+        db_path = Path.home() / ".omniroute" / "storage.sqlite"
+        if not db_path.is_file():
+            return None
+        out = self._default_cli_telemetry()
+        conn: sqlite3.Connection | None = None
+        try:
+            conn = sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True, timeout=1.0)
+            cur = conn.cursor()
+            # 1. Active connected providers (OAuth + API key) — non-secret metadata only
+            try:
+                rows = cur.execute(
+                    "SELECT provider, COALESCE(display_name, name, provider), COALESCE(test_status, 'active'), rate_limited_until "
+                    "FROM provider_connections WHERE COALESCE(is_active, 1) = 1 LIMIT 24"
+                ).fetchall()
+                providers_list = []
+                for prov, label, status_val, cooldown in rows:
+                    prov_str = str(prov or "").strip()
+                    if not prov_str:
+                        continue
+                    providers_list.append({
+                        "name": str(label or prov_str),
+                        "provider": prov_str,
+                        "status": str(status_val or "active"),
+                        "cooldown_until": cooldown,
+                    })
+                out["configured_providers_count"] = len(providers_list)
+                out["configured_providers"] = providers_list[:12]
+            except sqlite3.Error:
+                pass
+
+            # 2. Aggregated gateway request & token usage (non-secret counters only)
+            try:
+                u_rows = cur.execute(
+                    "SELECT COALESCE(provider, 'Gateway'), COUNT(*), "
+                    "COALESCE(SUM(tokens_input), 0), COALESCE(SUM(tokens_output), 0) "
+                    "FROM usage_history GROUP BY provider ORDER BY COUNT(*) DESC LIMIT 8"
+                ).fetchall()
+                total_req = 0
+                total_in = 0
+                total_out = 0
+                breakdown = []
+                for prov, req, tin, tout in u_rows:
+                    req_i = int(req or 0)
+                    tin_i = int(tin or 0)
+                    tout_i = int(tout or 0)
+                    total_req += req_i
+                    total_in += tin_i
+                    total_out += tout_i
+                    breakdown.append({
+                        "provider": str(prov or "Gateway"),
+                        "requests": req_i,
+                        "tokens_in": tin_i,
+                        "tokens_out": tout_i,
+                        "cost_usd": 0.0,
+                    })
+                out["gateway_requests_total"] = total_req
+                out["gateway_tokens_in"] = total_in
+                out["gateway_tokens_out"] = total_out
+                out["provider_usage"] = breakdown
+            except sqlite3.Error:
+                pass
+            return out
+        except Exception:  # noqa: BLE001
+            return None
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:  # noqa: BLE001
+                    pass
+
     def _refresh_cli_telemetry_worker(self) -> None:
         """Background daemon worker so slow Windows Node CLI probes NEVER block FastAPI or hold locks."""
         out = self._default_cli_telemetry()
         try:
+            sqlite_res = self._read_local_omniroute_sqlite_telemetry()
+            if sqlite_res is not None and sqlite_res.get("configured_providers_count") is not None:
+                out = sqlite_res
+                return
+
             bin_path = self._find_omniroute_bin()
             if not bin_path:
                 return
@@ -790,7 +875,7 @@ class OmniRouteEngine:
                 cli_env["PATH"] = f"{managed_node}{os.pathsep}{cli_env.get('PATH', '')}"
             try:
                 p_res = subprocess.run(
-                    [bin_path, "--quiet", "--output", "json", "providers", "status"],
+                    [bin_path, "providers", "status", "--json"],
                     stdin=subprocess.DEVNULL,
                     capture_output=True, text=True, encoding="utf-8", errors="replace",
                     timeout=12.0, check=False, env=cli_env, creationflags=cflags,
@@ -811,53 +896,30 @@ class OmniRouteEngine:
                     ]
             except Exception:  # noqa: BLE001
                 pass
-
-            try:
-                u_res = subprocess.run(
-                    [bin_path, "--quiet", "--output", "json", "usage", "analytics"],
-                    stdin=subprocess.DEVNULL,
-                    capture_output=True, text=True, encoding="utf-8", errors="replace",
-                    timeout=12.0, check=False, env=cli_env, creationflags=cflags,
-                )
-                parsed_u = _extract_json(u_res.stdout or "")
-                if isinstance(parsed_u, list):
-                    total_req = 0
-                    total_in = 0
-                    total_out = 0
-                    breakdown = []
-                    for row in parsed_u[:8]:
-                        if not isinstance(row, dict):
-                            continue
-                        req = int(row.get("requests") or 0)
-                        tin = int(row.get("tokensIn") or 0)
-                        tout = int(row.get("tokensOut") or 0)
-                        total_req += req
-                        total_in += tin
-                        total_out += tout
-                        breakdown.append({
-                            "provider": str(row.get("provider") or row.get("group") or "Gateway"),
-                            "requests": req,
-                            "tokens_in": tin,
-                            "tokens_out": tout,
-                            "cost_usd": float(row.get("costUsd") or 0.0),
-                        })
-                    out["gateway_requests_total"] = total_req
-                    out["gateway_tokens_in"] = total_in
-                    out["gateway_tokens_out"] = total_out
-                    out["provider_usage"] = breakdown
-            except Exception:  # noqa: BLE001
-                pass
         finally:
             with self._lock:
                 self._cli_telemetry_cache = (time.monotonic(), out)
                 self._cli_telemetry_refreshing = False
 
     def _probe_cli_usage_and_providers(self, *, force: bool = False) -> dict[str, Any]:
-        """Return cached OmniRoute usage/provider stats immediately (< 1ms) and refresh asynchronously."""
-        # Only query the global local OmniRoute CLI when targeting the default local OmniRoute port (:20128)
+        """Return OmniRoute usage/provider stats immediately (< 2ms via read-only SQLite) with async CLI fallback."""
+        # Only query the global local OmniRoute store/CLI when targeting the default local OmniRoute port (:20128)
         if self._gateway_port() != 20128:
             return self._default_cli_telemetry()
         now = time.monotonic()
+        with self._lock:
+            if not force and self._cli_telemetry_cache is not None:
+                cached_at, prev = self._cli_telemetry_cache
+                if now - cached_at < 5.0:
+                    return dict(prev)
+
+        # Fast synchronous read-only SQLite check (< 2ms) so Re-Sync updates instantly!
+        sqlite_res = self._read_local_omniroute_sqlite_telemetry()
+        if sqlite_res is not None and sqlite_res.get("configured_providers_count") is not None:
+            with self._lock:
+                self._cli_telemetry_cache = (now, sqlite_res)
+            return dict(sqlite_res)
+
         should_spawn = False
         cached_val: dict[str, Any] = self._default_cli_telemetry()
         with self._lock:
