@@ -59,7 +59,8 @@ Safe Autonomous Device Control (CUA — hybrid Windows UI Automation + vision gr
 - **`OMNIS-2.0.0-portable-x64.exe`** (`136.91 MB`) — Standalone Portable Windows Executable
   - SHA-256: `9152a4edbbcd1bdcfc2a2ed4bca0e3c5137e6b01ecbf63805c284d53e29185d3`
 - **`SHA256SUMS.txt`** — Verifiable checksums for both release binaries
-- **`OMNIS_V2_OmniRoute_Setup_Guide.pdf`** (`docs/OMNIS_V2_OmniRoute_Setup_Guide.pdf`) — Illustrated 4-page visual step-by-step guide (`CHANGEME` login, free Gemini Google AI Studio key, GitHub device-code activation, provider health, and Re-Sync)
+- **`OMNIS_V2_Complete_User_Guide.pdf`** (`docs/OMNIS_V2_Complete_User_Guide.pdf`) — Official 4-page vector-searchable User Handbook (install, all capabilities, Google Workspace BYO OAuth, Hybrid BYOK keys & shortcuts)
+- **`OMNIS_V2_OmniRoute_Setup_Guide_FINAL.pdf`** (`docs/OMNIS_V2_OmniRoute_Setup_Guide_FINAL.pdf`) — Hardened 4-page vector-searchable OmniRoute setup guide (`CHANGEME` security notice, free-tier Gemini Google AI Studio key, GitHub device-code flow, 10-scenario troubleshooting)
 
 > **Windows SmartScreen Note:** Because this open-source release is not EV code-signed yet, Windows Defender SmartScreen may show *"Windows protected your PC"* on first launch. Click **More info → Run anyway** (or verify against `SHA256SUMS.txt` / build from source).  
 > **Support & Bug Reports:** `omnisossupport@gmail.com` or GitHub Issues.
