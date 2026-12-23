@@ -624,10 +624,16 @@ class OmniRouteEngine:
         except Exception:  # noqa: BLE001
             pass
 
+        virtual_models = [m for m in models if m.lower().startswith(("auto/", "dva/"))]
+        real_models = [m for m in models if not m.lower().startswith(("auto/", "dva/"))]
+        # Always retain key auto/* aliases PLUS real connected provider models (never truncate real models away!)
+        selected_models = virtual_models[:12] + real_models[:48]
         result = {
             "reachable": health_ok,
             "auth_required": auth_required,
-            "models": models[:30],
+            "models": selected_models,
+            "has_real_provider_models": bool(real_models),
+            "total_models_count": len(models),
             "endpoint": self._omniroute_url,
         }
         with self._lock:
@@ -685,7 +691,8 @@ class OmniRouteEngine:
                 ],
             }
         prov_count = cli_telemetry.get("configured_providers_count") if isinstance(cli_telemetry, dict) else None
-        if not probe["models"] or (prov_count == 0 and self._only_virtual_aliases(list(probe.get("models") or []))):
+        has_real = bool(probe.get("has_real_provider_models")) or not self._only_virtual_aliases(list(probe.get("models") or []))
+        if not probe["models"] or (prov_count == 0 and not has_real):
             return "awaiting_provider", {
                 "title": "API Key Valid — Connect 1 Free Provider in OmniRoute",
                 "summary": (
@@ -777,11 +784,16 @@ class OmniRouteEngine:
                     return None
 
             cflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+            cli_env = dict(os.environ)
+            managed_node = self._managed_node_dir()
+            if managed_node.is_dir():
+                cli_env["PATH"] = f"{managed_node}{os.pathsep}{cli_env.get('PATH', '')}"
             try:
                 p_res = subprocess.run(
                     [bin_path, "--quiet", "--output", "json", "providers", "status"],
+                    stdin=subprocess.DEVNULL,
                     capture_output=True, text=True, encoding="utf-8", errors="replace",
-                    timeout=8.0, check=False, creationflags=cflags,
+                    timeout=12.0, check=False, env=cli_env, creationflags=cflags,
                 )
                 parsed_p = _extract_json(p_res.stdout or "")
                 if isinstance(parsed_p, dict):
@@ -803,8 +815,9 @@ class OmniRouteEngine:
             try:
                 u_res = subprocess.run(
                     [bin_path, "--quiet", "--output", "json", "usage", "analytics"],
+                    stdin=subprocess.DEVNULL,
                     capture_output=True, text=True, encoding="utf-8", errors="replace",
-                    timeout=8.0, check=False, creationflags=cflags,
+                    timeout=12.0, check=False, env=cli_env, creationflags=cflags,
                 )
                 parsed_u = _extract_json(u_res.stdout or "")
                 if isinstance(parsed_u, list):
@@ -1399,7 +1412,7 @@ class OmniRouteEngine:
             name="omnis-omniroute-logs",
         ).start()
 
-        deadline = time.monotonic() + 35.0
+        deadline = time.monotonic() + 90.0
         boot_started = time.monotonic()
         while time.monotonic() < deadline:
             if proc.poll() is not None:
@@ -1433,7 +1446,7 @@ class OmniRouteEngine:
             )
             time.sleep(0.55)
 
-        msg = f"OmniRoute launched but did not respond at {self._gateway_root_url()}/api/health within 35s. Local Ollama remains active."
+        msg = f"OmniRoute launched but did not respond at {self._gateway_root_url()}/api/health within 90s. Local Ollama remains active."
         self._set_progress(
             active=False,
             stage="startup_timeout",
