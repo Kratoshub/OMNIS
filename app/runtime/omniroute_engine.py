@@ -1244,17 +1244,29 @@ class OmniRouteEngine:
                     "omniroute",
                     "--prefix",
                     str(managed_node),
+                    "--omit=dev",
+                    "--prefer-offline",
                     "--no-audit",
                     "--no-fund",
                     "--loglevel=http",
                 ]
             else:
-                npm_cmd_args = [npm_bin, "install", "-g", "omniroute", "--no-audit", "--no-fund", "--loglevel=http"]
+                npm_cmd_args = [
+                    npm_bin,
+                    "install",
+                    "-g",
+                    "omniroute",
+                    "--omit=dev",
+                    "--prefer-offline",
+                    "--no-audit",
+                    "--no-fund",
+                    "--loglevel=http",
+                ]
                 if using_portable:
                     npm_cmd_args.extend(["--prefix", str(managed_node)])
             self._append_log("Running: " + " ".join(npm_cmd_args))
 
-            # Stream npm install output live so Windows never hangs on stdin and UI advances smoothly 30% -> 46%
+            # Stream npm install output live with generous 15-min ceiling for slow Wi-Fi / clean PCs
             npm_proc = subprocess.Popen(
                 npm_cmd_args,
                 stdin=subprocess.DEVNULL,
@@ -1283,7 +1295,7 @@ class OmniRouteEngine:
                         self._append_log(clean_ln)
                         if "fetch" in clean_ln.lower() or "http" in clean_ln.lower():
                             fetched_count += 1
-                            pct = min(46, 30 + (fetched_count // 3))
+                            pct = min(46, 30 + (fetched_count // 12))
                             self._set_progress(
                                 active=True,
                                 stage="installing_cli",
@@ -1292,18 +1304,18 @@ class OmniRouteEngine:
                                 percent=pct,
                                 message=f"Installing OmniRoute packages ({fetched_count} fetched)...",
                             )
-                    if time.monotonic() - start_ts > 300:
+                    if time.monotonic() - start_ts > 900:
                         timed_out = True
                         terminate_process_tree(npm_proc, timeout=3.0)
                         break
-                npm_rc = npm_proc.wait(timeout=15) if not timed_out else -1
+                npm_rc = npm_proc.wait(timeout=30) if not timed_out else -1
             except Exception as exc:  # noqa: BLE001
                 terminate_process_tree(npm_proc, timeout=3.0)
                 npm_rc = -1
                 tail_lines.append(str(exc))
 
             if timed_out or npm_rc != 0:
-                detail = "Timed out after 5 minutes while installing OmniRoute." if timed_out else " | ".join(tail_lines[-3:])[-220:]
+                detail = "Timed out after 15 minutes while installing OmniRoute." if timed_out else " | ".join(tail_lines[-3:])[-220:]
                 msg = f"npm install -g omniroute failed: {detail}"
                 self._set_progress(
                     active=False,
