@@ -996,9 +996,33 @@ class OmniRouteEngine:
         return sorted(models, key=_score, reverse=True)
 
     def select_gateway_models(self, preferred_role: str = "general") -> list[str]:
-        """Return prioritized candidate gateway models, favoring reliable auto/* aliases over unconfigured vendor IDs."""
+        """Return prioritized candidate gateway models, including fast direct connected providers & last-working cache."""
         probe = self.probe_omniroute(timeout=0.9)
-        return self._rank_gateway_models(list(probe.get("models") or []), preferred_role=preferred_role)
+        ranked = self._rank_gateway_models(list(probe.get("models") or []), preferred_role=preferred_role)
+
+        # Inject proven fast direct models for active connected providers (e.g. Google AI Studio API key)
+        # so users are never stuck waiting 45s on a hanging auto/* combo when a 1.3s direct provider is live!
+        direct_priority: list[str] = []
+        cli_tel = self._probe_cli_usage_and_providers(force=False)
+        active_providers = {
+            str(p.get("provider") or "").strip().lower()
+            for p in (cli_tel.get("configured_providers") or [])
+            if isinstance(p, dict) and str(p.get("status") or "").lower() not in {"banned", "error", "disabled"}
+        }
+        if "gemini" in active_providers:
+            direct_priority.extend([
+                "gemini/gemini-3-flash-preview",
+                "gemini/gemini-3.5-flash-lite",
+            ])
+
+        last_ok = getattr(self, "_last_working_gateway_model", "") or ""
+        ordered: list[str] = []
+        seen: set[str] = set()
+        for m in ([last_ok] if last_ok else []) + direct_priority + ranked:
+            if m and m not in seen:
+                seen.add(m)
+                ordered.append(m)
+        return ordered
 
     def select_gateway_model(self, preferred_role: str = "general") -> str | None:
         ranked = self.select_gateway_models(preferred_role=preferred_role)
@@ -1858,7 +1882,7 @@ class OmniRouteEngine:
         on_token: Callable[[str], None] | None = None,
     ) -> dict[str, Any]:
         """Call the live OmniRoute OpenAI-compatible /v1/chat/completions endpoint with automatic multi-model failover."""
-        candidates = self.select_gateway_models(preferred_role=role)[:3]
+        candidates = self.select_gateway_models(preferred_role=role)[:4]
         if not candidates:
             raise RuntimeError("No OmniRoute gateway models available.")
 
@@ -1891,7 +1915,7 @@ class OmniRouteEngine:
         url = f"{self._omniroute_url}/chat/completions"
         last_exc: Exception | None = None
 
-        for model in candidates:
+        for idx_c, model in enumerate(candidates):
             payload: dict[str, Any] = {
                 "model": model,
                 "messages": messages,
@@ -1899,8 +1923,11 @@ class OmniRouteEngine:
                 "temperature": temperature,
                 "stream": False,
             }
+            # Keep failover snappy: if more candidates remain behind a slow auto/* combo, cap read timeout to 18s
+            has_more = idx_c < len(candidates) - 1
+            eff_read_timeout = min(timeout, 18.0) if (has_more and model.startswith("auto/")) else timeout
             try:
-                with httpx.Client(timeout=httpx.Timeout(connect=6.0, read=timeout, write=15.0, pool=6.0)) as client:
+                with httpx.Client(timeout=httpx.Timeout(connect=6.0, read=eff_read_timeout, write=15.0, pool=6.0)) as client:
                     resp = client.post(url, headers=headers, json=payload)
                     if resp.status_code == 429:
                         retry_after = resp.headers.get("Retry-After") or resp.headers.get("retry-after") or ""
@@ -1909,22 +1936,50 @@ class OmniRouteEngine:
                             + (f" (retry-after={retry_after})" if retry_after else "")
                         )
                     resp.raise_for_status()
-                    data = resp.json()
-
-                choices = data.get("choices") or []
-                text = ""
-                if choices and isinstance(choices[0], dict):
-                    msg = choices[0].get("message") or {}
-                    text = str(msg.get("content") or "").strip()
+                    ctype = str(resp.headers.get("content-type") or "").lower()
+                    raw_body = resp.text or ""
+                    text = ""
+                    used_model = model
+                    if "text/event-stream" in ctype or raw_body.lstrip().startswith("data:"):
+                        # OmniRoute v3.8+ can return SSE chunks even when stream=False on some providers
+                        parts: list[str] = []
+                        for line in raw_body.splitlines():
+                            s = line.strip()
+                            if not s.startswith("data:"):
+                                continue
+                            chunk_str = s[5:].strip()
+                            if not chunk_str or chunk_str == "[DONE]":
+                                continue
+                            try:
+                                chunk_obj = json.loads(chunk_str)
+                            except Exception:  # noqa: BLE001
+                                continue
+                            if isinstance(chunk_obj, dict):
+                                if chunk_obj.get("model"):
+                                    used_model = str(chunk_obj["model"])
+                                chs = chunk_obj.get("choices") or []
+                                if chs and isinstance(chs[0], dict):
+                                    delta = chs[0].get("delta") or chs[0].get("message") or {}
+                                    piece = delta.get("content")
+                                    if isinstance(piece, str) and piece:
+                                        parts.append(piece)
+                        text = "".join(parts).strip()
+                    else:
+                        data = resp.json()
+                        used_model = str(data.get("model") or model)
+                        choices = data.get("choices") or []
+                        if choices and isinstance(choices[0], dict):
+                            msg = choices[0].get("message") or {}
+                            text = str(msg.get("content") or "").strip()
                 if not text:
                     raise RuntimeError(f"Empty response returned by OmniRoute model '{model}'")
 
                 if on_token is not None:
                     on_token(text)
 
-                used_model = str(data.get("model") or model)
                 now_iso = datetime.now(UTC).isoformat(timespec="seconds")
                 with self._lock:
+                    self._last_working_gateway_model = model
                     if self._envelope.active_model != used_model:
                         self._envelope.record_handoff(self._envelope.active_model, used_model, f"OmniRoute {role} routing")
                     self._fallback_active = False
