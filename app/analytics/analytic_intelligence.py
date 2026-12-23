@@ -1527,6 +1527,8 @@ class AnalyticIntelligenceService:
         cyan = (56, 232, 255)
         emerald = (52, 211, 153)
         surface = (14, 19, 28)
+        surface_alt = (18, 24, 36)
+        grid_col = (26, 35, 50)
         border = (44, 54, 72)
         text_primary = (242, 246, 252)
         text_muted = (152, 166, 188)
@@ -1536,19 +1538,24 @@ class AnalyticIntelligenceService:
         f_eyebrow = _load_font(19, bold=True)
         f_kpi = _load_font(44, bold=True)
         f_body = _load_font(21, bold=False)
+        f_bold = _load_font(21, bold=True)
         f_small = _load_font(17, bold=False)
 
         pad = 68
-        # Full-bleed Top Gold Hairline + Luxury Obsidian Executive Header Band (matches Data Analysis PDF)
+        # Full-bleed Top Gold Hairline + Luxury Obsidian Executive Header Band
         draw.rectangle([0, 0, W, 8], fill=gold)
-        draw.rectangle([0, 8, W, 224], fill=header_bg)
-        draw.line([(0, 224), (W, 224)], fill=gold, width=2)
+        draw.rectangle([0, 8, W, 228], fill=header_bg)
+        # Subtle radial gold/cyan ambient glow behind the Living Core emblem
+        glow_cx, glow_cy = pad + 66, 114
+        for r_ring, col_ring in ((96, (18, 22, 32)), (82, (24, 28, 38)), (70, (34, 36, 44))):
+            draw.ellipse([glow_cx - r_ring, glow_cy - r_ring, glow_cx + r_ring, glow_cy + r_ring], fill=col_ring)
+        draw.line([(0, 228), (W, 228)], fill=gold, width=2)
 
         tx = pad
-        if _paste_official_logo(img, draw, pad, 46, 132, gold):
+        if _paste_official_logo(img, draw, pad, 48, 132, gold):
             tx = pad + 158
         else:
-            cx, cy = pad + 66, 112
+            cx, cy = pad + 66, 114
             draw.ellipse([cx - 58, cy - 58, cx + 58, cy + 58], outline=gold, width=5)
             draw.ellipse([cx - 40, cy - 40, cx + 40, cy + 40], outline=gold_bright, width=4)
             draw.ellipse([cx - 20, cy - 20, cx + 20, cy + 20], fill=cyan, outline=(160, 246, 255), width=3)
@@ -1558,10 +1565,10 @@ class AnalyticIntelligenceService:
         tz_lbl = now_local.tzname() or "Local"
         ts_local = now_local.strftime("%b %d, %Y · %I:%M %p").replace(" 0", " ") + f" ({tz_lbl})"
         dr = snap["date_range"]
-        draw.text((tx, 42), "OMNIS V2  ·  PERSONAL INTELLIGENCE OPERATING SYSTEM", fill=gold_bright, font=f_eyebrow)
-        draw.text((tx, 76), "Executive Progress & Ecosystem Report", fill=text_primary, font=f_title)
+        draw.text((tx, 40), "OMNIS V2  ·  PERSONAL INTELLIGENCE OPERATING SYSTEM", fill=gold_bright, font=f_eyebrow)
+        draw.text((tx, 74), "OMNIS Analytic Intelligence Report", fill=gold, font=f_title)
         draw.text(
-            (tx, 142),
+            (tx, 140),
             f"Owner: {owner_name}  ·  Range: {dr['start']} to {dr['end']}  ·  Generated: {ts_local}",
             fill=cyan,
             font=f_small,
@@ -1572,6 +1579,12 @@ class AnalyticIntelligenceService:
             fill=text_muted,
             font=f_small,
         )
+        # Right-aligned Verified Badge Pill
+        badge_txt = "VERIFIED LOCAL TELEMETRY"
+        bb = draw.textbbox((0, 0), badge_txt, font=f_small)
+        bw_pill = (bb[2] - bb[0]) + 32
+        draw.rounded_rectangle([W - pad - bw_pill, 44, W - pad, 82], radius=18, fill=surface_alt, outline=gold, width=2)
+        draw.text((W - pad - bw_pill + 16, 52), badge_txt, fill=gold_bright, font=f_small)
 
         # KPI Grid (2 rows x 3 cards)
         k = snap["kpis"]
@@ -1589,27 +1602,39 @@ class AnalyticIntelligenceService:
             col_i = idx % 3
             row_i = idx // 3
             x0 = pad + col_i * (card_w + 24)
-            y0 = 256 + row_i * (card_h + 20)
+            y0 = 258 + row_i * (card_h + 20)
             draw.rounded_rectangle([x0, y0, x0 + card_w, y0 + card_h], radius=16, fill=surface, outline=border, width=2)
-            draw.rectangle([x0, y0, x0 + 8, y0 + card_h], fill=accent)
+            draw.rectangle([x0, y0 + 14, x0 + 8, y0 + card_h - 14], fill=accent)
             draw.text((x0 + 28, y0 + 22), label, fill=text_muted, font=f_eyebrow)
             draw.text((x0 + 28, y0 + 64), val, fill=accent, font=f_kpi)
 
-        # Executive Intelligence Narrative Strip
-        exec_y = 602
-        draw.rounded_rectangle([pad, exec_y, W - pad, exec_y + 104], radius=16, fill=surface, outline=gold, width=2)
-        draw.text((pad + 28, exec_y + 18), "EXECUTIVE INTELLIGENCE SUMMARY", fill=gold_bright, font=f_eyebrow)
+        # Executive Intelligence Narrative Strip (multi-line wrapped — zero mid-word truncation!)
+        exec_y = 604
         exec_line = (
             f"OMNIS tracked {k['projects_count']} workspace(s), {int(k['memories_count']):,} Second Brain node(s), "
             f"{k['workflows_completed']}/{k['workflows_total']} completed workflow(s), and {int(k['google_items_synced']):,} "
             f"Google Workspace record(s) — saving {int(k['ponytail_tokens_saved']):,} tokens via Ponytail compression."
         )
-        draw.text((pad + 28, exec_y + 52), exec_line[:118], fill=text_primary, font=f_sub)
+        exec_lines = _wrap_text(draw, exec_line, f_sub, W - pad * 2 - 56, max_lines=3)
+        exec_h = 62 + len(exec_lines) * 30 + 18
+        draw.rounded_rectangle([pad, exec_y, W - pad, exec_y + exec_h], radius=16, fill=surface_alt, outline=gold, width=2)
+        draw.rectangle([pad, exec_y + 14, pad + 8, exec_y + exec_h - 14], fill=gold)
+        draw.text((pad + 28, exec_y + 18), "EXECUTIVE INTELLIGENCE SUMMARY", fill=gold_bright, font=f_eyebrow)
+        ey = exec_y + 52
+        for ln in exec_lines:
+            draw.text((pad + 28, ey), ln, fill=text_primary, font=f_sub)
+            ey += 30
 
-        # Chart 1: Ecosystem Distribution Bar Chart
-        chart_y = 730
-        draw.rounded_rectangle([pad, chart_y, W - pad, chart_y + 410], radius=20, fill=surface, outline=border, width=2)
-        draw.text((pad + 34, chart_y + 26), "ECOSYSTEM INTELLIGENCE DISTRIBUTION", fill=gold_bright, font=f_eyebrow)
+        # Chart 1: Ecosystem Distribution Bar Chart (Obsidian-Gold-Cyan Gradient Bars + Gridlines)
+        chart_y = exec_y + exec_h + 24
+        chart_h = 396
+        draw.rounded_rectangle([pad, chart_y, W - pad, chart_y + chart_h], radius=20, fill=surface, outline=border, width=2)
+        draw.text((pad + 34, chart_y + 24), "ECOSYSTEM INTELLIGENCE DISTRIBUTION", fill=gold_bright, font=f_eyebrow)
+        base_y = chart_y + 318
+        top_y = chart_y + 92
+        for g_idx in range(4):
+            gy = top_y + int((g_idx / 3) * (base_y - top_y))
+            draw.line([(pad + 34, gy), (W - pad - 34, gy)], fill=grid_col, width=1)
         bars = snap["domain_breakdown"]
         max_bar = max([b["value"] for b in bars] + [1])
         bx0 = 120
@@ -1618,22 +1643,43 @@ class AnalyticIntelligenceService:
         for idx, b in enumerate(bars):
             bw = min(130, step - 46)
             bx = bx0 + idx * step + (step - bw) // 2
-            bh = int((b["value"] / max_bar) * 220)
-            by = chart_y + 322 - bh
-            col = gold_bright if b["accent"] == "gold" else cyan if b["accent"] == "cyan" else emerald
-            draw.rounded_rectangle([bx, max(chart_y + 86, by), bx + bw, chart_y + 322], radius=10, fill=col)
-            draw.text((bx, chart_y + 338), f"{b['label']}", fill=text_primary, font=f_small)
-            draw.text((bx, max(chart_y + 60, by - 28)), f"{int(b['value']):,}", fill=col, font=f_eyebrow)
+            val_num = int(b["value"])
+            bh = max(6, int((val_num / max_bar) * (base_y - top_y))) if val_num > 0 else 4
+            by = base_y - bh
+            top_col = gold_bright if b["accent"] == "gold" else cyan if b["accent"] == "cyan" else emerald
+            bot_col = (140, 108, 44) if b["accent"] == "gold" else (24, 118, 152) if b["accent"] == "cyan" else (22, 118, 86)
+            # Vertical gradient bar
+            steps_v = min(36, max(1, bh))
+            for sv in range(steps_v):
+                t = sv / max(1, steps_v - 1)
+                rc = int(top_col[0] + (bot_col[0] - top_col[0]) * t)
+                gc = int(top_col[1] + (bot_col[1] - top_col[1]) * t)
+                bc = int(top_col[2] + (bot_col[2] - top_col[2]) * t)
+                sy0 = by + int((sv / steps_v) * bh)
+                sy1 = by + int(((sv + 1) / steps_v) * bh)
+                draw.rectangle([bx, sy0, bx + bw, max(sy0 + 1, sy1)], fill=(rc, gc, bc))
+            draw.rectangle([bx, by, bx + bw, by + 3], fill=top_col)
+            lbl_b = draw.textbbox((0, 0), str(b["label"]), font=f_small)
+            lbl_x = bx + (bw - (lbl_b[2] - lbl_b[0])) // 2
+            draw.text((lbl_x, base_y + 18), f"{b['label']}", fill=text_primary, font=f_small)
+            val_s = f"{val_num:,}"
+            vb = draw.textbbox((0, 0), val_s, font=f_eyebrow)
+            val_x = bx + (bw - (vb[2] - vb[0])) // 2
+            draw.text((val_x, max(chart_y + 56, by - 28)), val_s, fill=top_col, font=f_eyebrow)
 
-        # Chart 2: 7-Day Activity Trend Line Graph
-        trend_y = 1166
-        draw.rounded_rectangle([pad, trend_y, W - pad, trend_y + 390], radius=20, fill=surface, outline=border, width=2)
-        draw.text((pad + 34, trend_y + 26), "RECENT 7-DAY INTELLIGENCE ACTIVITY TREND", fill=cyan, font=f_eyebrow)
+        # Chart 2: 7-Day Activity Trend Line Graph (with Gridlines + Cyan Area Highlight + Gold Nodes)
+        trend_y = chart_y + chart_h + 24
+        trend_h = 376
+        draw.rounded_rectangle([pad, trend_y, W - pad, trend_y + trend_h], radius=20, fill=surface, outline=border, width=2)
+        draw.text((pad + 34, trend_y + 24), "RECENT 7-DAY INTELLIGENCE ACTIVITY TREND", fill=cyan, font=f_eyebrow)
         tl = snap["timeline"]
         max_ev = max([t["events"] for t in tl] + [1])
         pts: list[tuple[int, int]] = []
         tx0, tx1 = 140, W - 140
-        ty_bottom, ty_top = trend_y + 305, trend_y + 92
+        ty_bottom, ty_top = trend_y + 294, trend_y + 88
+        for g_idx in range(4):
+            gy = ty_top + int((g_idx / 3) * (ty_bottom - ty_top))
+            draw.line([(pad + 34, gy), (W - pad - 34, gy)], fill=grid_col, width=1)
         for idx, t in enumerate(tl):
             px = tx0 + int((idx / max(1, len(tl) - 1)) * (tx1 - tx0))
             py = ty_bottom - int((t["events"] / max_ev) * (ty_bottom - ty_top))
@@ -1641,27 +1687,33 @@ class AnalyticIntelligenceService:
             draw.text((px - 24, ty_bottom + 18), t["label"], fill=text_muted, font=f_small)
             draw.text((px - 8, py - 30), str(t["events"]), fill=gold_bright, font=f_small)
         if len(pts) >= 2:
+            area_poly = [(pts[0][0], ty_bottom), *pts, (pts[-1][0], ty_bottom)]
+            draw.polygon(area_poly, fill=(16, 36, 48))
             draw.line(pts, fill=cyan, width=5)
         for px, py in pts:
-            draw.ellipse([px - 8, py - 8, px + 8, py + 8], fill=gold_bright, outline=bg, width=2)
+            draw.ellipse([px - 10, py - 10, px + 10, py + 10], fill=(28, 60, 74))
+            draw.ellipse([px - 7, py - 7, px + 7, py + 7], fill=gold_bright, outline=bg, width=2)
 
         # Registered Workspaces Summary
-        ws_y = 1582
-        draw.rounded_rectangle([pad, ws_y, W - pad, H - 122], radius=20, fill=surface, outline=border, width=2)
-        draw.text((pad + 34, ws_y + 26), "INDEXED WORKSPACES & PROJECT PROGRESS", fill=gold_bright, font=f_eyebrow)
+        ws_y = trend_y + trend_h + 24
+        draw.rounded_rectangle([pad, ws_y, W - pad, H - 120], radius=20, fill=surface, outline=border, width=2)
+        draw.text((pad + 34, ws_y + 24), "INDEXED WORKSPACES & PROJECT PROGRESS", fill=gold_bright, font=f_eyebrow)
         projs = snap["projects_summary"]
         if projs:
-            for idx, p in enumerate(projs[:10]):
-                ry = ws_y + 78 + idx * 50
+            max_rows = max(1, min(10, (H - 120 - (ws_y + 76)) // 48))
+            for idx, p in enumerate(projs[:max_rows]):
+                ry = ws_y + 74 + idx * 48
+                if idx % 2 == 0:
+                    draw.rounded_rectangle([pad + 24, ry - 6, W - pad - 24, ry + 36], radius=8, fill=surface_alt)
                 stack = ", ".join((p["languages"] + p["frameworks"])[:5]) or "Indexed Workspace"
-                draw.ellipse([pad + 36, ry + 8, pad + 48, ry + 20], fill=cyan)
-                draw.text((pad + 64, ry), f"{p['name']}", fill=text_primary, font=f_body)
+                draw.ellipse([pad + 38, ry + 8, pad + 50, ry + 20], fill=cyan)
+                draw.text((pad + 64, ry), f"{p['name']}", fill=text_primary, font=f_bold)
                 draw.text((620, ry), f"Stack: {stack}", fill=text_muted, font=f_small)
         else:
-            draw.text((pad + 36, ws_y + 86), "No projects registered in this window yet.", fill=text_muted, font=f_body)
+            draw.text((pad + 36, ws_y + 84), "No projects registered in this window yet.", fill=text_muted, font=f_body)
 
         # Luxury Branded Footer (matches Data Analysis PDF)
-        draw.line([(pad, H - 92), (W - pad, H - 92)], fill=border, width=2)
+        draw.line([(pad, H - 92), (W - pad, H - 92)], fill=gold, width=1)
         draw.text(
             (pad, H - 68),
             "OMNIS V2  ·  Local-First Personal Intelligence OS  ·  100% Verified Local Analytics",
