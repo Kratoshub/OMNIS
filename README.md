@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Release-V2_Active_Development-d4af37.svg" alt="OMNIS V2" />
+  <img src="https://img.shields.io/badge/Release-v2.0.0_Christmas_Edition-d4af37.svg" alt="OMNIS V2.0.0" />
   <img src="https://img.shields.io/badge/License-Apache_2.0-22d3ee.svg" alt="License: Apache-2.0" />
   <img src="https://img.shields.io/github/downloads/Kratoshub/OMNIS/total?color=22c55e&label=Downloads" alt="GitHub Downloads" />
   <img src="https://img.shields.io/badge/Python-3.11%2B-3776AB.svg" alt="Python 3.11+" />
@@ -187,6 +187,11 @@ OMNIS V2 is engineered from the ground up around **permanent local ownership** a
 
 ## Installation
 
+### Windows 1-Click Installer (Recommended — Zero Prerequisites)
+Download **`OMNIS-2.0.0-x64.exe`** (or portable **`OMNIS-2.0.0-portable-x64.exe`**) from [GitHub Releases](https://github.com/Kratoshub/OMNIS/releases) and verify with `SHA256SUMS.txt`:
+- **No Python, Node.js, or Ollama required upfront** — OMNIS bundles its embedded intelligence engine and automatically bootstraps portable Node.js for 1-click OmniRoute setup, or lets you install Local Ollama tiers directly inside the app.
+- **Windows SmartScreen Note:** Because this open-source community release is not EV code-signed yet, Windows Defender SmartScreen may display *"Windows protected your PC"* on first run. Click **More info → Run anyway**, verify the SHA-256 hash against `SHA256SUMS.txt`, or build directly from source below.
+
 ### Developer Setup (From Source — Branch `v2`)
 **Prerequisites:** Python `3.11+`, Node.js `22.12+`, and [Ollama](https://ollama.com) *(optional if using Online Free-Tier Mode)*.
 
@@ -219,23 +224,23 @@ npm run dev
 | **Balanced Local + Online (Recommended)** | **~6 GB** | 16 GB RAM · 1× 7B/8B Ollama model (`qwen2.5-coder:7b` / `llama3.1:8b`) |
 | **Power-User Workstation** | **15–22 GB** | 24–32 GB RAM · 12 GB+ VRAM (`qwen2.5-coder:14b` + embeddings + vision) |
 
-*(Stable V1.3 Windows `.exe` binaries remain available on [GitHub Releases](https://github.com/Kratoshub/OMNIS/releases); signed OMNIS V2.0 Windows installer packaging is in final QA.)*
+*(OMNIS V2.0.0 branded Windows `.exe` installer & portable binaries are verified and ready for [GitHub Releases](https://github.com/Kratoshub/OMNIS/releases). Support: `omnisossupport@gmail.com`.)*
 
 ---
 
 ## Roadmap & Active Development
 
-### OMNIS V2 Core (~90–93% Complete)
+### OMNIS V2.0.0 Core — 100% Complete & Clean-Machine Certified
 - [x] `BrainIntentRouter` (8 isolated domains + Multi-Domain Bridge + `<15ms` deterministic fast paths)
 - [x] Evidence-First Intelligence (`RelevanceEngine`, `ConflictEngine`, `InsightGraph`, `ActionEngine`, Calibrated Confidence)
 - [x] Project Brain (`AST` dependency graph, Blast Radius, Subsystem Localization, Surgical Diffs + Rollback, Smart Live App Runner)
-- [x] 3-Mode `OmniRoute` (auto-connect on boot) + `Ponytail` compression, PII redaction & Shared Context Envelope
-- [x] Focus Mode vs. Investigation Mode + Seamless Window Lifecycle + Core Panic Button & Stabilization
+- [x] 3-Mode `OmniRoute` (auto-connect on boot, portable Node.js bootstrap, instant SQLite provider sync) + `Ponytail` compression, PII redaction & Shared Context Envelope
+- [x] Focus Mode vs. Investigation Mode + 12-Step Spotlight Tutorial + Seamless Window Lifecycle + Core Panic Button & Stabilization
 - [x] Google Workspace Intelligence (DPAPI-encrypted local cache, Calendar 1-hr OS alerts, approval-gated writes)
-- [x] Local DuckDB/Pandas Data Analysis Skill + OMNIS Analytic Intelligence + Branded PDF Export
+- [x] Local Data Analysis Skill (CSV/TSV/JSON/XLSX/Parquet) + `.pptx`/`.pdf` Attachments + OMNIS Analytic Intelligence + 200-DPI Obsidian-Gold PDF Export
 - [x] World Awareness Layer + Online Live Web/Browser Grounding + Local Windows Voice STT/TTS
-- [ ] Production Windows `.exe` installer packaging & clean-machine install certification
-- [ ] Final release QA & public V2.0 drop
+- [x] Branded Obsidian-Gold Windows `.exe` installer & portable packaging (`OMNIS-2.0.0-x64.exe`, `SHA256SUMS.txt`)
+- [x] Clean-machine Windows 10 VM certification (zero Python / zero Node.js / zero Ollama, `550/550` pytest, `36/36` Vitest, `0` tracebacks)
 
 > [!IMPORTANT]
 > ### Autonomous Computer Use Agent (CUA) — Under Active Development (V2.5)

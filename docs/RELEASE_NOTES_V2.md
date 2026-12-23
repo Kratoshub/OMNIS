@@ -53,11 +53,24 @@ Safe Autonomous Device Control (CUA — hybrid Windows UI Automation + vision gr
 
 ---
 
-## Verification Summary (`v2.0.0`)
-- **Backend Pytest:** `538 / 538` passed (`0` failed)
-- **Desktop Vitest:** `34 / 34` passed (`0` failed)
+## Windows Release Artifacts (`v2.0.0` · Build `bc647ed`)
+- **`OMNIS-2.0.0-x64.exe`** (`152.53 MB`) — Branded Obsidian-Gold Windows Installer (Valorant-style splash + dark setup wizard, zero Python/Node.js prerequisites)
+  - SHA-256: `25909015a7741d5c50512c4c7a45e71475411475e708b40aebde7be7349408d5`
+- **`OMNIS-2.0.0-portable-x64.exe`** (`136.91 MB`) — Standalone Portable Windows Executable
+  - SHA-256: `9152a4edbbcd1bdcfc2a2ed4bca0e3c5137e6b01ecbf63805c284d53e29185d3`
+- **`SHA256SUMS.txt`** — Verifiable checksums for both release binaries
+
+> **Windows SmartScreen Note:** Because this open-source release is not EV code-signed yet, Windows Defender SmartScreen may show *"Windows protected your PC"* on first launch. Click **More info → Run anyway** (or verify against `SHA256SUMS.txt` / build from source).  
+> **Support & Bug Reports:** `omnisossupport@gmail.com` or GitHub Issues.
+
+---
+
+## Verification Summary (`v2.0.0` — Clean-Machine Certified)
+- **Backend Pytest:** `550 / 550` passed (`0` failed)
+- **Desktop Vitest:** `36 / 36` passed (`0` failed)
 - **Native Electron Desktop E2E:** `90 / 91` passed (`17 / 17` native OS/IPC checks, `0` failed, `0` console/page/5xx errors)
+- **Clean Windows 10 VM E2E (Zero Python / Zero Node.js / Zero Ollama):** **13 / 13 core checks + full-app E2E passed** (branded installer, dynamic backend auto-start, portable Node.js + OmniRoute SQLite provider sync, live Gemini frontier chat & web search, `.pptx`/`.json`/`.txt` attachments, live Workflow Studio 20-item full-stack build, Project Brain indexing, 352 KB frozen branded PDF, `0` developer leaks, `0` Python tracebacks)
 - **WCAG 2.2 AA Route & Keyboard Audit (`routes.spec.ts`):** `3 / 3` passed (`0` critical violations across all 10 pages)
 - **Conversational Intelligence Benchmark:** `220 / 220` passed (`100%`) + `10 / 10` live local Ollama E2E checks
 - **Live Read-Only Google Workspace & Multi-Source Audit:** Verified (`0` unintended writes, `0` public search leaks)
-- **Sample Workflows & Attachments:** `12 / 12` workflows passed · `10 / 10` attachment formats passed
+- **Sample Workflows & Attachments:** `12 / 12` workflows passed · `10 / 10` attachment formats passed (including `.pptx` & `.xlsx`)

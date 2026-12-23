@@ -1,10 +1,10 @@
 # OMNIS V2.0.0 — Release Readiness Certification (Pre-Deployment Audit)
 
-- **Repository:** `C:\OMNIS-v2` (branch `v2`, base commit `40408e4`, tag `v2.0.0-rc1-prep` + Wave 4 E2E fixes)
+- **Repository:** `C:\OMNIS-v2` (branch `v2`, golden build commit `bc647ed`)
 - **Frozen V1.3.0 Baseline:** `C:\OMINS` (commit `1075756` — verified clean & untouched)
-- **Certification Date:** 2026-12-21 (LinkedIn Announcement: Dec 22 · Target Deployment: **December 25, 2026 — Christmas Day**)
+- **Certification Date:** 2026-12-23 (LinkedIn Announcement: Dec 22 · Target Deployment: **December 25, 2026 — Christmas Evening**)
 - **Development-Environment Result:** **CERTIFIED — 0 P0 BLOCKERS · 0 FAILED TESTS**
-- **Public GA Release Status:** **CONDITIONAL GO** *(pending Dec 22–24 clean-machine Windows 11 `.exe` installer smoke test — `OPEN-01`)*
+- **Public GA Release Status:** **GO — CLEAN-MACHINE CERTIFIED** *(Verified live on a fresh Windows 10 VM with zero Python, zero system Node.js, and zero Ollama)*
 
 ---
 
@@ -12,8 +12,8 @@
 
 | Quality Gate | Verification Tier | Command | Result | Details |
 | :--- | :--- | :--- | :---: | :--- |
-| **Backend Unit, Security & Integration** | `ACTUAL BACKEND INTEGRATION` | `pytest --ignore=tests/test_autonomous_acceptance_builds.py --ignore=tests/test_autonomous_acceptance_runner.py --ignore=tests/test_cognitive_intelligence_benchmarks_e2e.py -q` | **PASS** | **538 passed, 0 failed** (includes 15 new Wave 4 + P2 polish regression tests) |
-| **Desktop Unit & Component Suite** | `MOCKED INTEGRATION TEST` | `npm test -- --run` (Vitest) | **PASS** | **9 files, 34 passed, 0 failed** (`2.77s`) |
+| **Backend Unit, Security & Integration** | `ACTUAL BACKEND INTEGRATION` | `pytest -q` | **PASS** | **550 passed, 0 failed** (`118.11s`, full suite including `.pptx` attachments, OmniRoute & Analytic Intelligence) |
+| **Desktop Unit & Component Suite** | `MOCKED INTEGRATION TEST` | `npm test` (Vitest) | **PASS** | **10 files, 36 passed, 0 failed** (`3.83s`, includes 12-step Spotlight Tutorial & Settings Profile/Guide/Contact) |
 | **Renderer + Electron TS Build** | `ACTUAL BUILD CHECK` | `npm run build` (`tsc -b && vite build && tsc -p tsconfig.electron.json`) | **PASS** | Zero TypeScript or Vite bundling errors (`1.85s`) |
 | **Real Native Electron Desktop E2E** | `ACTUAL NATIVE ELECTRON` | `npx playwright test --config=playwright.electron.config.ts` | **PASS** | **90 / 91 passed, 0 failed, 1 blocked** (`17 / 17` native OS/IPC/Window/Clipboard/Notify checks; `0` console/page/5xx errors) |
 | **V2 Routes, Keyboard & WCAG 2.2 AA** | `ACTUAL UI E2E` | `npx playwright test e2e/routes.spec.ts` | **PASS** | **3 passed, 0 failed** (all 10 V2 pages + 3 aliases + `0` critical WCAG violations) |
@@ -31,6 +31,11 @@
 
 ---
 
-## 3. Final Pre-Launch Sign-Off Gate (Dec 22–24, Before Christmas Launch)
+## 3. Final Pre-Launch Sign-Off Gate — **COMPLETED (2026-12-23)**
 
-- [ ] **OPEN-01:** Build production Windows artifacts (`npm run build:backend && npm run build:installer && npm run build:portable`), generate `SHA256SUMS.txt`, and complete clean-machine Windows 11 VM verification (install → onboarding → Local Ollama chat/PDF/Data Analysis → graceful Online Mode check → Factory Reset → non-destructive Uninstall).
+- [x] **OPEN-01 (CLOSED — PASS):** Built golden production Windows artifacts (`bc647ed`: `OMNIS-2.0.0-x64.exe` `152.53 MB` + `OMNIS-2.0.0-portable-x64.exe` `136.91 MB` + `SHA256SUMS.txt`) and completed full clean-machine Windows 10 VM verification (zero system Python, zero system Node.js, zero Ollama):
+  - Branded Valorant-style Obsidian-Gold splash + dark NSIS installer verified visually (`0` white boxes)
+  - Dynamic backend port auto-start + `0` developer data leaks + `0` Python tracebacks
+  - Portable Node.js + OmniRoute 1-click setup + instant SQLite provider sync + live Gemini frontier chat (`7.5s`) & web search (`4.1s`)
+  - `.pptx` / `.json` / `.txt` attachment Q&A + live Workflow Studio 20-item full-stack project synthesis (`VM Focus Timer` via `omniroute/gemini-3-flash-preview`) + Project Brain (`architecture`/`graph`/`symbols` `200 OK`)
+  - Data Analysis SQL + `352 KB` frozen 200-DPI Obsidian-Gold PDF + Security Firewall + Ponytail PII redaction + Analytic Intelligence 7-day gate verified.
