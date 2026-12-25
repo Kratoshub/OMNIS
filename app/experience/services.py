@@ -110,7 +110,7 @@ class ConversationManager:
             from app.cognition.proactive import PersonalProfileService
 
             PersonalProfileService(self._memory).extract_from_message(user_id, content)
-        except Exception:  # noqa: BLE001, S110
+        except Exception:  # noqa: BLE001
             pass
 
     def suggest_user_facts(
@@ -240,9 +240,12 @@ class AgentExperienceService:
         route = data.get("brain_route") if isinstance(data.get("brain_route"), dict) else {}
         primary = str(route.get("primary_domain") or "").lower()
         secondary = [str(d).lower() for d in (route.get("secondary_domains") or [])]
-        if primary in {"omnis_identity", "session_briefing", "general_intelligence", "second_brain_memory", "google_workspace"}:
-            if "project_brain" not in secondary and "workflow_studio" not in secondary:
-                return None
+        if (
+            primary in {"omnis_identity", "session_briefing", "general_intelligence", "second_brain_memory", "google_workspace"}
+            and "project_brain" not in secondary
+            and "workflow_studio" not in secondary
+        ):
+            return None
         if str(data.get("model") or "") in {"OMNIS System Clock", "OMNIS Identity Partition", "OMNIS Briefing Engine"}:
             return None
         return project_id

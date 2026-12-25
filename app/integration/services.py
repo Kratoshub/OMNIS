@@ -1898,7 +1898,7 @@ class RequestPipeline:
                         request.user_id, request.message, request.project_id,
                         sources=sources,
                     )
-                except Exception:  # noqa: BLE001, S110
+                except Exception:  # noqa: BLE001
                     pass
             context = AgentContext(
                 memories=context.memories + retrieval.evidence,
@@ -2085,7 +2085,7 @@ class RequestPipeline:
                                 arch_summary += f" Architecture stack: {stack_info}."
                             if reqs:
                                 arch_summary += f" Key features: {reqs}."
-                        except Exception:  # noqa: BLE001, S110
+                        except Exception:  # noqa: BLE001
                             pass
                     # Inspect real files on disk so OMNIS always reports exact live stack & files
                     disk_files: list[str] = []

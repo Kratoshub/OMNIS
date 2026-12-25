@@ -580,9 +580,7 @@ def should_allow_web_rescue(user_message: str, draft_reply: str = "") -> bool:
         pass
     if _PERSONAL_PRIVATE_RE.search(text) and not _TASK_RESOURCE_TRIGGER_RE.search(text):
         return False
-    if draft_reply and _SAFETY_REFUSAL_RE.search(draft_reply):
-        return False
-    return True
+    return not (draft_reply and _SAFETY_REFUSAL_RE.search(draft_reply))
 
 
 def verify_web_grounded_versions(

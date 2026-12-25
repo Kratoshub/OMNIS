@@ -386,7 +386,7 @@ class AutonomousExecutionEngine:
         if self._events is not None and hasattr(self._events, "publish"):
             try:
                 self._events.publish(event_type, payload)
-            except Exception:  # noqa: BLE001, S110
+            except Exception:  # noqa: BLE001
                 pass
 
     def _estimate_task_duration_seconds(
@@ -536,7 +536,7 @@ class AutonomousExecutionEngine:
                     live_screenshot_url = f"/system/projects/{proj.id}/preview/dist/live-preview.png"
                 elif (proot / "dist" / "visual-preview.svg").exists():
                     live_screenshot_url = f"/system/projects/{proj.id}/preview/dist/visual-preview.svg"
-            except Exception:  # noqa: BLE001, S110
+            except Exception:  # noqa: BLE001
                 pass
 
         end_dt = datetime.now(UTC)
@@ -1574,7 +1574,7 @@ class AutonomousExecutionEngine:
                             0.94 if recheck["all_passed"] else 0.45,
                             execution_id=wf["id"],
                         )
-                    except Exception:  # noqa: BLE001, S110
+                    except Exception:  # noqa: BLE001
                         pass
                 if recheck["all_passed"]:
                     wf["errors_fixed"] += len(val_run["failures"])
@@ -1695,14 +1695,14 @@ class AutonomousExecutionEngine:
             self._database.insert_mission_event(
                 mission_id, user_id, "goal.completed", {"id": goal_id, "workflow_id": wf["id"]},
             )
-        except Exception:  # noqa: BLE001, S110
+        except Exception:  # noqa: BLE001
             pass
 
         # 2. Re-index synthesized project files + symbols + Git repo so /projects and /architecture are 100% populated
         try:
             self._projects._index(project)
             self._projects.generate_summary(project.id, user_id)
-        except Exception:  # noqa: BLE001, S110
+        except Exception:  # noqa: BLE001
             pass
 
         # 3. Record model routing decisions & latency into model_performance for /intelligence
@@ -1729,7 +1729,7 @@ class AutonomousExecutionEngine:
                             json.dumps({"workflow_id": wf["id"], "stage": md.get("stage")}),
                         ),
                     )
-        except Exception:  # noqa: BLE001, S110
+        except Exception:  # noqa: BLE001
             pass
 
         # 4. Record grounded reasoning & refresh Knowledge Graph + Consciousness for /consciousness & /growth
@@ -1743,19 +1743,19 @@ class AutonomousExecutionEngine:
                 max(1, evidence_cnt),
                 0.98,
             )
-        except Exception:  # noqa: BLE001, S110
+        except Exception:  # noqa: BLE001
             pass
 
         if self._knowledge_graph is not None:
             try:
                 self._knowledge_graph.rebuild(user_id)
-            except Exception:  # noqa: BLE001, S110
+            except Exception:  # noqa: BLE001
                 pass
 
         if self._consciousness is not None:
             try:
                 self._consciousness.refresh(user_id)
-            except Exception:  # noqa: BLE001, S110
+            except Exception:  # noqa: BLE001
                 pass
 
     def _advance_stage(
@@ -1831,13 +1831,13 @@ class AutonomousExecutionEngine:
         if idx < len(task_ids):
             try:
                 self._tasks.update_status(task_ids[idx], user_id, "completed")
-            except Exception:  # noqa: BLE001, S110
+            except Exception:  # noqa: BLE001
                 pass
         if idx < len(milestones):
             mid, msid = milestones[idx]
             try:
                 self._missions.update_milestone(mid, msid, user_id, status="completed")
-            except Exception:  # noqa: BLE001, S110
+            except Exception:  # noqa: BLE001
                 pass
         done = sum(1 for s in wf["subtasks"] if s["status"] == "completed")
         wf["tasks_complete"] = done
@@ -2044,7 +2044,7 @@ class AutonomousExecutionEngine:
             try:
                 self._projects._index(proj)
                 self._projects.generate_summary(proj.id, user_id)
-            except Exception:  # noqa: BLE001, S110
+            except Exception:  # noqa: BLE001
                 pass
         for s in wf["subtasks"]:
             s["status"] = "completed"

@@ -75,11 +75,12 @@ def _classify_file_subsystems(rel: str, ext: str, symbols: list[str]) -> list[st
         if sub_name == "Database & Persistence" and ("theme" in path_tokens or low_rel.startswith("omnis_ui/")):
             continue
         # Require path-token match for strict accuracy; allow symbol match only for API/Auth/DB in backend files
-        if any(kw in path_tokens or f"/{kw}/" in f"/{low_rel}/" for kw in keywords):
+        if any(kw in path_tokens or f"/{kw}/" in f"/{low_rel}/" for kw in keywords) or (
+            sub_name in {"Authentication & Security", "Database & Persistence"}
+            and ext == ".py"
+            and any(kw in sym_tokens for kw in keywords)
+        ):
             matched.append(sub_name)
-        elif sub_name in {"Authentication & Security", "Database & Persistence"} and ext == ".py":
-            if any(kw in sym_tokens for kw in keywords):
-                matched.append(sub_name)
     return matched
 
 _TS_IMPORT_RE = re.compile(r"""(?:import|export)\s+(?:[^'"]*?\s+from\s+)?['"]([^'"]+)['"]|require\(\s*['"]([^'"]+)['"]\s*\)""")
@@ -140,9 +141,8 @@ def _extract_python_info(src: str) -> tuple[list[str], list[str]]:
                     imports.append(alias.name)
             elif isinstance(node, ast.ImportFrom) and node.module:
                 imports.append(node.module)
-            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                if not node.name.startswith("_"):
-                    symbols.append(node.name)
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and not node.name.startswith("_"):
+                symbols.append(node.name)
     except SyntaxError:
         pass
     return (imports[:30], symbols[:25])

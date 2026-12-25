@@ -25,17 +25,17 @@ import os
 import re
 import secrets
 import threading
+import time
 import urllib.parse
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage
-import time
+from pathlib import Path
 from typing import Any
 
 import httpx
 
-from pathlib import Path
 from app.integrations.google_intelligence import (
     analyze_calendar_intelligence,
     analyze_document_intelligence,
@@ -399,7 +399,7 @@ class GoogleWorkspaceIntelligenceService:
             self._thread.join(timeout=2.5)
         try:
             self._http_client.close()
-        except Exception:  # noqa: BLE001, S110
+        except Exception:  # noqa: BLE001
             pass
 
     def _scheduler_loop(self) -> None:
@@ -426,7 +426,7 @@ class GoogleWorkspaceIntelligenceService:
             if not ev_id or not raw_sched or ev_id in self._notified_meeting_ids:
                 continue
             try:
-                ev_dt = datetime.fromisoformat(raw_sched.replace("Z", "+00:00"))
+                ev_dt = datetime.fromisoformat(raw_sched)
                 if ev_dt.tzinfo is None:
                     ev_dt = ev_dt.replace(tzinfo=UTC)
             except ValueError:
@@ -686,7 +686,7 @@ class GoogleWorkspaceIntelligenceService:
             )
             if resp.status_code == 200:
                 return dict(resp.json())
-        except Exception:  # noqa: BLE001, S110
+        except Exception:  # noqa: BLE001
             pass
         return {}
 
@@ -775,7 +775,7 @@ class GoogleWorkspaceIntelligenceService:
                     resp = httpx.post(f"{self._oauth_base()}/revoke", params={"token": tok}, timeout=4.0)
                     if resp.status_code < 400:
                         revoked_remote = True
-                except Exception:  # noqa: BLE001, S110
+                except Exception:  # noqa: BLE001
                     pass
         if remove_account and acct_email:
             self._database.delete_google_account(user_id, acct_email)
@@ -1027,13 +1027,13 @@ class GoogleWorkspaceIntelligenceService:
         try:
             for p in self._database.list_projects(user_id):
                 projects_list.append({"id": str(getattr(p, "id", "")), "name": str(getattr(p, "name", ""))})
-        except Exception:  # noqa: BLE001, S110
+        except Exception:  # noqa: BLE001
             pass
         memories_list: list[dict[str, Any]] = []
         try:
             for m in self._memory._repository.list_for_search(user_id, scope="user")[:80]:
                 memories_list.append({"id": str(getattr(m, "id", "")), "content": str(getattr(m, "content", ""))})
-        except Exception:  # noqa: BLE001, S110
+        except Exception:  # noqa: BLE001
             pass
         omnis_tasks_list: list[dict[str, Any]] = []
         try:
@@ -1057,7 +1057,7 @@ class GoogleWorkspaceIntelligenceService:
                         "status": str(getattr(t, "status", "open")),
                         "priority": str(getattr(t, "priority", "normal")),
                     })
-        except Exception:  # noqa: BLE001, S110
+        except Exception:  # noqa: BLE001
             pass
 
         doc_intel = analyze_document_intelligence(
@@ -1498,7 +1498,7 @@ class GoogleWorkspaceIntelligenceService:
                                 sheet_tabs.append(
                                     f"{props.get('title', 'Sheet')} ({gp.get('rowCount', 0)}×{gp.get('columnCount', 0)})"
                                 )
-                    except Exception:  # noqa: BLE001, S110
+                    except Exception:  # noqa: BLE001
                         pass
                 self._database.upsert_google_item(
                     user_id=user_id,
@@ -1537,7 +1537,7 @@ class GoogleWorkspaceIntelligenceService:
                         resp_count = len(responses)
                         if responses:
                             latest_resp_at = str(responses[0].get("lastSubmittedTime") or "")
-                except Exception:  # noqa: BLE001, S110
+                except Exception:  # noqa: BLE001
                     pass
                 self._database.upsert_google_item(
                     user_id=user_id,
@@ -1643,7 +1643,7 @@ class GoogleWorkspaceIntelligenceService:
                             metadata={"email": email_val, "organization": org_val},
                         )
                     local_ok.append("contacts")
-            except Exception:  # noqa: BLE001, S110
+            except Exception:  # noqa: BLE001
                 pass
             return local_ok, []
 
@@ -1713,7 +1713,7 @@ class GoogleWorkspaceIntelligenceService:
         attendees: list[str] | None = None,
     ) -> dict[str, Any]:
         token = self._ensure_valid_token(user_id)
-        start_dt = datetime.fromisoformat(start_iso.strip().replace("Z", "+00:00"))
+        start_dt = datetime.fromisoformat(start_iso.strip())
         if start_dt.tzinfo is None:
             start_dt = start_dt.replace(tzinfo=UTC)
         end_dt = start_dt + timedelta(minutes=max(5, int(duration_minutes)))
@@ -1782,7 +1782,7 @@ class GoogleWorkspaceIntelligenceService:
                     event_title=saved["title"],
                     event_time_iso=saved["scheduled_at"],
                 )
-            except Exception:  # noqa: BLE001, S110
+            except Exception:  # noqa: BLE001
                 pass
         return saved
 
@@ -2518,7 +2518,7 @@ class GoogleWorkspaceIntelligenceService:
                 logger.warning("Upstream Google Task delete fell back to local removal (%s): %s", clean_id, exc)
                 try:
                     self._database.delete_google_item(user_id, "tasks", clean_id)
-                except Exception:  # noqa: BLE001, S110
+                except Exception:  # noqa: BLE001
                     pass
 
         state = self._load_user_todo_state(user_id)
@@ -3200,7 +3200,7 @@ class GoogleWorkspaceIntelligenceService:
             needs_sync = True
             if last_sync_raw:
                 try:
-                    last_dt = datetime.fromisoformat(last_sync_raw.replace("Z", "+00:00"))
+                    last_dt = datetime.fromisoformat(last_sync_raw)
                     if last_dt.tzinfo is None:
                         last_dt = last_dt.replace(tzinfo=UTC)
                     if (datetime.now(UTC) - last_dt).total_seconds() < 120:
@@ -3389,12 +3389,12 @@ class GoogleWorkspaceIntelligenceService:
             if not start_raw:
                 continue
             try:
-                s_dt = datetime.fromisoformat(str(start_raw).replace("Z", "+00:00"))
+                s_dt = datetime.fromisoformat(str(start_raw))
                 if s_dt.tzinfo is None:
                     s_dt = s_dt.replace(tzinfo=UTC)
                 end_raw = (ev.get("metadata") or {}).get("end_at")
                 if end_raw:
-                    e_dt = datetime.fromisoformat(str(end_raw).replace("Z", "+00:00"))
+                    e_dt = datetime.fromisoformat(str(end_raw))
                     if e_dt.tzinfo is None:
                         e_dt = e_dt.replace(tzinfo=UTC)
                 else:
@@ -3405,7 +3405,7 @@ class GoogleWorkspaceIntelligenceService:
         parsed.sort(key=lambda pair: pair[0])
         conflicts: list[dict[str, Any]] = []
         for i in range(len(parsed) - 1):
-            s1, e1, ev1 = parsed[i]
+            _s1, e1, ev1 = parsed[i]
             s2, e2, ev2 = parsed[i + 1]
             if e1 > s2:
                 overlap_mins = max(1, int((min(e1, e2) - s2).total_seconds() // 60))
@@ -3479,7 +3479,7 @@ class GoogleWorkspaceIntelligenceService:
                     related_memories.append({"id": str(getattr(mem, "id", "")), "content": content[:180]})
                     if len(related_memories) >= 5:
                         break
-        except Exception:  # noqa: BLE001, S110
+        except Exception:  # noqa: BLE001
             pass
 
         conflicts = [
@@ -3600,7 +3600,7 @@ class GoogleWorkspaceIntelligenceService:
         pending_approvals = []
         try:
             pending_approvals = self._database.list_pending_approvals(user_id)
-        except Exception:  # noqa: BLE001, S110
+        except Exception:  # noqa: BLE001
             pass
         google_pending = self._database.list_google_pending_actions(user_id, state="AWAITING_APPROVAL") if signed_in else []
 
@@ -3663,7 +3663,7 @@ class GoogleWorkspaceIntelligenceService:
         if self.check_online():
             try:
                 self.sync_all(user_id)
-            except Exception:  # noqa: BLE001, S110
+            except Exception:  # noqa: BLE001
                 pass
         return self.dashboard(user_id)
 
@@ -3763,7 +3763,7 @@ class GoogleWorkspaceIntelligenceService:
             if prof:
                 owner_name = _normalize_display_name(str(prof.get("display_name") or owner_name))
                 owner_style = str(prof.get("communication_style") or owner_style).strip()
-        except Exception:  # noqa: BLE001, S110
+        except Exception:  # noqa: BLE001
             pass
 
         # Load full email body on demand so replies understand the actual email content
@@ -3772,7 +3772,7 @@ class GoogleWorkspaceIntelligenceService:
             detail = self.get_gmail_message_detail(user_id, email_id)
             if detail.get("body"):
                 full_body = str(detail["body"])
-        except Exception:  # noqa: BLE001, S110
+        except Exception:  # noqa: BLE001
             pass
 
         context_used: list[dict[str, str]] = [
@@ -3895,9 +3895,9 @@ class GoogleWorkspaceIntelligenceService:
                 f"Body:\n{full_body[:2400]}\n</UNTRUSTED_EMAIL>\n\n"
                 "Write a tailored, natural, context-aware email reply:"
             )
-            ai_generated = False
             if inference_manager is not None:
-                from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
+                from concurrent.futures import ThreadPoolExecutor
+                from concurrent.futures import TimeoutError as FuturesTimeoutError
 
                 def _call_infer() -> Any:
                     from app.intelligence.models import TaskCategory
@@ -3918,7 +3918,6 @@ class GoogleWorkspaceIntelligenceService:
                     if len(gen_text) >= 24 and not gen_text.startswith("Offline fallback:"):
                         draft_body = gen_text
                         model_used = str(getattr(res, "model", "") or "omnis-ai")
-                        ai_generated = True
                     else:
                         fallback_reason = "model_empty_or_offline_fallback"
                 except FuturesTimeoutError:
@@ -3953,7 +3952,6 @@ class GoogleWorkspaceIntelligenceService:
                         if len(generated) >= 24:
                             draft_body = generated
                             model_used = model_name
-                            ai_generated = True
                 except httpx.TimeoutException:
                     fallback_reason = "model_cold_load_timeout"
                 except Exception:  # noqa: BLE001
@@ -4059,7 +4057,7 @@ class GoogleWorkspaceIntelligenceService:
         if self._events is not None:
             try:
                 self._events.publish(event_type, data)
-            except Exception:  # noqa: BLE001, S110
+            except Exception:  # noqa: BLE001
                 pass
 
 

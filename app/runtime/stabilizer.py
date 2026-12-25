@@ -111,7 +111,7 @@ class IntelligenceStabilizer:
             return
         try:
             self._event_bus.publish(event_type, payload)
-        except Exception:  # noqa: BLE001, S110
+        except Exception:  # noqa: BLE001
             pass
 
     def trigger_panic(

@@ -173,7 +173,7 @@ class UnifiedWorkspaceOrchestrator:
                     why="Captured automatically from unified workspace orchestration",
                     category="recurring_project",
                 )
-            except Exception:  # noqa: BLE001, S110
+            except Exception:  # noqa: BLE001
                 pass
 
         # 5. Create Execution Plan and submit for Approval Gate
@@ -254,7 +254,7 @@ class UnifiedWorkspaceOrchestrator:
                         )
                 snap = self._missions.snapshot(mission_id, user_id)
                 mission_progress = int(snap["progress"]["percent"])
-            except Exception:  # noqa: BLE001, S110
+            except Exception:  # noqa: BLE001
                 pass
 
         summary_text = (

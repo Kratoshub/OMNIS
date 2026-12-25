@@ -6,6 +6,7 @@ or changes configuration on its own.
 from __future__ import annotations
 
 from dataclasses import asdict
+from typing import Any
 
 import httpx
 from fastapi import APIRouter, Request, Response
@@ -1111,7 +1112,7 @@ def _analyze_workflow_image_attachment(
         summary = str(resp.json().get("response") or "").strip()
         if summary:
             return f"[Vision analysis of {name} via {vision_model}]\n{summary[:1800]}"
-    except Exception:  # noqa: BLE001, S110
+    except Exception:  # noqa: BLE001
         pass
     return f"[Attached image: {name}]"
 
@@ -1336,6 +1337,7 @@ def upgrade_autonomous_workflow(
 @router.get("/memory/health")
 def get_memory_bank_health(request: Request, user_id: str = "desktop-user") -> dict:
     from pathlib import Path
+
     from app.memory.lifecycle import MemoryLifecycleService
 
     db = request.app.state.database
@@ -1346,6 +1348,7 @@ def get_memory_bank_health(request: Request, user_id: str = "desktop-user") -> d
 @router.post("/memory/compact")
 def compact_memory_bank(request: Request, payload: dict | None = None) -> dict:
     from pathlib import Path
+
     from app.memory.lifecycle import MemoryLifecycleService
 
     body = payload or {}
@@ -1821,6 +1824,7 @@ def get_project_deep_intelligence(
     request: Request, project_id: str, user_id: str = "desktop-user",
 ) -> dict:
     from fastapi import HTTPException
+
     from app.intelligence.deep_repo import inspect_repository_deep
 
     try:
@@ -2183,6 +2187,7 @@ def get_omnis_analytic_intelligence(
 def export_omnis_analytics_pdf(request: Request, payload: dict | None = None) -> Response | dict:
     import base64
     from datetime import datetime
+
     from fastapi import HTTPException
 
     body = payload or {}
@@ -2217,7 +2222,9 @@ def export_omnis_analytics_pdf(request: Request, payload: dict | None = None) ->
 @router.post("/analytics/data-analyze")
 def analyze_uploaded_dataset(request: Request, payload: dict) -> dict:
     import base64
+
     from fastapi import HTTPException
+
     from app.analytics.analytic_intelligence import profile_and_query_dataset
 
     filename = str(payload.get("filename") or "dataset.csv")
@@ -2226,7 +2233,7 @@ def analyze_uploaded_dataset(request: Request, payload: dict) -> dict:
     if b64:
         try:
             raw_bytes = base64.b64decode(b64)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             raise HTTPException(status_code=400, detail="Invalid base64 dataset payload.") from exc
     elif raw_text.strip():
         raw_bytes = raw_text.encode("utf-8")
@@ -2257,8 +2264,13 @@ def export_data_analysis_report_pdf(request: Request, payload: dict) -> Response
     import re
     from datetime import datetime
     from pathlib import Path
+
     from fastapi import HTTPException
-    from app.analytics.analytic_intelligence import export_data_analysis_pdf, profile_and_query_dataset
+
+    from app.analytics.analytic_intelligence import (
+        export_data_analysis_pdf,
+        profile_and_query_dataset,
+    )
 
     filename = str(payload.get("filename") or "dataset.csv")
     owner_name = str(payload.get("owner_name") or "OMNIS Owner")
@@ -2282,7 +2294,7 @@ def export_data_analysis_report_pdf(request: Request, payload: dict) -> Response
                 row_limit=row_limit,
                 inference_manager=inference_mgr,
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     pdf_bytes = export_data_analysis_pdf(profile, owner_name=owner_name, question=question)

@@ -148,7 +148,7 @@ class ProactiveIntelligenceEngine:
                         last_worked_at=backdated.isoformat(timespec="seconds"),
                         source="simulated_activity",
                     )
-                except Exception:  # noqa: BLE001, S110
+                except Exception:  # noqa: BLE001
                     pass
         for aid, hours in (approval_hours_ago or {}).items():
             self._approval_created_at[(user_id, aid)] = anchor - timedelta(hours=int(hours))
@@ -232,7 +232,7 @@ class ProactiveIntelligenceEngine:
                         "state": r.state.value if hasattr(r.state, "value") else str(r.state),
                         "exit_code": r.exit_code,
                     })
-        except Exception:  # noqa: BLE001, S110
+        except Exception:  # noqa: BLE001
             pass
 
         failed_runs = [
@@ -705,7 +705,7 @@ class ProactiveIntelligenceEngine:
                 na = snap.get("next_action")
                 if isinstance(na, dict):
                     mission_next = na.get("title")
-            except Exception:  # noqa: BLE001, S110
+            except Exception:  # noqa: BLE001
                 pass
 
         conversations: list[dict[str, Any]] = []

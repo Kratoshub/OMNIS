@@ -118,7 +118,7 @@ def _extract_pdf(name: str, content: bytes) -> str:
         if reader.is_encrypted:
             try:
                 reader.decrypt("")
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 raise ValueError(f"{name}: password-protected PDFs are not supported") from exc
         total_pages = len(reader.pages)
         chunks: list[str] = []

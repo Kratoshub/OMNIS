@@ -289,7 +289,7 @@ class MemoryLifecycleService:
                 for mid in removed_ids:
                     try:
                         vstore.delete(mid)
-                    except Exception:  # noqa: BLE001, S110
+                    except Exception:  # noqa: BLE001
                         pass
 
         after_mb = _db_size_mb(db_path)

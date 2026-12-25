@@ -11,7 +11,6 @@
 """
 from __future__ import annotations
 
-import base64
 import csv
 import io
 import json
@@ -133,7 +132,7 @@ def _parse_dataset_bytes(filename: str, raw: bytes) -> tuple[list[str], list[dic
                     break
         if not isinstance(obj, list) or not obj:
             return ([], [], "json")
-        cols = list(dict.fromkeys(k for row in obj if isinstance(row, dict) for k in row.keys()))
+        cols = list(dict.fromkeys(k for row in obj if isinstance(row, dict) for k in row))
         recs = [row for row in obj if isinstance(row, dict)]
         return (cols, recs, "json")
 
@@ -243,7 +242,7 @@ def _format_num(val: Any) -> str:
     try:
         f = float(val)
         if abs(f - round(f)) < 1e-6:
-            return f"{int(round(f)):,}"
+            return f"{round(f):,}"
         return f"{f:,.2f}"
     except (TypeError, ValueError):
         return str(val)
@@ -255,13 +254,7 @@ def _is_safe_readonly_sql(sql: str) -> bool:
         return False
     if not re.match(r"^\s*(?:SELECT|WITH)\b", s, re.IGNORECASE):
         return False
-    if re.search(
-        r"\b(?:DROP|DELETE|UPDATE|INSERT|ALTER|ATTACH|DETACH|PRAGMA|CREATE|REPLACE|VACUUM|REINDEX)\b",
-        s,
-        re.IGNORECASE,
-    ):
-        return False
-    return True
+    return not re.search(r"\b(?:DROP|DELETE|UPDATE|INSERT|ALTER|ATTACH|DETACH|PRAGMA|CREATE|REPLACE|VACUUM|REINDEX)\b", s, re.IGNORECASE)
 
 
 def _extract_sql_from_llm(text: str) -> str | None:
@@ -1326,7 +1319,7 @@ class AnalyticIntelligenceService:
         with self._lock:
             inst_iso = str(self._meta.get("installed_at") or datetime.now(UTC).isoformat(timespec="seconds"))
         try:
-            inst_dt = datetime.fromisoformat(inst_iso.replace("Z", "+00:00"))
+            inst_dt = datetime.fromisoformat(inst_iso)
             if inst_dt.tzinfo is None:
                 inst_dt = inst_dt.replace(tzinfo=UTC)
         except ValueError:

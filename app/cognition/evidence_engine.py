@@ -272,7 +272,7 @@ def _freshness_from_iso(iso_ts: str | None) -> tuple[str, float]:
     if not iso_ts or not str(iso_ts).strip():
         return ("recent", 0.72)
     try:
-        dt = datetime.fromisoformat(str(iso_ts).strip().replace("Z", "+00:00"))
+        dt = datetime.fromisoformat(str(iso_ts).strip())
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=UTC)
         age_sec = max(0.0, (datetime.now(UTC) - dt).total_seconds())
@@ -1351,7 +1351,7 @@ class InsightEngine:
     @staticmethod
     def build_strict_evidence_prompt(unified: UnifiedEvidenceContext) -> str:
         """Compact, model-agnostic Insight-First prompt block (top relevant items only)."""
-        conf_pct = int(round(unified.calibrated_confidence * 100))
+        conf_pct = round(unified.calibrated_confidence * 100)
         lines: list[str] = [
             "=== VERIFIED OMNIS EVIDENCE CONTEXT (INSIGHT ENGINE AUTHORITATIVE) ===",
             f"Active Project: {unified.active_project_name or 'Workspace-wide'}",
@@ -1405,7 +1405,7 @@ class InsightEngine:
     def format_structured_intelligence_report(unified: UnifiedEvidenceContext, user_message: str) -> str:
         """Phase 8: Executive Briefing Mode — structured intelligence report (never raw dumps)."""
         title_domains = " + ".join(unified.domain_labels) if unified.domain_labels else "OMNIS Intelligence"
-        conf_pct = int(round(unified.calibrated_confidence * 100))
+        conf_pct = round(unified.calibrated_confidence * 100)
         proj_tag = f" ({unified.active_project_name})" if unified.active_project_name else ""
 
         sections: list[str] = [

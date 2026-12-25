@@ -315,7 +315,7 @@ def run_domain_expert_interview(
                             if len(clean_stages) >= 2:
                                 clean_lc[tbl_clean] = clean_stages
                     profile["lifecycles"] = clean_lc
-        except Exception:  # noqa: BLE001, S110
+        except Exception:  # noqa: BLE001
             pass
 
     profile["project_name"] = project_name

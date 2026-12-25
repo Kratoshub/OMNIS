@@ -63,9 +63,12 @@ def _is_strong_match(source_text: str, source_tokens: set[str], target_title: st
     """Require strict relevance: exact title phrase (>= 6 chars) OR >= 2 distinct meaningful domain words."""
     clean_title = re.sub(r"\.[a-z0-9]{2,5}$", "", (target_title or "").strip(), flags=re.IGNORECASE)
     clean_title = re.sub(r"^\[[^\]]+\]\s*", "", clean_title).strip()
-    if len(clean_title) >= 6 and clean_title.lower() not in _STOPWORDS:
-        if clean_title.lower() in (source_text or "").lower():
-            return True
+    if (
+        len(clean_title) >= 6
+        and clean_title.lower() not in _STOPWORDS
+        and clean_title.lower() in (source_text or "").lower()
+    ):
+        return True
     target_tokens = _meaningful_tokens(f"{clean_title} {target_body[:160]}")
     if not source_tokens or not target_tokens:
         return False
@@ -640,7 +643,7 @@ def build_memory_candidates(
     candidates: list[dict[str, Any]] = []
 
     def _cand_id(prefix: str, raw_id: str) -> str:
-        digest = hashlib.sha1(f"{prefix}:{raw_id}".encode("utf-8")).hexdigest()[:10]
+        digest = hashlib.sha1(f"{prefix}:{raw_id}".encode()).hexdigest()[:10]
         return f"mcand-{digest}"
 
     for em in email_intel[:6]:
@@ -760,15 +763,15 @@ def compute_workspace_health(
         + sum(1 for d in doc_intel if d["related_memories"] or d["referenced_project"])
         + sum(1 for c in calendar_intel if c["related_emails"] or c["related_documents"] or c["related_memories"])
     )
-    project_impact_pct = min(100, int(round((linked_projects / total_artifacts) * 100)))
-    context_coverage_pct = min(100, int(round((linked_context / total_artifacts) * 100)))
-    overall = max(30, min(100, int(round(inbox_health * 0.55 + (100 - len(conflicts) * 18) * 0.25 + max(50, context_coverage_pct) * 0.20))))
+    project_impact_pct = min(100, round((linked_projects / total_artifacts) * 100))
+    context_coverage_pct = min(100, round((linked_context / total_artifacts) * 100))
+    overall = max(30, min(100, round(inbox_health * 0.55 + (100 - len(conflicts) * 18) * 0.25 + max(50, context_coverage_pct) * 0.20)))
 
     token_health = "valid"
     expires_mins: int | None = None
     if token_expires_at:
         try:
-            exp_dt = datetime.fromisoformat(str(token_expires_at).replace("Z", "+00:00"))
+            exp_dt = datetime.fromisoformat(str(token_expires_at))
             if exp_dt.tzinfo is None:
                 exp_dt = exp_dt.replace(tzinfo=UTC)
             expires_mins = int((exp_dt - datetime.now(UTC)).total_seconds() // 60)

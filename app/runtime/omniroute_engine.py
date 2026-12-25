@@ -500,10 +500,9 @@ class OmniRouteEngine:
         )
         self._append_log(f"Node.js not found on system — downloading portable runtime: {url}")
         try:
-            with httpx.Client(timeout=180.0, follow_redirects=True) as client:
-                with client.stream("GET", url) as resp:
-                    resp.raise_for_status()
-                    with zip_path.open("wb") as out:
+            with httpx.Client(timeout=180.0, follow_redirects=True) as client, client.stream("GET", url) as resp:
+                resp.raise_for_status()
+                with zip_path.open("wb") as out:
                         for chunk in resp.iter_bytes(chunk_size=131072):
                             if chunk:
                                 out.write(chunk)
@@ -727,13 +726,7 @@ class OmniRouteEngine:
         probe = self.probe_omniroute(timeout=0.8)
         if not (probe["reachable"] and not probe["auth_required"] and probe["models"]):
             return False
-        if (
-            cached_cli is not None
-            and cached_cli.get("configured_providers_count") == 0
-            and self._only_virtual_aliases(list(probe.get("models") or []))
-        ):
-            return False
-        return True
+        return not (cached_cli is not None and cached_cli.get("configured_providers_count") == 0 and self._only_virtual_aliases(list(probe.get("models") or [])))
 
     def compress_and_record(
         self,

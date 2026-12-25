@@ -271,7 +271,7 @@ class SemanticHybridDisambiguator:
                     if str(i) in QUESTION_TYPES and str(i) != "mixed_query"
                 ]
                 return valid[:3]
-        except Exception:  # noqa: BLE001, S110
+        except Exception:  # noqa: BLE001
             pass
         return []
 
@@ -875,7 +875,7 @@ class ConversationBrain:
                 file_hashes = self._database.list_project_file_hashes(target_proj.id)
                 for fpath in list(file_hashes.keys())[:8]:
                     recent_files.append({"path": fpath, "project": target_proj.name, "kind": "project_file"})
-            except Exception:  # noqa: BLE001, S110
+            except Exception:  # noqa: BLE001
                 pass
 
         # Current Mission
@@ -895,7 +895,7 @@ class ConversationBrain:
                     next_act = snap["next_action"].get("title")
                 if isinstance(snap.get("bottleneck"), dict):
                     bottleneck = snap["bottleneck"].get("title")
-            except Exception:  # noqa: BLE001, S110
+            except Exception:  # noqa: BLE001
                 pass
             current_mission = {
                 "id": active_m.id,
@@ -960,7 +960,7 @@ class ConversationBrain:
                         })
                     elif st == "FAILED" or (term.exit_code not in (None, 0)):
                         warnings.append(f"Terminal command '{cmd}' failed in {p.name} (exit {term.exit_code}).")
-        except Exception:  # noqa: BLE001, S110
+        except Exception:  # noqa: BLE001
             pass
 
         if self._proactive is not None:
@@ -977,7 +977,7 @@ class ConversationBrain:
                     "preview": conv.get("preview", ""),
                     "updated_at": conv.get("updated_at"),
                 })
-        except Exception:  # noqa: BLE001, S110
+        except Exception:  # noqa: BLE001
             pass
 
         # Active Attachments
@@ -992,7 +992,7 @@ class ConversationBrain:
                         "name": att.get("name"),
                         "kind": att.get("kind", "persisted"),
                     })
-        except Exception:  # noqa: BLE001, S110
+        except Exception:  # noqa: BLE001
             pass
 
         # Recent Watcher & System Events
@@ -1015,7 +1015,7 @@ class ConversationBrain:
                         "job_id": ev.get("job_id"),
                         "detected_at": ev.get("detected_at"),
                     })
-            except Exception:  # noqa: BLE001, S110
+            except Exception:  # noqa: BLE001
                 pass
 
         return {
@@ -1077,7 +1077,7 @@ class ConversationBrain:
                             live_refreshed.append(svc)
                     # Refresh entity links with any newly pulled cloud items
                     entity_matches = self.entity_graph.match_prompt_entities(user_id, prompt)
-            except Exception:  # noqa: BLE001, S110
+            except Exception:  # noqa: BLE001
                 pass
 
         # Live watcher check if asking about project/OS changes
@@ -1089,7 +1089,7 @@ class ConversationBrain:
             try:
                 self._watcher.scan_now(user_id=user_id, wait_for_index=False)
                 live_refreshed.append("local_system_state")
-            except Exception:  # noqa: BLE001, S110
+            except Exception:  # noqa: BLE001
                 pass
 
         state_model = self.build_state_model(
@@ -1288,7 +1288,7 @@ class ConversationBrain:
                     queried_sources=routing["queried_sources"],
                     live_refreshed_sources=live_refreshed,
                 )
-            except Exception:  # noqa: BLE001, S110
+            except Exception:  # noqa: BLE001
                 pass
 
         return {
@@ -1915,7 +1915,7 @@ class ConversationBrain:
                             "ask_prompt": "Do I have any new emails?",
                             "state_fingerprint": f"obs-email:{len(unread)}:{unread[0]['id']}",
                         })
-            except Exception:  # noqa: BLE001, S110
+            except Exception:  # noqa: BLE001
                 pass
 
         visible: list[dict[str, Any]] = []

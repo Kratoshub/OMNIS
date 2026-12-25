@@ -208,7 +208,7 @@ def analyze_domain_intelligence(
                     val = parsed.get(chart_key)
                     if isinstance(val, str) and val.strip():
                         profile[chart_key] = val.strip()[:70]
-        except Exception:  # noqa: BLE001, S110
+        except Exception:  # noqa: BLE001
             pass
 
     return {

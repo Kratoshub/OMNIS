@@ -12,6 +12,8 @@ from app.analytics.analytic_intelligence import export_data_analysis_pdf, profil
 from app.cognition.brain_router import BrainDomain, BrainIntentRouter
 from app.config import get_settings
 from app.experience.services import ContextWindowManager
+from app.integration.models import AgentRequest, AgentResponse, Intent
+from app.intelligence.evidence import EvidenceReport
 from app.intelligence.web_search import (
     is_web_access_enabled,
     needs_live_web_search,
@@ -19,8 +21,6 @@ from app.intelligence.web_search import (
     set_web_access_enabled,
 )
 from app.main import app
-from app.integration.models import AgentRequest, AgentResponse, Intent
-from app.intelligence.evidence import EvidenceReport
 from app.security.firewall import inspect_prompt_injection, scrub_secrets, validate_outbound_url
 from app.truthfulness_service import TruthfulnessService
 

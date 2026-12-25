@@ -1064,7 +1064,7 @@ def discover_relational_schema(
                 gen_tables = {e["table"] for e in validated.get("entities") or []}
                 if pm_requested or len(gen_tables & pm_tables) < 2:
                     schema = validated
-        except Exception:  # noqa: BLE001, S110
+        except Exception:  # noqa: BLE001
             pass
 
     entities = _topological_sort_entities(schema["entities"])

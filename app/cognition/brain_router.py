@@ -207,7 +207,7 @@ class PartitionCacheRegistry:
         ttl = int(DOMAIN_METADATA[domain]["ttl_seconds"])
         if external_timestamp_iso:
             try:
-                dt = datetime.fromisoformat(external_timestamp_iso.replace("Z", "+00:00"))
+                dt = datetime.fromisoformat(external_timestamp_iso)
                 if dt.tzinfo is None:
                     dt = dt.replace(tzinfo=UTC)
                 age = max(0.0, (datetime.now(UTC) - dt).total_seconds())

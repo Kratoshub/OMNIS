@@ -140,7 +140,7 @@ def encryption_backend_label() -> str:
 
 def is_encrypted_secret(value: str | None) -> bool:
     raw = str(value or "")
-    return raw.startswith(DPAPI_PREFIX) or raw.startswith(LOCAL_PREFIX)
+    return raw.startswith((DPAPI_PREFIX, LOCAL_PREFIX))
 
 
 def encrypt_secret(plaintext: str | None) -> str:

@@ -107,8 +107,8 @@ def detect_workspace_runtime(root: Path) -> RuntimeProfile:
                 deps.update(block)
 
         dev_cmd = str(scripts.get("dev") or "")
-        start_cmd = str(scripts.get("start") or "")
-        preview_cmd = str(scripts.get("preview") or "")
+        str(scripts.get("start") or "")
+        str(scripts.get("preview") or "")
 
         if "vite" in dev_cmd.lower() or ("vite" in deps and "dev" in scripts):
             return RuntimeProfile(
@@ -386,7 +386,7 @@ class LiveAppRunner:
             return
         try:
             self._event_bus.publish("project.app_runner.updated", {"project_id": project_id, **payload})
-        except Exception:  # noqa: BLE001, S110
+        except Exception:  # noqa: BLE001
             pass
 
     @staticmethod

@@ -42,7 +42,6 @@ from app.cognition.relational_synthesis import (
     discover_relational_schema,
     generate_database_blueprint_md,
     generate_relational_api_js,
-    generate_relational_page_html,
     generate_relational_server_py,
     generate_relational_test_api_py,
     generate_sqlalchemy_database_py,
@@ -966,7 +965,7 @@ def _enrich_plan_with_llm(
             ]
             if valid:
                 plan["seed"] = valid
-    except Exception:  # noqa: BLE001, S110
+    except Exception:  # noqa: BLE001
         pass
 
 
@@ -1109,7 +1108,7 @@ def _synthesize_bespoke_styles_css(
         css = _strip_code_fences(raw)
         if len(css) >= 300 and "{" in css and "}" in css and "<html" not in css.lower():
             return _SEMANTIC_BASE_CSS + "\n/* Bespoke Domain Theme */\n" + css + "\n"
-    except Exception:  # noqa: BLE001, S110
+    except Exception:  # noqa: BLE001
         pass
     return _generate_frontend_styles_css()
 
@@ -1172,7 +1171,7 @@ def _synthesize_bespoke_page_html(
             if "/api.js" not in html and "</body>" in html.lower():
                 html = re.sub(r"</body>", '  <script src="/api.js"></script>\n</body>', html, count=1, flags=re.IGNORECASE)
             return html + "\n"
-    except Exception:  # noqa: BLE001, S110
+    except Exception:  # noqa: BLE001
         pass
     return _generate_page_html(plan, project_name, objective, page)
 
@@ -1644,7 +1643,7 @@ def _synthesize_bespoke_relational_page_html(
             if "/api.js" not in html and "</body>" in html.lower():
                 html = re.sub(r"</body>", '  <script src="/api.js"></script>\n</body>', html, count=1, flags=re.IGNORECASE)
             return html + "\n"
-    except Exception:  # noqa: BLE001, S110
+    except Exception:  # noqa: BLE001
         pass
     # Return empty string on failure so caller falls back to the polished Premium/Portfolio UI (never bare unstyled HTML!)
     return ""

@@ -3,9 +3,10 @@ from __future__ import annotations
 
 import threading
 import time
-from types import SimpleNamespace
 from pathlib import Path
+from types import SimpleNamespace
 
+from app.infrastructure.sqlite import SQLiteDatabase
 from app.integrations.google_suite import GoogleWorkspaceIntelligenceService
 from app.intelligence.web_search import (
     is_web_access_enabled,
@@ -14,7 +15,6 @@ from app.intelligence.web_search import (
     should_allow_web_rescue,
     verify_web_grounded_versions,
 )
-from app.infrastructure.sqlite import SQLiteDatabase
 
 
 class _StubInference:
@@ -188,14 +188,18 @@ def test_rem04_web_grounded_version_verification_blocks_stale_training_cutoff():
     assert "3.14.1" in out4 and "3.13.9" in out4
 
     # 5. Offline / Air-Gap (no live hits) -> guard does not falsely fabricate live verification
-    out5, meta5 = verify_web_grounded_versions(q, "Offline local note", [])
+    _out5, meta5 = verify_web_grounded_versions(q, "Offline local note", [])
     assert meta5["checked"] is False and meta5["adjusted"] is False
 
 
 def test_e2e_bug10_multi_domain_guardrail_prevents_shallow_single_project_collapse():
     """E2E-BUG-10: multi-domain executive prompts must not collapse into an 80-char stub dropping Google Workspace."""
     from app.cognition.brain_router import BrainIntentRouter
-    from app.cognition.evidence_engine import EvidencePackage, InsightEngine, enforce_evidence_guardrail
+    from app.cognition.evidence_engine import (
+        EvidencePackage,
+        InsightEngine,
+        enforce_evidence_guardrail,
+    )
 
     router = BrainIntentRouter()
     decision = router.route(
@@ -253,6 +257,7 @@ def test_e2e_bug11_google_personal_questions_never_trigger_public_web_search():
 def test_e2e_bug12_upgrade_completed_workflow_modifies_project_cleanly(tmp_path: Path, monkeypatch):
     """E2E-BUG-12: POST /system/workflows/{id}/upgrade must invoke modify_existing_project (not missing apply_iterative_modification)."""
     from fastapi.testclient import TestClient
+
     from app.config import get_settings
     from app.main import app
 
@@ -297,6 +302,7 @@ def test_e2e_bug12_upgrade_completed_workflow_modifies_project_cleanly(tmp_path:
 def test_open02_ollama_embed_truncates_oversized_inputs(monkeypatch):
     """OPEN-02: Ollama /api/embed must clamp oversized multi-source text to <=1500 chars."""
     import httpx
+
     from app.infrastructure.ollama import OllamaModelProvider
 
     captured: dict = {}

@@ -15,18 +15,18 @@ from app.analytics.analytic_intelligence import (
 
 def test_data_analysis_profiles_csv_detects_anomalies_and_executes_verified_sql() -> None:
     csv_data = (
-        "region,revenue,orders\n"
-        "North,100,5\n"
-        "North,105,6\n"
-        "North,102,5\n"
-        "South,98,4\n"
-        "South,101,5\n"
-        "South,99,4\n"
-        "West,103,5\n"
-        "West,97,4\n"
-        "West,100,5\n"
-        "East,9500,100\n"
-    ).encode("utf-8")
+        b"region,revenue,orders\n"
+        b"North,100,5\n"
+        b"North,105,6\n"
+        b"North,102,5\n"
+        b"South,98,4\n"
+        b"South,101,5\n"
+        b"South,99,4\n"
+        b"West,103,5\n"
+        b"West,97,4\n"
+        b"West,100,5\n"
+        b"East,9500,100\n"
+    )
 
     res = profile_and_query_dataset(
         filename="sales.csv",
@@ -73,15 +73,15 @@ def test_analytic_intelligence_7_day_gate_and_branded_pdf_export(tmp_path: Path)
 
 def test_data_analysis_sales_csv_nl_queries_id_date_classification_and_smart_charts() -> None:
     sample_csv = (
-        "Product_ID,Sale_Date,Sales_Rep,Region,Sales_Amount,Quantity_Sold,Product_Category,"
-        "Unit_Cost,Unit_Price,Customer_Type,Discount,Payment_Method,Sales_Channel,Region_and_Sales_Rep\n"
-        "1052,2023-02-03,Bob,North,5053.97,18,Furniture,152.75,267.22,Returning,0.09,Cash,Online,North-Bob\n"
-        "1093,2023-04-21,Bob,West,4384.02,17,Furniture,3816.39,4209.44,Returning,0.11,Cash,Retail,West-Bob\n"
-        "1015,2023-09-21,David,South,4631.23,30,Food,261.56,371.4,Returning,0.2,Bank Transfer,Retail,South-David\n"
-        "1072,2023-08-24,Bob,South,2167.94,39,Clothing,4330.03,4467.75,New,0.02,Credit Card,Retail,South-Bob\n"
-        "1061,2023-03-24,Charlie,East,3750.2,13,Electronics,637.37,692.71,New,0.08,Credit Card,Online,East-Charlie\n"
-        "1087,2023-01-06,Eve,South,7698.92,46,Furniture,3702.51,3964.65,New,0.12,Bank Transfer,Online,South-Eve\n"
-    ).encode("utf-8")
+        b"Product_ID,Sale_Date,Sales_Rep,Region,Sales_Amount,Quantity_Sold,Product_Category,"
+        b"Unit_Cost,Unit_Price,Customer_Type,Discount,Payment_Method,Sales_Channel,Region_and_Sales_Rep\n"
+        b"1052,2023-02-03,Bob,North,5053.97,18,Furniture,152.75,267.22,Returning,0.09,Cash,Online,North-Bob\n"
+        b"1093,2023-04-21,Bob,West,4384.02,17,Furniture,3816.39,4209.44,Returning,0.11,Cash,Retail,West-Bob\n"
+        b"1015,2023-09-21,David,South,4631.23,30,Food,261.56,371.4,Returning,0.2,Bank Transfer,Retail,South-David\n"
+        b"1072,2023-08-24,Bob,South,2167.94,39,Clothing,4330.03,4467.75,New,0.02,Credit Card,Retail,South-Bob\n"
+        b"1061,2023-03-24,Charlie,East,3750.2,13,Electronics,637.37,692.71,New,0.08,Credit Card,Online,East-Charlie\n"
+        b"1087,2023-01-06,Eve,South,7698.92,46,Furniture,3702.51,3964.65,New,0.12,Bank Transfer,Online,South-Eve\n"
+    )
 
     # 1. Plain-English "how many sales are recorded" returns verified aggregate count + sales totals (never SELECT * LIMIT 10)
     r1 = profile_and_query_dataset(filename="sales_data.csv", raw_bytes=sample_csv, question="how many sales are recorded")

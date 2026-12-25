@@ -652,7 +652,7 @@ def approve_approval(approval_id: str, data: ApprovalInput,
                 {"id": approval_id, "kind": "google_action", "service": g_item.get("service"), "user_id": data.user_id},
             )
             return {"status": "SUCCESS", "kind": "google_action", "id": approval_id, "result": executed}
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     item = next(
@@ -1822,7 +1822,7 @@ def _project_fullstack_meta(project, request: Request) -> dict[str, object]:
                 meta["generation_type"] = loaded.get("generation_type")
                 meta["architecture_summary"] = loaded.get("architecture_summary")
                 meta["model_used"] = loaded.get("model_used") or loaded.get("architect_model")
-        except Exception:  # noqa: BLE001, S110
+        except Exception:  # noqa: BLE001
             pass
     manifest_file = root / "project_manifest.json"
     if manifest_file.is_file():
@@ -1843,7 +1843,7 @@ def _project_fullstack_meta(project, request: Request) -> dict[str, object]:
                 ):
                     if manifest_data.get(key) is not None:
                         meta[key] = manifest_data.get(key)
-        except Exception:  # noqa: BLE001, S110
+        except Exception:  # noqa: BLE001
             pass
     runner = getattr(request.app.state, "live_app_runner", None)
     if runner is not None and is_fullstack:

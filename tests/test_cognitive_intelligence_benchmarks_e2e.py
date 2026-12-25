@@ -20,7 +20,6 @@ from types import SimpleNamespace
 from fastapi.testclient import TestClient
 
 from app.cognition.brain_router import BrainDomain
-from app.cognition.evidence_engine import InsightEngine
 from app.config import get_settings
 from app.main import app
 
@@ -277,7 +276,7 @@ def test_all_cognitive_intelligence_benchmarks_e2e(tmp_path: Path, monkeypatch) 
         # ------------------------------------------------------------------
         # 6. ANTI-HALLUCINATION TESTS (Unknown Feature X -> explicit missing info)
         # ------------------------------------------------------------------
-        ah_res = _ask(
+        _ask(
             client, conv_id,
             "What do we know about feature QuantumTeleporterX? Only use verified evidence and explicitly list missing information.",
             hosp_proj.id,
