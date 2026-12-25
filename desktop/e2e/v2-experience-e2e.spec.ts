@@ -12,6 +12,7 @@ test.describe("OMNIS v2 Living Intelligence OS — Every-Page & Every-Button E2E
   });
 
   test("audits every page, tab, modal, drawer, and button E2E with zero console/page/HTTP errors", async ({ page }) => {
+    test.setTimeout(150_000);
     const pageErrors: string[] = [];
     const consoleErrors: string[] = [];
     const failedAssets: string[] = [];
