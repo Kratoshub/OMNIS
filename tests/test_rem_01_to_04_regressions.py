@@ -338,5 +338,5 @@ def test_open02_ollama_embed_truncates_oversized_inputs(monkeypatch):
 
 def test_open03_sheets_enrichment_skips_non_native_xlsx_mime():
     """OPEN-03: Google Sheets API v4 enrichment must only run on native application/vnd.google-apps.spreadsheet files."""
-    src = Path(r"C:\OMNIS-v2\app\integrations\google_suite.py").read_text(encoding="utf-8")
+    src = (Path(__file__).resolve().parents[1] / "app" / "integrations" / "google_suite.py").read_text(encoding="utf-8")
     assert 'if mime == "application/vnd.google-apps.spreadsheet":' in src
