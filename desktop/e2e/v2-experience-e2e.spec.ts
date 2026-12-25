@@ -241,13 +241,13 @@ test.describe("OMNIS v2 Living Intelligence OS — Every-Page & Every-Button E2E
     // 11. ACTIVITY, APPROVALS & OMNIS ANALYTIC INTELLIGENCE (CP-5)
     await page.getByRole("link", { name: "Activity", exact: true }).click();
     await expect(page.getByRole("heading", { name: /Activity & Approvals/i })).toBeVisible();
-    await page.getByRole("button", { name: /Analytic Intelligence/i }).click();
+    await page.getByRole("tab", { name: /Analytic Intelligence/i }).click();
     await expect(page.getByTestId("omnis-analytic-intelligence")).toBeVisible();
     await expect(page.getByTestId("export-analytics-pdf-btn")).toBeVisible();
-    await page.getByRole("button", { name: /Approvals \(/i }).click();
-    await page.getByRole("button", { name: /Tasks \(/i }).click();
-    await page.getByRole("button", { name: /Terminal Runs \(/i }).click();
-    await page.getByRole("button", { name: /Activity Feed \(/i }).click();
+    await page.getByRole("tab", { name: /Approvals \(/i }).click();
+    await page.getByRole("tab", { name: /Tasks \(/i }).click();
+    await page.getByRole("tab", { name: /Terminal Runs \(/i }).click();
+    await page.getByRole("tab", { name: /Activity Feed \(/i }).click();
 
     // 12. SETTINGS: Audit Profile (Delete OMNIS Data), Workspace & Voice (OS Alerts + Signature Voice), Firewall & Trust, Lite 2D & Previews
     await page.getByRole("link", { name: "Settings", exact: true }).click();
