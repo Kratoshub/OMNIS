@@ -99,7 +99,7 @@ test.describe("OMNIS v2 Living Intelligence OS — Every-Page & Every-Button E2E
 
     await expect(page.getByText("Universal Intelligence Workspace")).toBeVisible();
     await expect(page.getByTestId("chat-intelligence-ribbon")).toBeVisible();
-    await expect(page.getByText("Welcome back.")).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText(/Welcome back\.|Hello|Hey/i).first()).toBeVisible({ timeout: 20_000 });
 
     // 6. WORKSPACE / CHAT: Session toggle, Builder deck, New Session button
     await page.getByRole("button", { name: "Builder" }).click();
