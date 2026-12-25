@@ -6,23 +6,81 @@ on:
     tags:
       - 'v*'
 
+permissions:
+  contents: read
+
 jobs:
   package:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
       - uses: actions/setup-node@v4
         with:
-          node-version: '26'
-      - run: npm ci
+          node-version: '22'
+
+      - name: Install Python dependencies & PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev,test]" pyinstaller
+
+      - name: Install Desktop dependencies
+        run: npm ci
         working-directory: desktop
-      - run: npm run build
+
+      - name: Run full backend pytest suite
+        shell: pwsh
+        run: |
+          git config --global user.name "OMNIS CI"
+          git config --global user.email "ci@omnis.local"
+          python -m pytest tests -q --tb=short
+
+      - name: Run Desktop Vitest suite
+        run: npm test
         working-directory: desktop
-      - run: npm run build:installer
+
+      - name: Build & verify PyInstaller backend sidecar
+        shell: pwsh
         working-directory: desktop
-      - run: npm run build:portable
+        env:
+          OMNIS_BUILD_PYTHON: python
+        run: |
+          npm run build:backend
+          if (-not (Test-Path "backend-dist\omnis-backend\omnis-backend.exe")) {
+            throw "FATAL: backend-dist\omnis-backend\omnis-backend.exe was not produced!"
+          }
+          Get-Item "backend-dist\omnis-backend\omnis-backend.exe" | Select-Object FullName, Length
+
+      - name: Build renderer & Electron shell
+        run: npm run build
         working-directory: desktop
+
+      - name: Package Windows NSIS installer & Portable EXE
+        run: |
+          npm run build:installer
+          npm run build:portable
+        working-directory: desktop
+
+      - name: Generate SHA256SUMS.txt & verify release artifacts
+        shell: pwsh
+        working-directory: desktop/release
+        run: |
+          $files = Get-ChildItem -Filter "OMNIS-*.exe"
+          if ($files.Count -lt 2) { throw "Expected both NSIS installer and portable EXE." }
+          $lines = foreach ($f in $files) {
+            $h = (Get-FileHash $f.FullName -Algorithm SHA256).Hash.ToLower()
+            "$h  $($f.Name)"
+          }
+          $lines | Set-Content -Encoding UTF8 SHA256SUMS.txt
+          Get-Content SHA256SUMS.txt
+
       - uses: actions/upload-artifact@v4
         with:
-          name: omnibus-installers
-          path: desktop/release/**/*
+          name: omnis-installers
+          path: |
+            desktop/release/OMNIS-*.exe
+            desktop/release/SHA256SUMS.txt
