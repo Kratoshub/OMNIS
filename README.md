@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Release-v2.0.0_Christmas_Edition-d4af37.svg" alt="OMNIS V2.0.0" />
+  <img src="https://img.shields.io/badge/Release-v2.0.0-d4af37.svg" alt="OMNIS V2.0.0" />
   <img src="https://img.shields.io/badge/License-Apache_2.0-22d3ee.svg" alt="License: Apache-2.0" />
   <img src="https://img.shields.io/github/downloads/Kratoshub/OMNIS/total?color=22c55e&label=Downloads" alt="GitHub Downloads" />
   <img src="https://img.shields.io/badge/Python-3.11%2B-3776AB.svg" alt="Python 3.11+" />
@@ -33,8 +33,8 @@ It is a **Local-First Personal Intelligence Operating System** that installs per
 
 Most AI tools forget your architecture the moment you close a tab. OMNIS stays on your workstation, maps your codebases via real AST analysis, remembers architectural decisions across months, cross-references your optional Google Workspace against your Project Brain to catch contradictions before you ship, and works whether you are **100% offline** or routed across **free online frontier tiers**.
 
-> **Your Permanent System. Your Rules. Zero Eyes on Your Work.**  
-> Everything lives locally on your machine behind a strict `127.0.0.1` localhost firewall. Nobody — not Big Tech, not cloud telemetry servers, not even the OMNIS author — can see your code, files, emails, or memories.
+> **Local-First Architecture & Clear Privacy Boundaries:**  
+> All OMNIS databases, project indexes, and encrypted credentials live locally on your machine behind a `127.0.0.1` localhost firewall with zero OMNIS telemetry. **In Local Mode (Ollama) or Air-Gap Mode, 0 bytes leave your machine.** When you opt into Online or Hybrid modes, prompts are sent to your chosen external AI provider under that provider's terms after best-effort, pattern-based PII redaction.
 
 ---
 
@@ -43,8 +43,8 @@ Most AI tools forget your architecture the moment you close a tab. OMNIS stays o
 | How People Work Today (Why It Breaks) | How OMNIS V2 Changes the Workflow |
 | :--- | :--- |
 | Context scattered across IDE, Gmail, Docs, notes, and 4 stateless chatbot tabs | **One persistent local OS** unifying Project Brain, Second Brain Memory, Workspace & Workflows |
-| RAG apps retrieve 200 noisy chunks and models still hallucinate or ignore evidence | **Evidence-First Pipeline:** Relevance Filter → Project Isolation → Conflict Detection → Insight Graph → Calibrated Confidence |
-| Generic chat snippets you have to wire and debug manually | **Workflow Studio + Smart Live App Runner:** Full-stack synthesis, local DuckDB Data Analysis, and 1-click localhost launch for generated *and* imported repos |
+| RAG apps retrieve 200 noisy chunks and models still hallucinate or ignore evidence | **Evidence-First Pipeline:** Relevance Heuristic → Project Isolation → Conflict Detection → Insight Graph → Confidence Heuristic |
+| Generic chat snippets you have to wire and debug manually | **Workflow Studio + Smart Live App Runner:** Full-stack synthesis, local stdlib + SQLite Data Analysis (optional DuckDB for Parquet), and 1-click localhost launch for generated *and* imported repos |
 | Blind edits on unfamiliar repositories break hidden dependents | **Deep Repository Intelligence:** Multi-language AST graph, Blast-Radius (*"what breaks if I edit X?"*), and approval-gated surgical diffs with atomic rollback |
 | Locked into expensive monthly cloud AI subscriptions | **3-Mode OmniRoute + Ponytail:** Run 100% offline (Ollama), free online frontier models (OmniRoute), or paid BYOK keys — sharing one unified context window |
 | Cluttered AI dashboards competing for your attention | **Focus Mode by Default:** 70%+ calm conversation surface; diagnostics progressively disclosed inside **Investigation Mode** only when needed |
@@ -57,18 +57,19 @@ Most AI tools forget your architecture the moment you close a tab. OMNIS stays o
 flowchart TD
     User["User (Focus Mode · Voice · Command Palette)"] --> Router["BrainIntentRouter (8 Isolated Domains)"]
 
-    Router --> D1["OMNIS Identity & System Clock (<15ms)"]
-    Router --> D2["Session & Live Briefing (<30ms)"]
-    Router --> D3["Project Brain (AST · Blast Radius · Git Debt)"]
-    Router --> D4["Google Workspace (Encrypted Local Cache)"]
-    Router --> D5["Second Brain Memory (Decisions & User Intel)"]
-    Router --> D6["Workflow Studio (9-Stage Build · DuckDB Data)"]
-    Router --> D7["Document & Live Web Grounding (Cited)"]
+    Router --> D1["1. OMNIS Identity & System Clock (<15ms)"]
+    Router --> D2["2. Session & Live Briefing (<30ms)"]
+    Router --> D3["3. Project Brain (AST · Blast Radius · Git Debt)"]
+    Router --> D4["4. Google Workspace (DPAPI Local Cache)"]
+    Router --> D5["5. Second Brain Memory (Decisions & User Intel)"]
+    Router --> D6["6. Workflow Studio (App Build · Verified SQL Data)"]
+    Router --> D7["7. Document Context (PDF · PPTX · DOCX · XLSX)"]
+    Router --> D8["8. General Intelligence & Live Web Grounding"]
 
-    D3 & D4 & D5 & D6 & D7 --> Agg["EvidenceAggregator"]
-    Agg --> Rel["RelevanceEngine (0.0 - 1.0 Scoring) + ProjectIsolationLayer"]
+    D3 & D4 & D5 & D6 & D7 & D8 --> Agg["EvidenceAggregator"]
+    Agg --> Rel["RelevanceEngine (0.0 - 1.0 Heuristic) + ProjectIsolationLayer"]
     Rel --> Conf["ConflictEngine + InsightGraph (2+ Source Corroboration)"]
-    Conf --> Act["ActionEngine + Confidence Calibration"]
+    Conf --> Act["ActionEngine + Confidence Heuristic"]
 
     Act --> Routing["3-Mode AI Router + Ponytail (PII Redaction · Compression · Shared Context Envelope)"]
     Routing --> Local["Local Offline (Ollama 7B/14B)"]
@@ -95,7 +96,7 @@ Instead of `Prompt → LLM → Guess`, OMNIS enforces **Evidence First, Model Se
 - **`ProjectIsolationLayer`:** Prevents memories, chats, or specs from Project A from leaking into Project B.
 - **`ConflictEngine`:** Actively flags contradictions across your repository, Google Docs, Gmail, and Memory (e.g., *SQLite in code vs. PostgreSQL 16 required in spec*).
 - **`InsightGraph` & `ActionEngine`:** Synthesizes insights requiring 2+ independent sources into prioritized actions with *Why*, *Evidence Used*, and *Expected Impact*.
-- **Calibrated Confidence & Anti-Hallucination:** Confidence reflects real coverage, freshness, and conflicts — never hardcoded. Missing evidence is reported honestly.
+- **Confidence Heuristic & Missing-Source Disclosure:** Computes a deterministic multi-factor confidence heuristic from evidence coverage, freshness, and conflicts (not a statistically calibrated probability curve — empirical calibration curves are planned). Missing or disconnected sources are reported explicitly.
 - **Online Live Web & Browser Grounding:** In Online/Hybrid modes, OMNIS searches live web sources, reads public pages (with strict SSRF protection), and attaches verifiable source URLs.
 
 ### 3. Project Brain — Deep Repository Intelligence
@@ -108,15 +109,15 @@ Import any existing local repository for 100% disk-grounded engineering analysis
 ### 4. Workflow Studio, Data Analysis & Core Stabilization
 - **Autonomous Full-Stack Synthesis:** Multi-stage planning, architecture, backend/frontend code generation, verification, live stopwatch, task-aware ETA, and pause/resume.
 - **Smart Live App Runner:** Auto-detects and launches **FastAPI, Flask, Streamlit, Vite, React, Next.js, Express, and Static Web Apps** on dynamically allocated free localhost ports — for both OMNIS-built and imported repos.
-- **Local Data Analysis Skill:** Drop any `.csv`, `.xlsx`, `.parquet`, `.tsv`, or JSON file (or synced Google Sheet) directly into Chat or Workflow Studio for local **DuckDB / Pandas** schema profiling, anomaly detection, verified queries, and Obsidian-glass charts — zero cloud data upload.
+- **Local Data Analysis Skill:** Drop any `.csv`, `.tsv`, `.json`, or `.xlsx` file (or synced Google Sheet) directly into Workflow Studio for pure-stdlib parsing and in-memory **SQLite** verified read-only SQL queries, anomaly detection, and Obsidian-glass charts — plus optional **DuckDB** support for `.parquet` files.
 - **Core Panic Button & Stabilization System:** Instantly freezes runaway or stalled workflows, snapshots reasoning/project state, diagnoses the bottleneck, and offers **Safe Resume** without losing work.
 
 ### 5. 3-Mode AI Flexibility (`OmniRoute` + `Ponytail`)
 Never get locked into a single AI vendor:
 - **Local Offline Mode:** 100% private inference via local [Ollama](https://ollama.com) (`qwen2.5-coder:14b`, `llama3.1:8b`, `mxbai-embed-large`).
-- **Online Free-Tier Mode:** Auto-connects local `OmniRoute` (`:20128`) on startup across connected free frontier providers with automatic Ollama fallback if quotas exhaust.
-- **Hybrid Paid Mode (BYOK):** Bring your own OpenAI, Anthropic, or Gemini API keys.
-- **Ponytail Engine:** Automatic PII redaction, prompt token compression, and a single **Canonical Shared Context Envelope** so switching models mid-project never breaks continuity.
+- **Online Mode (Optional External Gateway):** Connects to the third-party open-source [OmniRoute](https://www.npmjs.com/package/omniroute) local gateway (`:20128`) so users can route requests through their own eligible provider API keys (e.g., Google AI Studio) or accounts with automatic local Ollama fallback. *Users are responsible for complying with their chosen AI provider's Terms of Service; official API keys or Local Ollama are recommended for reliability.*
+- **Hybrid Paid Mode (BYOK):** Bring your own OpenAI, Anthropic, or Gemini API keys (stored locally with Windows DPAPI encryption).
+- **Ponytail Engine (Built-In):** OMNIS's own best-effort, pattern-based PII redaction, prompt token compression, and **Canonical Shared Context Envelope** for cross-model continuity. *(Pattern-based redaction reduces accidental leakage but is not a cryptographic guarantee — use Local Mode for sensitive data.)*
 
 ### 6. Second Brain, Google Workspace, World Awareness, Voice & Analytics
 - **Second Brain & Transparent User Intelligence:** Long-term architectural decision memory plus visible, editable local engineering preferences (never a hidden black box).
@@ -150,7 +151,7 @@ Never get locked into a single AI vendor:
 ![OMNIS V2 Investigation Mode](assets/screenshots/v2/04_investigation_mode.png)
 
 ### Workflow Studio & Local Data Analysis Skill
-> Multi-stage full-stack synthesis with live progress, 1-click Live App Runner, and built-in DuckDB/Pandas dataset profiling.
+> Multi-stage full-stack synthesis with live progress, 1-click Live App Runner, and built-in pure-stdlib + SQLite verified SQL dataset profiling (optional DuckDB for Parquet).
 
 ![OMNIS V2 Workflow Studio](assets/screenshots/v2/10_workflow_studio.png)
 
@@ -228,19 +229,37 @@ npm run dev
 
 ---
 
-## Roadmap & Active Development
+## Built vs. Integrated & Attribution
 
-### OMNIS V2.0.0 Core — 100% Complete & Clean-Machine Certified
-- [x] `BrainIntentRouter` (8 isolated domains + Multi-Domain Bridge + `<15ms` deterministic fast paths)
-- [x] Evidence-First Intelligence (`RelevanceEngine`, `ConflictEngine`, `InsightGraph`, `ActionEngine`, Calibrated Confidence)
+OMNIS combines original application systems with established open-source runtimes:
+
+| Component | Origin | Role in OMNIS V2 |
+| :--- | :--- | :--- |
+| **`BrainIntentRouter`, Evidence & Conflict Engine, AST Project Brain, Workflow Studio, Second Brain SQLite Store, `Ponytail` Redaction/Compression, Living Core UI** | **Built in OMNIS** | Core local-first desktop OS, AST/dependency mapping, approval-gated diffs, stdlib+SQLite data engine, PDF generation |
+| **[Ollama](https://ollama.com)** | External integration | Optional local LLM inference runtime for 100% offline mode |
+| **[OmniRoute](https://www.npmjs.com/package/omniroute)** | External integration | Optional local OpenAI-compatible multi-provider gateway (`:20128`) |
+| **FastAPI, SQLAlchemy, Electron, React 18, Vite, Pillow, DuckDB (optional)** | Open-source libraries | Embedded backend, desktop shell, UI rendering, PDF export, optional Parquet reader |
+
+---
+
+## Roadmap, Verification & Known Limitations
+
+### OMNIS V2.0.0 — Delivered Engineering Scope
+- [x] `BrainIntentRouter` (8 isolated domains + Multi-Domain Bridge + deterministic fast paths)
+- [x] Evidence-First Intelligence (`RelevanceEngine`, `ConflictEngine`, `InsightGraph`, `ActionEngine`, multi-factor confidence heuristic)
 - [x] Project Brain (`AST` dependency graph, Blast Radius, Subsystem Localization, Surgical Diffs + Rollback, Smart Live App Runner)
-- [x] 3-Mode `OmniRoute` (auto-connect on boot, portable Node.js bootstrap, instant SQLite provider sync) + `Ponytail` compression, PII redaction & Shared Context Envelope
-- [x] Focus Mode vs. Investigation Mode + 12-Step Spotlight Tutorial + Seamless Window Lifecycle + Core Panic Button & Stabilization
-- [x] Google Workspace Intelligence (DPAPI-encrypted local cache, Calendar 1-hr OS alerts, approval-gated writes)
-- [x] Local Data Analysis Skill (CSV/TSV/JSON/XLSX/Parquet) + `.pptx`/`.pdf` Attachments + OMNIS Analytic Intelligence + 200-DPI Obsidian-Gold PDF Export
-- [x] World Awareness Layer + Online Live Web/Browser Grounding + Local Windows Voice STT/TTS
-- [x] Branded Obsidian-Gold Windows `.exe` installer & portable packaging (`OMNIS-2.0.0-x64.exe`, `SHA256SUMS.txt`)
-- [x] Clean-machine Windows 10 VM certification (zero Python / zero Node.js / zero Ollama, `550/550` pytest, `36/36` Vitest, `0` tracebacks)
+- [x] 3-Mode AI Routing (Local Ollama, optional external OmniRoute gateway with portable Node.js bootstrap & SQLite status sync, Hybrid BYOK) + `Ponytail` pattern-based PII redaction & Shared Context Envelope
+- [x] Focus Mode vs. Investigation Mode + 12-Step Spotlight Tutorial + Core Panic Button & Stabilization
+- [x] Google Workspace Intelligence (BYO Desktop OAuth, DPAPI-encrypted local cache, Calendar 1-hr OS alerts, approval-gated writes)
+- [x] Local Data Analysis Skill (pure-stdlib + SQLite verified SQL for CSV/TSV/JSON/XLSX; optional DuckDB for Parquet) + `.pptx`/`.pdf` Attachments + 200-DPI Branded PDF Export
+- [x] World Awareness Layer + Live Web Grounding + Local Windows Voice STT/TTS + 1-click Air-Gap Mode
+- [x] Windows `.exe` installer & portable packaging (`OMNIS-2.0.0-x64.exe`, `SHA256SUMS.txt`) verified on a clean Windows 10 VM (`550/550` pytest, `36/36` Vitest, `0` tracebacks)
+
+### Known Limitations & Planned Engineering Work (`v2.1`)
+- **Benchmarks are internal regression suites:** The `220/220` conversational suite and `12/12` workflow suite validate internal routing and stability regressions rather than external leaderboard accuracy. A structured **cross-model app-generation pass-rate benchmark** (comparing `3B` / `7B` / `14B` local models vs. cloud models on real builds) is planned next.
+- **Confidence scoring is a heuristic:** Current confidence values are deterministic heuristics based on evidence coverage, freshness, and conflicts — not yet empirically calibrated via a reliability curve.
+- **Legacy backend modularization:** V2 hardened security boundaries (`LocalhostOriginFirewallASGIMiddleware`, constant-time `X-OMNIS-Session` token auth, and split `app/api/system.py` & `app/api/attachments.py`), while decomposing the remaining monolithic `app/api/routes.py` and consolidating legacy `/search/*` endpoints is queued for `v2.1`.
+- **Provider Terms of Service:** Online routing via OmniRoute is optional; users are responsible for complying with their chosen provider's Terms of Service (official API keys or Local Ollama are recommended).
 
 > [!IMPORTANT]
 > ### Autonomous Computer Use Agent (CUA) — Under Active Development (V2.5)
