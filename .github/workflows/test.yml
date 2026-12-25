@@ -63,7 +63,7 @@ jobs:
         env:
           VITE_API_URL: http://127.0.0.1:8001
           OMNIS_API_URL: http://127.0.0.1:8001
-      - run: npx playwright test e2e/first-run-onboarding.spec.ts e2e/routes.spec.ts e2e/projects-lifecycle.spec.ts e2e/autonomous-engine.spec.ts
+      - run: npx playwright test e2e/routes.spec.ts e2e/v2-experience-e2e.spec.ts
         working-directory: desktop
         env:
           PLAYWRIGHT_PYTHON: python
