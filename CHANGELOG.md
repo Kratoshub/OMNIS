@@ -2,6 +2,21 @@
 
 All notable changes to **OMNIS** are documented in this file.
 
+## [2.1.0] — 2026-12-26 (OMNIS V2.1.0 — Native macOS Desktop Edition)
+### Added — Native macOS Support (Apple Silicon `arm64` & Intel `x64`)
+- **Native macOS `.dmg` & `.zip` Packaging (`desktop/package.json`, `desktop/scripts/build-backend.mjs`):** Added a cross-platform Node.js PyInstaller sidecar builder (`npm run build:backend`) and native `electron-builder` macOS `.dmg` + `.zip` targets (`OMNIS-2.1.0-mac-arm64.dmg` for M1/M2/M3/M4 and `OMNIS-2.1.0-mac-x64.dmg` for Intel Macs) with `1024×1024` icon packaging and drag-to-Applications layout.
+- **Native macOS Desktop Chrome & Menus (`desktop/electron/main.ts`, `preload.ts`, `WorkspaceShell.tsx`):** Enabled `hiddenInset` frameless titlebar with centered macOS traffic lights (`trafficLightPosition`), topbar left clearance (`84px`) without duplicate Windows control buttons, `⌘ K` shortcut indicator, standard macOS Application & Edit menus (native `⌘C`/`⌘V`/`⌘X`/`⌘A`/`⌘Q`), and Homebrew/local `PATH` augmentation (`/opt/homebrew/bin:/usr/local/bin`) for Finder-launched `.app` bundles.
+- **Apple Silicon Metal & macOS Runtime Support (`app/hardware.py`, `installer.py`, `voice_engine.py`, `omniroute_engine.py`, `token_vault.py`):**
+  - Detects Apple Silicon chip brand (`sysctl machdep.cpu.brand_string`) and Unified Memory Metal capacity (`~75%` of RAM) for accurate local model tier recommendations.
+  - Auto-discovers macOS Ollama binaries (`/opt/homebrew/bin/ollama`, `/usr/local/bin/ollama`, `/Applications/Ollama.app/...`) and provides macOS install guidance (`brew install --cask ollama`).
+  - Added offline macOS voice synthesis via built-in `say` + `afconvert` (zero external API keys).
+  - Added macOS portable Node.js LTS `.tar.gz` (`darwin-arm64` / `darwin-x64`) auto-bootstrap and POSIX binary discovery for 1-click OmniRoute setup.
+  - Reports clear `macOS Authenticated Local Vault (0600 Key)` token protection on macOS.
+- **Automated macOS + Windows Release Pipeline (`.github/workflows/release.yml`):** Added matrix builds on `macos-15` (`arm64`) and `macos-15-intel` (`x64`) alongside `windows-latest`, running full `pytest` + `Vitest`, live macOS frozen-sidecar `/health` smoke tests, `hdiutil` DMG mount & sidecar verification, and unified `SHA256SUMS.txt` publishing.
+- **Cross-Platform Unit Tests (`tests/test_macos_compatibility.py`):** Added automated unit tests covering Apple Silicon Metal detection, macOS token vault labeling, macOS `say` detection, Ollama macOS guidance, and POSIX OmniRoute `PATH` augmentation.
+
+---
+
 ## [2.0.0] — 2026-12-25 (OMNIS V2.0.0 — Local-First Personal Intelligence OS)
 ### Major Architecture & Experience Overhaul
 - **Living Intelligence OS & Dual-Theme Design System:** Rebuilt the Electron + React desktop experience around the **Living Core** (3D WebGL + 2D Lite, 10 reactive states including `STABILIZING`), **Obsidian Black + Brushed Gold + Intelligence Cyan** dark mode and **Alabaster Light** theme, Focus/Builder/Research workspace modes, frameless Home ambient HUDs with morphing topbar clock, `Ctrl+K` Command Palette, and seamless awakening/sleep transitions.

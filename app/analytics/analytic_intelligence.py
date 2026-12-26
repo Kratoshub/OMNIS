@@ -1306,7 +1306,7 @@ class AnalyticIntelligenceService:
             pass
         meta = {
             "installed_at": datetime.now(UTC).isoformat(timespec="seconds"),
-            "version": "2.0.0",
+            "version": "2.1.0",
         }
         try:
             self._storage_path.parent.mkdir(parents=True, exist_ok=True)

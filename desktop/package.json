@@ -1,6 +1,6 @@
 {
   "name": "omnis-desktop",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "license": "Apache-2.0",
   "author": "sivabalajipilla",
@@ -14,9 +14,12 @@
     "build": "npm run build:renderer && npm run build:electron",
     "build:renderer": "tsc -b && vite build",
     "build:electron": "tsc -p tsconfig.electron.json",
-    "build:backend": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-backend.ps1",
+    "build:backend": "node scripts/build-backend.mjs",
     "build:installer": "electron-builder --win nsis --x64 --publish never",
     "build:portable": "electron-builder --win portable --x64 --publish never",
+    "build:mac": "electron-builder --mac dmg zip --publish never",
+    "build:mac:arm64": "electron-builder --mac dmg zip --arm64 --publish never",
+    "build:mac:x64": "electron-builder --mac dmg zip --x64 --publish never",
     "test": "vitest run",
     "test:e2e": "cross-env VITE_API_URL=http://127.0.0.1:8001 npm run build && cross-env VITE_API_URL=http://127.0.0.1:8001 playwright test",
     "preview": "vite preview"
@@ -77,6 +80,50 @@
     },
     "portable": {
       "artifactName": "OMNIS-${version}-portable-${arch}.exe"
+    },
+    "mac": {
+      "icon": "build/icon.png",
+      "category": "public.app-category.developer-tools",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "identity": null,
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "OMNIS-${version}-mac-${arch}.${ext}"
+    },
+    "dmg": {
+      "title": "OMNIS ${version}",
+      "window": {
+        "width": 540,
+        "height": 380
+      },
+      "contents": [
+        {
+          "x": 140,
+          "y": 190,
+          "type": "file"
+        },
+        {
+          "x": 400,
+          "y": 190,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ]
     }
   },
   "dependencies": {

@@ -15,10 +15,12 @@ import atexit
 import base64
 import json
 import os
+import platform
 import re
 import shutil
 import socket
 import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -449,6 +451,31 @@ class OmniRouteEngine:
         return base / "runtime" / "node"
 
     @classmethod
+    def _posix_extra_bin_dirs(cls) -> list[Path]:
+        """Standard macOS/POSIX binary search directories (Finder-launched .app bundles have minimal PATH)."""
+        managed = cls._managed_node_dir()
+        dirs = [
+            managed / "bin",
+            managed,
+            Path.home() / ".npm-global" / "bin",
+            Path("/opt/homebrew/bin"),
+            Path("/usr/local/bin"),
+        ]
+        return [d for d in dirs if d.is_dir()]
+
+    @classmethod
+    def _augmented_path(cls, current_path: str) -> str:
+        if sys.platform == "win32":
+            managed = cls._managed_node_dir()
+            if managed.is_dir():
+                return f"{managed}{os.pathsep}{current_path}"
+            return current_path
+        extras = [str(d) for d in cls._posix_extra_bin_dirs()]
+        if not extras:
+            return current_path
+        return os.pathsep.join([*extras, current_path])
+
+    @classmethod
     def _find_omniroute_bin(cls) -> str | None:
         if os.name == "nt":
             managed = cls._managed_node_dir() / "omniroute.cmd"
@@ -463,6 +490,10 @@ class OmniRouteEngine:
                 if candidate.is_file():
                     return str(candidate)
             return None
+        for d in cls._posix_extra_bin_dirs():
+            candidate = d / "omniroute"
+            if candidate.is_file():
+                return str(candidate)
         return shutil.which("omniroute")
 
     @classmethod
@@ -472,23 +503,37 @@ class OmniRouteEngine:
             if managed.is_file():
                 return str(managed)
             return shutil.which("npm.cmd") or shutil.which("npm")
+        for d in cls._posix_extra_bin_dirs():
+            candidate = d / "npm"
+            if candidate.is_file():
+                return str(candidate)
         return shutil.which("npm")
 
     def _ensure_portable_node(self) -> str | None:
-        """Auto-download official portable Node.js LTS zip on Windows when Node/npm is absent (zero admin UAC)."""
-        if os.name != "nt":
-            return None
+        """Auto-download official portable Node.js LTS on Windows or macOS when Node/npm is absent."""
         node_dir = self._managed_node_dir()
-        npm_cmd = node_dir / "npm.cmd"
-        if npm_cmd.is_file() and (node_dir / "node.exe").is_file():
-            return str(npm_cmd)
+        if os.name == "nt":
+            npm_cmd = node_dir / "npm.cmd"
+            if npm_cmd.is_file() and (node_dir / "node.exe").is_file():
+                return str(npm_cmd)
+        elif sys.platform == "darwin":
+            npm_bin = node_dir / "bin" / "npm"
+            if npm_bin.is_file() and (node_dir / "bin" / "node").is_file():
+                return str(npm_bin)
+        else:
+            return None
 
+        import tarfile
         import zipfile
 
         node_ver = "v22.14.0"
-        zip_name = f"node-{node_ver}-win-x64.zip"
-        url = f"https://nodejs.org/dist/{node_ver}/{zip_name}"
-        zip_path = node_dir.parent / zip_name
+        if os.name == "nt":
+            archive_name = f"node-{node_ver}-win-x64.zip"
+        else:
+            mac_arch = "arm64" if platform.machine().lower() in {"arm64", "aarch64"} else "x64"
+            archive_name = f"node-{node_ver}-darwin-{mac_arch}.tar.gz"
+        url = f"https://nodejs.org/dist/{node_ver}/{archive_name}"
+        archive_path = node_dir.parent / archive_name
         node_dir.parent.mkdir(parents=True, exist_ok=True)
         self._set_progress(
             active=True,
@@ -502,10 +547,10 @@ class OmniRouteEngine:
         try:
             with httpx.Client(timeout=180.0, follow_redirects=True) as client, client.stream("GET", url) as resp:
                 resp.raise_for_status()
-                with zip_path.open("wb") as out:
-                        for chunk in resp.iter_bytes(chunk_size=131072):
-                            if chunk:
-                                out.write(chunk)
+                with archive_path.open("wb") as out:
+                    for chunk in resp.iter_bytes(chunk_size=131072):
+                        if chunk:
+                            out.write(chunk)
             self._set_progress(
                 active=True,
                 stage="installing_node",
@@ -517,9 +562,16 @@ class OmniRouteEngine:
             extract_tmp = node_dir.parent / "_node_extract_tmp"
             if extract_tmp.exists():
                 shutil.rmtree(extract_tmp, ignore_errors=True)
-            with zipfile.ZipFile(zip_path, "r") as zf:
-                zf.extractall(extract_tmp)
-            inner = next((p for p in extract_tmp.iterdir() if p.is_dir() and (p / "node.exe").is_file()), None)
+            if os.name == "nt":
+                with zipfile.ZipFile(archive_path, "r") as zf:
+                    zf.extractall(extract_tmp)
+                inner = next((p for p in extract_tmp.iterdir() if p.is_dir() and (p / "node.exe").is_file()), None)
+                expected_npm = node_dir / "npm.cmd"
+            else:
+                with tarfile.open(archive_path, "r:gz") as tf:
+                    tf.extractall(extract_tmp)
+                inner = next((p for p in extract_tmp.iterdir() if p.is_dir() and (p / "bin" / "node").is_file()), None)
+                expected_npm = node_dir / "bin" / "npm"
             if inner is None:
                 return None
             if node_dir.exists():
@@ -527,12 +579,12 @@ class OmniRouteEngine:
             shutil.move(str(inner), str(node_dir))
             shutil.rmtree(extract_tmp, ignore_errors=True)
             try:
-                zip_path.unlink(missing_ok=True)
+                archive_path.unlink(missing_ok=True)
             except OSError:
                 pass
-            if npm_cmd.is_file():
+            if expected_npm.is_file():
                 self._append_log(f"Portable Node.js ready at {node_dir}")
-                return str(npm_cmd)
+                return str(expected_npm)
             return None
         except Exception as exc:  # noqa: BLE001
             self._append_log(f"Portable Node.js bootstrap failed: {exc}")
@@ -1323,10 +1375,13 @@ class OmniRouteEngine:
             install_env["NPM_CONFIG_AUDIT"] = "false"
             managed_node = self._managed_node_dir()
             using_portable = managed_node.is_dir() and str(managed_node).lower() in str(npm_bin).lower()
-            if managed_node.is_dir():
-                install_env["PATH"] = f"{managed_node}{os.pathsep}{install_env.get('PATH', '')}"
-            node_exe = managed_node / "node.exe"
-            npm_cli_js = managed_node / "node_modules" / "npm" / "bin" / "npm-cli.js"
+            install_env["PATH"] = self._augmented_path(install_env.get("PATH", ""))
+            node_exe = (managed_node / "node.exe") if os.name == "nt" else (managed_node / "bin" / "node")
+            npm_cli_js = (
+                managed_node / "node_modules" / "npm" / "bin" / "npm-cli.js"
+                if os.name == "nt"
+                else managed_node / "lib" / "node_modules" / "npm" / "bin" / "npm-cli.js"
+            )
             if using_portable and node_exe.is_file() and npm_cli_js.is_file():
                 npm_cmd_args = [
                     str(node_exe),
@@ -1454,9 +1509,7 @@ class OmniRouteEngine:
             terminate_process_tree(old_proc, timeout=3.0)
 
         env = dict(os.environ)
-        managed_node = self._managed_node_dir()
-        if managed_node.is_dir():
-            env["PATH"] = f"{managed_node}{os.pathsep}{env.get('PATH', '')}"
+        env["PATH"] = self._augmented_path(env.get("PATH", ""))
         env["OMNIROUTE_SERVER_HOST"] = "127.0.0.1"
         env["HOSTNAME"] = "127.0.0.1"
         env["PORT"] = port
@@ -1685,6 +1738,8 @@ class OmniRouteEngine:
         cmd = [bin_path, "oauth", "start", "--provider", clean]
         if clean == "kiro":
             cmd.extend(["--social", "google"])
+        oauth_env = dict(os.environ)
+        oauth_env["PATH"] = self._augmented_path(oauth_env.get("PATH", ""))
         popen_kwargs: dict[str, Any] = {
             "stdout": subprocess.PIPE,
             "stderr": subprocess.STDOUT,
@@ -1692,6 +1747,7 @@ class OmniRouteEngine:
             "encoding": "utf-8",
             "errors": "replace",
             "bufsize": 1,
+            "env": oauth_env,
         }
         if os.name == "nt":
             popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)

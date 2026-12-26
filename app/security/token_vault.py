@@ -135,7 +135,11 @@ def _local_unprotect(blob: bytes) -> bytes:
 
 def encryption_backend_label() -> str:
     """Human-readable label describing the active local token protection mechanism."""
-    return "Windows DPAPI (OS User-Bound Encryption)" if _dpapi_available() else "Authenticated Local Vault (0600 Key)"
+    if _dpapi_available():
+        return "Windows DPAPI (OS User-Bound Encryption)"
+    if sys.platform == "darwin":
+        return "macOS Authenticated Local Vault (0600 Key)"
+    return "Authenticated Local Vault (0600 Key)"
 
 
 def is_encrypted_secret(value: str | None) -> bool:

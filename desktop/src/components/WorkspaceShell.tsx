@@ -536,13 +536,14 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
 
   const meta = CORE_STATE_META[coreState];
   const badgeCount = unreadCount + approvals.length;
+  const isMacDesktop = typeof window !== "undefined" && window.omnisDesktop?.platform === "darwin";
   const hasDesktopWindowControls =
-    typeof window !== "undefined" && typeof window.omnisDesktop?.windowControl === "function";
+    typeof window !== "undefined" && typeof window.omnisDesktop?.windowControl === "function" && !isMacDesktop;
   const shortModel = telemetry.activeModel ? telemetry.activeModel.split(":")[0] : "";
 
   return (
     <LayoutGroup>
-      <div className="omnis-os-root" data-workspace-mode={workspaceMode}>
+      <div className="omnis-os-root" data-workspace-mode={workspaceMode} data-platform={isMacDesktop ? "darwin" : "default"}>
         <div className="omnis-ambient-aura" aria-hidden="true" />
         <div className="omnis-refraction-orb" aria-hidden="true" />
         <div className="omnis-ambient-backdrop" aria-hidden="true" />
@@ -570,7 +571,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
               className="omnis-topbar-action-btn"
               onClick={() => toggleCommandPalette(true)}
             >
-              <kbd>Ctrl K</kbd> Command
+              <kbd>{isMacDesktop ? "⌘ K" : "Ctrl K"}</kbd> Command
             </button>
             <AnimatePresence>
               {!isHome && (

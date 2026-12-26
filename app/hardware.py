@@ -259,7 +259,16 @@ def _ram_gb() -> float:
 
 
 def _gpu_info() -> tuple[float, str]:
-    """Total memory (GB) and name of the largest NVIDIA GPU, or (0.0, fallback)."""
+    """Total memory (GB) and name of the largest GPU (NVIDIA or Apple Silicon Metal)."""
+    if sys.platform == "darwin":
+        if platform.machine().lower() in {"arm64", "aarch64"}:
+            total_ram = _ram_gb()
+            # macOS allocates up to ~75% of Unified Memory to Metal GPU workloads (Ollama / llama.cpp).
+            metal_gb = round(total_ram * 0.75, 1)
+            chip = _cpu_name()
+            label = f"{chip} Unified Memory (Metal)" if chip and chip != "Unknown CPU" else "Apple Silicon Unified Memory (Metal)"
+            return metal_gb, label
+        return 0.0, "macOS Integrated / Discrete GPU (CPU/Metal)"
     exe = shutil.which("nvidia-smi")
     if not exe:
         return 0.0, "No dedicated NVIDIA GPU detected"
@@ -301,6 +310,20 @@ def _cpu_name() -> str:
                 if isinstance(name, str) and name.strip():
                     return name.strip()
         except OSError:
+            pass
+    elif sys.platform == "darwin":
+        try:
+            out = subprocess.run(
+                ["sysctl", "-n", "machdep.cpu.brand_string"],
+                capture_output=True,
+                text=True,
+                timeout=3,
+                check=True,
+            )
+            brand = out.stdout.strip()
+            if brand:
+                return brand
+        except (OSError, subprocess.SubprocessError):
             pass
     proc = platform.processor().strip()
     return proc or platform.machine() or "Unknown CPU"

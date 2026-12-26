@@ -15,6 +15,7 @@ interface BackendStartupDiagnostics {
 
 interface Window {
   omnisDesktop?: {
+    platform?: string;
     getBackendUrl?: () => string;
     getStartupDiagnostics?: () => Promise<BackendStartupDiagnostics>;
     request: (url: string, init?: RequestInit, requestId?: string) => Promise<unknown>;

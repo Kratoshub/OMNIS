@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -59,6 +60,16 @@ class OllamaModelInstaller:
             candidates = [
                 Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama.exe",
                 Path(os.environ.get("ProgramFiles", "")) / "Ollama" / "ollama.exe",
+            ]
+            for candidate in candidates:
+                if candidate.is_file():
+                    return candidate
+        elif sys.platform == "darwin":
+            candidates = [
+                Path("/opt/homebrew/bin/ollama"),
+                Path("/usr/local/bin/ollama"),
+                Path("/Applications/Ollama.app/Contents/Resources/ollama"),
+                Path.home() / "Applications" / "Ollama.app" / "Contents" / "Resources" / "ollama",
             ]
             for candidate in candidates:
                 if candidate.is_file():
@@ -137,15 +148,19 @@ class OllamaModelInstaller:
                 return
 
         if os.name != "nt":
+            is_mac = sys.platform == "darwin"
             yield {
                 "event_type": "ollama_status",
                 "stage": "failed",
                 "reachable": False,
                 "detail": (
-                    "Automatic Ollama installation is supported on Windows. "
+                    "Install Ollama for macOS via ollama.com/download/mac (or `brew install --cask ollama`), "
+                    "launch Ollama.app, and click Re-check."
+                    if is_mac
+                    else "Automatic Ollama installation is supported on Windows. "
                     "Please install Ollama from ollama.com/download and click Re-check."
                 ),
-                "manual_url": "https://ollama.com/download",
+                "manual_url": "https://ollama.com/download/mac" if is_mac else "https://ollama.com/download",
             }
             return
 

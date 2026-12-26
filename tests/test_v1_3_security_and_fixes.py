@@ -186,12 +186,12 @@ def test_live_app_runner_reports_unhealthy_process_as_not_running(tmp_path: Path
 # ---------------------------------------------------------------------------
 def test_version_metadata_is_unified_to_1_3_0() -> None:
     repo = Path(__file__).resolve().parents[1]
-    assert 'version = "2.0.0"' in (repo / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'version="2.0.0"' in (repo / "app" / "main.py").read_text(encoding="utf-8")
+    assert 'version = "2.1.0"' in (repo / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'version="2.1.0"' in (repo / "app" / "main.py").read_text(encoding="utf-8")
     pkg = json.loads((repo / "desktop" / "package.json").read_text(encoding="utf-8"))
     lock = json.loads((repo / "desktop" / "package-lock.json").read_text(encoding="utf-8"))
-    assert pkg["version"] == "2.0.0"
-    assert lock["version"] == "2.0.0"
+    assert pkg["version"] == "2.1.0"
+    assert lock["version"] == "2.1.0"
 
 
 # ---------------------------------------------------------------------------

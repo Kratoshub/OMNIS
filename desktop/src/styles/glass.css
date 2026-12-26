@@ -568,6 +568,10 @@ html,
   border-bottom-color: rgba(15, 23, 36, 0.08);
 }
 
+[data-platform="darwin"] .omnis-topbar {
+  padding-left: 84px;
+}
+
 .omnis-topbar button,
 .omnis-topbar a,
 .omnis-topbar input {

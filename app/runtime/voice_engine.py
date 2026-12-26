@@ -16,6 +16,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import wave
@@ -104,6 +105,8 @@ class SignatureVoiceEngine:
             return "piper_neural_local"
         if os.name == "nt":
             return "windows_sapi_signature"
+        if sys.platform == "darwin" and shutil.which("say") and shutil.which("afconvert"):
+            return "macos_say_signature"
         return "browser_speech_fallback"
 
     def get_status(self, user_id: str) -> dict[str, Any]:
@@ -171,12 +174,48 @@ class SignatureVoiceEngine:
             finally:
                 wav_path.unlink(missing_ok=True)
 
+        # macOS built-in `say` + `afconvert` local WAV synthesis (100% offline, zero API keys!)
+        if sys.platform == "darwin" and shutil.which("say") and shutil.which("afconvert"):
+            with tempfile.NamedTemporaryFile(suffix=".aiff", delete=False) as tf_aiff:
+                aiff_path = Path(tf_aiff.name)
+            with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tf_wav:
+                wav_path = Path(tf_wav.name)
+            try:
+                wpm = max(130, min(260, 185 + (rate * 20)))
+                say_res = subprocess.run(
+                    ["say", "-r", str(wpm), "-o", str(aiff_path), "--", spoken],
+                    capture_output=True,
+                    text=True,
+                    timeout=12,
+                    check=False,
+                )
+                if say_res.returncode == 0 and aiff_path.is_file() and aiff_path.stat().st_size > 100:
+                    conv_res = subprocess.run(
+                        ["afconvert", "-f", "WAVE", "-d", "LEI16", str(aiff_path), str(wav_path)],
+                        capture_output=True,
+                        text=True,
+                        timeout=10,
+                        check=False,
+                    )
+                    if conv_res.returncode == 0 and wav_path.is_file() and wav_path.stat().st_size > 100:
+                        return (wav_path.read_bytes(), "macos_say_signature")
+            except Exception:  # noqa: BLE001
+                pass
+            finally:
+                aiff_path.unlink(missing_ok=True)
+                wav_path.unlink(missing_ok=True)
+
         return (_generate_silent_wav_fallback(0.25), "fallback_silence")
 
     def listen_once(self, *, timeout_seconds: int = 8) -> dict[str, Any]:
         """Capture one spoken utterance locally via Windows built-in System.Speech.Recognition (0 API keys, Electron-safe)."""
         if os.name != "nt":
-            return {"ok": False, "transcript": "", "engine": "unavailable", "error": "Local Windows STT requires Windows."}
+            return {
+                "ok": False,
+                "transcript": "",
+                "engine": "browser_web_speech",
+                "error": "Native offline STT uses browser Web Speech on macOS/Linux.",
+            }
         timeout_clamped = max(3, min(20, int(timeout_seconds)))
         ps_script = (
             "Add-Type -AssemblyName System.Speech; "

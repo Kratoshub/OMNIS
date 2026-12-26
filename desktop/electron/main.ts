@@ -221,8 +221,13 @@ async function ensureLocalBackendRunning(): Promise<void> {
     const defaultProjectsRoot = path.join(userDataDir, "projects");
     fs.mkdirSync(defaultProjectsRoot, { recursive: true });
 
+    const basePath = process.env.PATH || "";
+    const augmentedPath = process.platform === "darwin"
+      ? `/opt/homebrew/bin:/usr/local/bin:${basePath}`
+      : basePath;
     const childEnv: NodeJS.ProcessEnv = {
       ...process.env,
+      PATH: augmentedPath,
       OMNIS_BACKEND_PORT: String(port),
       OMNIS_BACKEND_HOST: "127.0.0.1",
       OMNIS_DATABASE_PATH: process.env.OMNIS_DATABASE_PATH || defaultDbPath,
@@ -874,6 +879,7 @@ async function fadeOutAndFinishClose(win: BrowserWindow): Promise<void> {
 }
 
 function createWindow(): BrowserWindow {
+  const isMac = process.platform === "darwin";
   const window = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -882,7 +888,8 @@ function createWindow(): BrowserWindow {
     show: false,
     opacity: 0,
     backgroundColor: "#050505",
-    titleBarStyle: "hidden",
+    titleBarStyle: isMac ? "hiddenInset" : "hidden",
+    ...(isMac ? { trafficLightPosition: { x: 14, y: 12 } } : {}),
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
@@ -891,7 +898,9 @@ function createWindow(): BrowserWindow {
       sandbox: true,
     },
   });
-  window.setMenuBarVisibility(false);
+  if (!isMac) {
+    window.setMenuBarVisibility(false);
+  }
   window.once("ready-to-show", () => {
     showWindowSmoothly(window, 300);
   });
@@ -1028,7 +1037,59 @@ ipcMain.handle(
   },
 );
 
+function setupMacApplicationMenu(): void {
+  if (process.platform !== "darwin") return;
+  const template: Electron.MenuItemConstructorOptions[] = [
+    {
+      label: app.name,
+      submenu: [
+        { role: "about" },
+        { type: "separator" },
+        { role: "services" },
+        { type: "separator" },
+        { role: "hide" },
+        { role: "hideOthers" },
+        { role: "unhide" },
+        { type: "separator" },
+        {
+          label: "Quit OMNIS",
+          accelerator: "Command+Q",
+          click: () => {
+            isQuitting = true;
+            app.quit();
+          },
+        },
+      ],
+    },
+    {
+      label: "Edit",
+      submenu: [
+        { role: "undo" },
+        { role: "redo" },
+        { type: "separator" },
+        { role: "cut" },
+        { role: "copy" },
+        { role: "paste" },
+        { role: "pasteAndMatchStyle" },
+        { role: "delete" },
+        { role: "selectAll" },
+      ],
+    },
+    {
+      label: "Window",
+      submenu: [
+        { role: "minimize" },
+        { role: "zoom" },
+        { type: "separator" },
+        { role: "front" },
+      ],
+    },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
 app.whenReady().then(async () => {
+  setupMacApplicationMenu();
   await ensureLocalBackendRunning();
   const window = createWindow();
   if (process.argv.includes("--smoke-test")) {

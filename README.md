@@ -10,7 +10,8 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Release-v2.0.0-d4af37.svg" alt="OMNIS V2.0.0" />
+  <img src="https://img.shields.io/badge/Release-v2.1.0-d4af37.svg" alt="OMNIS V2.1.0" />
+  <img src="https://img.shields.io/badge/Platforms-Windows_%7C_macOS_(Apple_Silicon_%26_Intel)-38bdf8.svg" alt="Windows & macOS" />
   <img src="https://img.shields.io/badge/License-Apache_2.0-22d3ee.svg" alt="License: Apache-2.0" />
   <img src="https://img.shields.io/github/downloads/Kratoshub/OMNIS/total?color=22c55e&label=Downloads" alt="GitHub Downloads" />
   <img src="https://img.shields.io/badge/Python-3.11%2B-3776AB.svg" alt="Python 3.11+" />
@@ -116,14 +117,14 @@ Import any existing local repository for 100% disk-grounded engineering analysis
 Never get locked into a single AI vendor:
 - **Local Offline Mode:** 100% private inference via local [Ollama](https://ollama.com) (`qwen2.5-coder:14b`, `llama3.1:8b`, `mxbai-embed-large`).
 - **Online Mode (Optional External Gateway):** Connects to the third-party open-source [OmniRoute](https://www.npmjs.com/package/omniroute) local gateway (`:20128`) so users can route requests through their own eligible provider API keys (e.g., Google AI Studio) or accounts with automatic local Ollama fallback. *Users are responsible for complying with their chosen AI provider's Terms of Service; official API keys or Local Ollama are recommended for reliability.*
-- **Hybrid Paid Mode (BYOK):** Bring your own OpenAI, Anthropic, or Gemini API keys (stored locally with Windows DPAPI encryption).
+- **Hybrid Paid Mode (BYOK):** Bring your own OpenAI, Anthropic, or Gemini API keys (stored locally with Windows DPAPI on Windows or a `0600` authenticated local vault on macOS).
 - **Ponytail Engine (Built-In):** OMNIS's own best-effort, pattern-based PII redaction, prompt token compression, and **Canonical Shared Context Envelope** for cross-model continuity. *(Pattern-based redaction reduces accidental leakage but is not a cryptographic guarantee — use Local Mode for sensitive data.)*
 
 ### 6. Second Brain, Google Workspace, World Awareness, Voice & Analytics
 - **Second Brain & Transparent User Intelligence:** Long-term architectural decision memory plus visible, editable local engineering preferences (never a hidden black box).
-- **Google Workspace Intelligence *(Opt-In)*:** Local OAuth loopback sign-in with Windows DPAPI encryption for Gmail, Calendar (1-hour native Windows meeting alerts), Drive, Docs, Sheets, Tasks, and Forms — every write action requires explicit approval.
+- **Google Workspace Intelligence *(Opt-In)*:** Local OAuth loopback sign-in with OS-backed local token encryption for Gmail, Calendar (1-hour native OS meeting alerts), Drive, Docs, Sheets, Tasks, and Forms — every write action requires explicit approval.
 - **World Awareness Layer:** Live, mission-aligned tech & engineering signal radar directly in the left rail and Home HUD.
-- **Voice Interaction:** Local Windows Speech Recognition (`System.Speech`) + unified OMNIS voice output across all modes.
+- **Voice Interaction:** Local offline speech synthesis (`System.Speech` on Windows, native `say` + `afconvert` on macOS) and voice input across all modes.
 - **OMNIS Analytic Intelligence:** Tracks real usage, workflows, memory growth, and Ponytail token savings from your install date, with **Branded Obsidian & Gold PDF Export**.
 
 ---
@@ -188,14 +189,46 @@ OMNIS V2 is engineered from the ground up around **permanent local ownership** a
 
 ## Installation
 
-### Windows 1-Click Installer (Recommended — Zero Prerequisites)
-Download **`OMNIS-2.0.0-x64.exe`** (or portable **`OMNIS-2.0.0-portable-x64.exe`**) from [GitHub Releases](https://github.com/Kratoshub/OMNIS/releases) and verify with `SHA256SUMS.txt`:
+### macOS Desktop (`.dmg` — Apple Silicon & Intel)
+Download the native macOS disk image from [GitHub Releases](https://github.com/Kratoshub/OMNIS/releases) and verify with `SHA256SUMS.txt` (`shasum -a 256 -c SHA256SUMS.txt`):
+- **Apple Silicon (M1 / M2 / M3 / M4):** **`OMNIS-2.1.0-mac-arm64.dmg`**
+- **Intel Macs (x86_64):** **`OMNIS-2.1.0-mac-x64.dmg`**
+
+1. Open the `.dmg` and drag **OMNIS.app** into your **Applications** folder.
+2. **macOS Gatekeeper Note:** Because this open-source community release is not yet Apple Developer notarized, macOS may show *"OMNIS cannot be opened because the developer cannot be verified"* on first launch. Either **Control-click (Right-click) `OMNIS.app` → Open**, or run once in Terminal:
+   ```bash
+   xattr -dr com.apple.quarantine /Applications/OMNIS.app
+   ```
+3. **Zero prerequisites for Online Mode:** OMNIS bundles its native Python FastAPI sidecar inside `OMNIS.app` and auto-bootstraps portable Node.js for 1-click OmniRoute setup. For 100% offline **Local Mode**, install [Ollama for macOS](https://ollama.com/download/mac) (`brew install --cask ollama`) — OMNIS automatically detects Apple Silicon Unified Memory (Metal) for hardware tier sizing.
+
+### Windows 1-Click Installer (`.exe` — Zero Prerequisites)
+Download **`OMNIS-2.1.0-x64.exe`** (or portable **`OMNIS-2.1.0-portable-x64.exe`**) from [GitHub Releases](https://github.com/Kratoshub/OMNIS/releases) and verify with `SHA256SUMS.txt`:
 - **No Python, Node.js, or Ollama required upfront** — OMNIS bundles its embedded intelligence engine and automatically bootstraps portable Node.js for 1-click OmniRoute setup, or lets you install Local Ollama tiers directly inside the app.
 - **Windows SmartScreen Note:** Because this open-source community release is not EV code-signed yet, Windows Defender SmartScreen may display *"Windows protected your PC"* on first run. Click **More info → Run anyway**, verify the SHA-256 hash against `SHA256SUMS.txt`, or build directly from source below.
 
 ### Developer Setup (From Source — Branch `v2`)
 **Prerequisites:** Python `3.11+`, Node.js `22.12+`, and [Ollama](https://ollama.com) *(optional if using Online Free-Tier Mode)*.
 
+**macOS / Linux:**
+```bash
+git clone -b v2 https://github.com/Kratoshub/OMNIS.git
+cd OMNIS
+
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev,test]"
+cp .env.example .env
+
+cd desktop && npm install && npm run build && cd ..
+
+# Terminal 1: Embedded FastAPI Intelligence Core
+python3 scripts/start_backend.py
+
+# Terminal 2: OMNIS V2 Electron Desktop Shell
+cd desktop && VITE_DEV_SERVER_URL=http://localhost:5173 npm run dev
+```
+
+**Windows (PowerShell):**
 ```powershell
 git clone -b v2 https://github.com/Kratoshub/OMNIS.git
 cd OMNIS
@@ -221,11 +254,11 @@ npm run dev
 ### Recommended Disk & Hardware Footprint
 | Mode | Disk Space | Requirements |
 | :--- | :---: | :--- |
-| **Online-First (OmniRoute Free Tiers)** | **~1 GB** | Any Windows laptop · 0 GB local models needed |
-| **Balanced Local + Online (Recommended)** | **~6 GB** | 16 GB RAM · 1× 7B/8B Ollama model (`qwen2.5-coder:7b` / `llama3.1:8b`) |
-| **Power-User Workstation** | **15–22 GB** | 24–32 GB RAM · 12 GB+ VRAM (`qwen2.5-coder:14b` + embeddings + vision) |
+| **Online-First (OmniRoute Free Tiers)** | **~1 GB** | Any Windows or macOS laptop · 0 GB local models needed |
+| **Balanced Local + Online (Recommended)** | **~6 GB** | 16 GB RAM (or 16 GB Apple Silicon Unified Memory) · 1× 7B/8B Ollama model |
+| **Power-User Workstation** | **15–22 GB** | 24–32 GB RAM / 12 GB+ VRAM (or 24 GB+ Apple Silicon) · `qwen2.5-coder:14b` + embeddings |
 
-*(OMNIS V2.0.0 branded Windows `.exe` installer & portable binaries are verified and ready for [GitHub Releases](https://github.com/Kratoshub/OMNIS/releases). Support: `omnisossupport@gmail.com`.)*
+*(OMNIS V2.1.0 Windows `.exe` and macOS `.dmg` binaries are built and verified via GitHub Actions for [GitHub Releases](https://github.com/Kratoshub/OMNIS/releases). Support: `omnisossupport@gmail.com`.)*
 
 ---
 
@@ -253,17 +286,18 @@ OMNIS combines original application systems with established open-source runtime
 - [x] Google Workspace Intelligence (BYO Desktop OAuth, DPAPI-encrypted local cache, Calendar 1-hr OS alerts, approval-gated writes)
 - [x] Local Data Analysis Skill (pure-stdlib + SQLite verified SQL for CSV/TSV/JSON/XLSX; optional DuckDB for Parquet) + `.pptx`/`.pdf` Attachments + 200-DPI Branded PDF Export
 - [x] World Awareness Layer + Live Web Grounding + Local Windows Voice STT/TTS + 1-click Air-Gap Mode
-- [x] Windows `.exe` installer & portable packaging (`OMNIS-2.0.0-x64.exe`, `SHA256SUMS.txt`) verified on a clean Windows 10 VM (`550/550` pytest, `36/36` Vitest, `0` tracebacks)
+- [x] **Cross-Platform Desktop Releases (`v2.1.0`):** Native **macOS `.dmg` & `.zip` (Apple Silicon `arm64` + Intel `x64`)** alongside Windows `.exe` NSIS & portable builds, with Apple Silicon Metal unified-memory detection, native macOS traffic-light chrome & `⌘` menus, offline macOS `say` voice synthesis, Homebrew/Finder `PATH` augmentation, and CI-verified DMG + sidecar smoke tests
 
-### Known Limitations & Planned Engineering Work (`v2.1`)
+### Known Limitations & Planned Engineering Work (`v2.2` / `v3.0`)
+- **OMNIS Mobile Companion (`v2.2` — Next):** QR-paired live workspace sync (LAN & Tailscale), mobile approvals, and PC ↔ Phone file bridge for Android & iOS.
 - **Benchmarks are internal regression suites:** The `220/220` conversational suite and `12/12` workflow suite validate internal routing and stability regressions rather than external leaderboard accuracy. A structured **cross-model app-generation pass-rate benchmark** (comparing `3B` / `7B` / `14B` local models vs. cloud models on real builds) is planned next.
 - **Confidence scoring is a heuristic:** Current confidence values are deterministic heuristics based on evidence coverage, freshness, and conflicts — not yet empirically calibrated via a reliability curve.
-- **Legacy backend modularization:** V2 hardened security boundaries (`LocalhostOriginFirewallASGIMiddleware`, constant-time `X-OMNIS-Session` token auth, and split `app/api/system.py` & `app/api/attachments.py`), while decomposing the remaining monolithic `app/api/routes.py` and consolidating legacy `/search/*` endpoints is queued for `v2.1`.
+- **Legacy backend modularization:** V2 hardened security boundaries (`LocalhostOriginFirewallASGIMiddleware`, constant-time `X-OMNIS-Session` token auth, and split `app/api/system.py` & `app/api/attachments.py`), while decomposing the remaining monolithic `app/api/routes.py` and consolidating legacy `/search/*` endpoints remains tracked for modular cleanup.
 - **Provider Terms of Service:** Online routing via OmniRoute is optional; users are responsible for complying with their chosen provider's Terms of Service (official API keys or Local Ollama are recommended).
 
 > [!IMPORTANT]
-> ### Autonomous Computer Use Agent (CUA) — Under Active Development (V2.5)
-> Safe **Autonomous Desktop Control (CUA)** — enabling OMNIS to open Windows applications and complete multi-step cross-app desktop workflows — is currently **under active R&D** for the V2.5 milestone.
+> ### Autonomous Computer Use Agent (CUA) — Deferred to V3.0
+> Safe **Autonomous Desktop Control (CUA)** — enabling OMNIS to open desktop applications and complete multi-step cross-app workflows — is planned for **V3.0** once cross-platform desktop and mobile companion sync are battle-tested.
 >
 > Because desktop control carries the highest trust blast radius, it is being architected from day one around:
 > - Hybrid **Windows UI Automation (UIA) + Vision Grounding** closed-loop verification
