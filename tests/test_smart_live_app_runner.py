@@ -73,7 +73,7 @@ def test_static_web_app_launches_and_stops_cleanly(tmp_path: Path) -> None:
     runner = LiveAppRunner()
     try:
         st = runner.start("static-test-1", ws)
-        assert st["running"] is True
+        assert st["running"] is True, f"Static web app failed to start: {st}"
         assert st["runtime_type"] == "static_web"
         assert st["url"] is not None
         resp = httpx.get(st["url"], timeout=3.0)

@@ -39,6 +39,7 @@ _ALLOWED_HOST_ENV_KEYS: frozenset[str] = frozenset({
     "SYSTEMROOT",
     "TEMP",
     "TMP",
+    "TMPDIR",
     "PATHEXT",
     "WINDIR",
     "COMSPEC",
@@ -453,14 +454,22 @@ class LiveAppRunner:
 
         if prof.runtime_type == "static_web":
             serve_dir = str(prof.static_dir or root)
+            # Use ThreadingTCPServer directly to avoid macOS HTTPServer.server_bind() reverse-DNS (getfqdn) stalls.
+            static_srv_code = (
+                "import functools, http.server, socketserver, sys\n"
+                "class _S(socketserver.ThreadingTCPServer):\n"
+                "    allow_reuse_address = True\n"
+                "class _H(http.server.SimpleHTTPRequestHandler):\n"
+                "    def address_string(self): return self.client_address[0]\n"
+                "handler = functools.partial(_H, directory=sys.argv[2])\n"
+                "with _S(('127.0.0.1', int(sys.argv[1])), handler) as srv:\n"
+                "    srv.serve_forever()\n"
+            )
             return [
                 sys.executable,
-                "-m",
-                "http.server",
+                "-c",
+                static_srv_code,
                 str(port),
-                "--bind",
-                "127.0.0.1",
-                "--directory",
                 serve_dir,
             ]
 
@@ -624,22 +633,23 @@ class LiveAppRunner:
             ready = False
             exited_early = False
             deadline = time.monotonic() + profile.startup_timeout
-            while time.monotonic() < deadline:
-                if inst.process.poll() is not None:
-                    exited_early = True
-                    inst.last_error = f"{profile.label} exited early with code {inst.process.returncode}"
-                    break
-                for health_path in profile.health_paths:
-                    try:
-                        resp = httpx.get(f"{url}{health_path}", timeout=1.0, follow_redirects=True)
-                        if resp.status_code < 400:
-                            ready = True
-                            break
-                    except httpx.HTTPError:
-                        pass
-                if ready:
-                    break
-                time.sleep(0.25)
+            with httpx.Client(trust_env=False, timeout=1.5, follow_redirects=True) as health_client:
+                while time.monotonic() < deadline:
+                    if inst.process.poll() is not None:
+                        exited_early = True
+                        inst.last_error = f"{profile.label} exited early with code {inst.process.returncode}"
+                        break
+                    for health_path in profile.health_paths:
+                        try:
+                            resp = health_client.get(f"{url}{health_path}")
+                            if resp.status_code < 400:
+                                ready = True
+                                break
+                        except httpx.HTTPError:
+                            pass
+                    if ready:
+                        break
+                    time.sleep(0.25)
 
             if ready:
                 inst.health_state = "healthy"

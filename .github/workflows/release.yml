@@ -32,6 +32,10 @@ jobs:
         run: npm ci
         working-directory: desktop
 
+      - name: Install Playwright Chromium for backend QA tests
+        run: npx playwright install chromium
+        working-directory: desktop
+
       - name: Run full backend pytest suite
         shell: pwsh
         run: |
@@ -113,6 +117,10 @@ jobs:
 
       - name: Install Desktop dependencies
         run: npm ci
+        working-directory: desktop
+
+      - name: Install Playwright Chromium for backend QA tests
+        run: npx playwright install chromium
         working-directory: desktop
 
       - name: Run full backend pytest suite (macOS ${{ matrix.arch }})

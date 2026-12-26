@@ -33,4 +33,9 @@ def test_signature_voice_zero_keys_consistent_across_modes_and_generates_wav(tmp
     wav_bytes, engine_used = eng.synthesize_wav("OMNIS core voice verified.", user_id="siva")
     assert len(wav_bytes) > 44
     assert wav_bytes[:4] == b"RIFF"
-    assert engine_used in {"windows_sapi_signature", "piper_neural_local", "fallback_silence"}
+    assert engine_used in {
+        "windows_sapi_signature",
+        "macos_say_signature",
+        "piper_neural_local",
+        "fallback_silence",
+    }
